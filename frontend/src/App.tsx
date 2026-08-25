@@ -6,16 +6,21 @@ import { PlaylistView } from './components/PlaylistView';
 import { Player } from './components/Player';
 import { ExpandedPlayer } from './components/ExpandedPlayer';
 import { DownloadModal } from './components/DownloadModal';
+import { MobileTabBar, MobileTab } from './components/MobileTabBar';
 
 import { Track, Playlist } from './types';
 import { api } from './services/api';
 import { useDownloadStore } from './store/useDownloadStore';
+import { Disc3, Plus, Trash2 } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileActiveTab, setMobileActiveTab] = useState<MobileTab>('library');
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [isCreatingMobilePl, setIsCreatingMobilePl] = useState(false);
 
   const { updateProgress } = useDownloadStore();
 
@@ -59,6 +64,8 @@ export const App: React.FC = () => {
     try {
       await api.createPlaylist(name);
       fetchPlaylists();
+      setNewPlaylistName('');
+      setIsCreatingMobilePl(false);
     } catch (e) {
       console.error('Failed to create playlist:', e);
     }
@@ -76,27 +83,114 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleTabChange = (tab: MobileTab) => {
+    setMobileActiveTab(tab);
+    if (tab === 'library') {
+      setSelectedPlaylistId(null);
+    }
+  };
+
   const selectedPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-dark-900 text-white overflow-hidden">
+    <div className="flex flex-col h-screen w-screen bg-dark-900 text-white overflow-hidden select-none">
       {/* Top Header */}
       <Navbar searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
 
       {/* Main Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Sidebar */}
+        {/* Left Sidebar (Desktop) */}
         <Sidebar
           playlists={playlists}
           selectedPlaylistId={selectedPlaylistId}
-          onSelectPlaylist={setSelectedPlaylistId}
+          onSelectPlaylist={(id) => {
+            setSelectedPlaylistId(id);
+            if (id === null) setMobileActiveTab('library');
+          }}
           onCreatePlaylist={handleCreatePlaylist}
           onDeletePlaylist={handleDeletePlaylist}
         />
 
         {/* Content Panel */}
         <main className="flex-1 flex flex-col min-w-0 bg-dark-900/50 relative overflow-hidden">
-          {selectedPlaylistId && selectedPlaylist ? (
+          {/* Mobile Playlists View Tab */}
+          {mobileActiveTab === 'playlists' && !selectedPlaylistId ? (
+            <div className="flex-1 overflow-y-auto p-4 md:hidden pb-24">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-extrabold text-white">Playlists</h3>
+                <button
+                  onClick={() => setIsCreatingMobilePl(!isCreatingMobilePl)}
+                  className="px-3 py-1.5 bg-brand-green/10 text-brand-green border border-brand-green/20 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>New Playlist</span>
+                </button>
+              </div>
+
+              {isCreatingMobilePl && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (newPlaylistName.trim()) handleCreatePlaylist(newPlaylistName.trim());
+                  }}
+                  className="mb-4 flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Playlist name..."
+                    value={newPlaylistName}
+                    onChange={(e) => setNewPlaylistName(e.target.value)}
+                    className="flex-1 px-3 py-2 bg-dark-800 border border-dark-600 rounded-xl text-xs text-white focus:outline-none focus:border-brand-green"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-2 bg-brand-green text-black font-bold rounded-xl text-xs"
+                  >
+                    Save
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2">
+                {playlists.length === 0 ? (
+                  <p className="text-xs text-gray-500 italic py-8 text-center">No playlists created yet.</p>
+                ) : (
+                  playlists.map((playlist) => (
+                    <div
+                      key={playlist.id}
+                      onClick={() => setSelectedPlaylistId(playlist.id)}
+                      className="flex items-center justify-between p-3.5 bg-dark-800/80 border border-dark-700/60 rounded-2xl active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-dark-700 flex items-center justify-center text-brand-green">
+                          <Disc3 className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-semibold text-white truncate">{playlist.name}</h4>
+                          <span className="text-[11px] text-gray-400 font-mono">
+                            {playlist.track_count} tracks
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (confirm(`Delete playlist "${playlist.name}"?`)) {
+                            handleDeletePlaylist(playlist.id);
+                          }
+                        }}
+                        className="p-2 text-gray-500 hover:text-brand-rose active:scale-95"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : selectedPlaylistId && selectedPlaylist ? (
             <PlaylistView playlist={selectedPlaylist} onRefresh={fetchTracks} />
           ) : (
             <TrackList tracks={tracks} playlists={playlists} onRefresh={fetchTracks} />
@@ -106,6 +200,13 @@ export const App: React.FC = () => {
 
       {/* Bottom Audio Player Bar */}
       <Player />
+
+      {/* Mobile Fixed Bottom Tab Bar */}
+      <MobileTabBar
+        activeTab={mobileActiveTab}
+        setActiveTab={handleTabChange}
+        playlistCount={playlists.length}
+      />
 
       {/* Full-Screen Glassmorphic Player View Modal */}
       <ExpandedPlayer />

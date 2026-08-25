@@ -124,7 +124,7 @@ export const Player: React.FC = () => {
   const volPct = (isMuted ? 0 : volume) * 100;
 
   return (
-    <footer className="h-[5rem] border-t border-dark-700 bg-dark-900/90 backdrop-blur-xl px-6 flex items-center justify-between gap-6 relative z-40">
+    <footer className="h-16 md:h-[5rem] border-t border-dark-700 bg-dark-900/95 backdrop-blur-xl px-4 md:px-6 flex items-center justify-between gap-3 md:gap-6 relative z-30 touch-manipulation mb-[4rem] md:mb-0">
       <audio
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}
@@ -132,12 +132,17 @@ export const Player: React.FC = () => {
         onEnded={handleEnded}
       />
 
-      {/* Track info (Left) */}
-      <div className="flex items-center gap-3 w-1/4 min-w-[180px]">
+      {/* Top Thin Progress Line for Mobile View */}
+      <div className="absolute top-0 left-0 right-0 h-1 bg-dark-800 md:hidden overflow-hidden">
         <div
-          onClick={toggleExpanded}
-          className="relative group w-12 h-12 rounded-lg bg-dark-800 overflow-hidden flex-shrink-0 cursor-pointer border border-dark-700 shadow-md"
-        >
+          className="h-full bg-brand-green transition-all duration-200"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      {/* Track info (Left on desktop & mobile) */}
+      <div className="flex items-center gap-2.5 md:gap-3 flex-1 md:w-1/4 md:min-w-[180px] min-w-0" onClick={toggleExpanded}>
+        <div className="relative group w-10 h-10 md:w-12 md:h-12 rounded-lg bg-dark-800 overflow-hidden flex-shrink-0 cursor-pointer border border-dark-700 shadow-md">
           {coverUrl ? (
             <img
               src={coverUrl}
@@ -146,7 +151,7 @@ export const Player: React.FC = () => {
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-dark-800 text-brand-green">
-              <Music className="w-6 h-6" />
+              <Music className="w-5 h-5 md:w-6 md:h-6" />
             </div>
           )}
           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
@@ -154,17 +159,17 @@ export const Player: React.FC = () => {
           </div>
         </div>
 
-        <div className="min-w-0">
-          <h4 className="text-sm font-semibold text-white truncate hover:underline cursor-pointer" onClick={toggleExpanded}>
+        <div className="min-w-0 flex-1 cursor-pointer">
+          <h4 className="text-xs md:text-sm font-semibold text-white truncate hover:underline">
             {currentTrack.title}
           </h4>
-          <p className="text-xs text-gray-400 truncate">{currentTrack.artist}</p>
+          <p className="text-[11px] md:text-xs text-gray-400 truncate">{currentTrack.artist}</p>
         </div>
       </div>
 
-      {/* Center Controls & Brand Green Filled Scrub Bar */}
-      <div className="flex-1 max-w-xl flex flex-col items-center gap-1.5">
-        {/* Buttons */}
+      {/* Center Controls (Desktop: full scrub bar; Mobile: play/pause & next) */}
+      <div className="hidden md:flex flex-1 max-w-xl flex-col items-center gap-1.5">
+        {/* Desktop Buttons */}
         <div className="flex items-center gap-4">
           <button
             onClick={toggleShuffle}
@@ -233,8 +238,31 @@ export const Player: React.FC = () => {
         </div>
       </div>
 
-      {/* Right Volume & Expand */}
-      <div className="flex items-center justify-end gap-3 w-1/4 min-w-[150px]">
+      {/* Mobile Mini Player Actions (Play/Pause & Next) */}
+      <div className="flex md:hidden items-center gap-2 flex-shrink-0">
+        <button
+          onClick={togglePlay}
+          className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center active:scale-95 transition-transform shadow-glow-green"
+          title={isPlaying ? 'Pause' : 'Play'}
+        >
+          {isPlaying ? (
+            <Pause className="w-5 h-5 fill-current stroke-none" />
+          ) : (
+            <Play className="w-5 h-5 fill-current stroke-none translate-x-0.5" />
+          )}
+        </button>
+
+        <button
+          onClick={nextTrack}
+          className="p-2 text-gray-300 hover:text-white transition-colors active:scale-95"
+          title="Next Track"
+        >
+          <SkipForward className="w-5 h-5 fill-current" />
+        </button>
+      </div>
+
+      {/* Right Volume & Expand (Desktop view) */}
+      <div className="hidden md:flex items-center justify-end gap-3 w-1/4 min-w-[150px]">
         <button onClick={toggleMute} className="text-gray-400 hover:text-white transition-colors">
           {isMuted || volume === 0 ? (
             <VolumeX className="w-5 h-5 text-brand-rose" />

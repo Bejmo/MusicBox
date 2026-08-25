@@ -24,23 +24,26 @@ export const ExpandedPlayer: React.FC = () => {
     : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-dark-900/95 backdrop-blur-2xl flex flex-col p-8 overflow-hidden animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-50 bg-dark-900/95 backdrop-blur-2xl flex flex-col p-4 md:p-8 overflow-y-auto pb-safe pt-safe touch-manipulation animate-in fade-in duration-300">
+      {/* Mobile Swipe / Dismiss Handle Indicator */}
+      <div className="w-12 h-1.5 bg-dark-600 rounded-full mx-auto mb-2 md:hidden" onClick={toggleExpanded} />
+
       {/* Top Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 text-xs font-bold text-gray-400 uppercase tracking-widest">
           <ListMusic className="w-4 h-4 text-brand-green" />
           <span>Now Playing</span>
         </div>
         <button
           onClick={toggleExpanded}
-          className="p-2 rounded-full bg-dark-800 text-gray-300 hover:text-white hover:bg-dark-700 transition-all"
+          className="p-2.5 rounded-full bg-dark-800 text-gray-300 hover:text-white hover:bg-dark-700 transition-all active:scale-95"
         >
           <X className="w-6 h-6" />
         </button>
       </div>
 
       {/* Main Content Grid */}
-      <div className="flex-1 flex flex-col lg:flex-row items-center justify-center gap-12 max-w-6xl mx-auto w-full my-auto">
+      <div className="flex-1 flex flex-col lg:flex-row items-center justify-center gap-6 md:gap-12 max-w-6xl mx-auto w-full my-auto">
         {/* Left Artwork Card with glowing aura */}
         <div className="relative group flex-shrink-0 w-72 h-72 md:w-96 md:h-96">
           {coverUrl && (

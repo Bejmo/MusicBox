@@ -100,10 +100,120 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
+    <div className="flex-1 overflow-y-auto p-3 md:p-6 pb-24 md:pb-6 touch-manipulation">
       <Toast message={toastMessage} onClose={() => setToastMessage(null)} />
 
-      <table className="w-full text-left border-collapse">
+      {/* Mobile Card List View (block md:hidden) */}
+      <div className="space-y-2.5 md:hidden">
+        {tracks.map((track, index) => {
+          const isCurrent = currentTrack?.id === track.id;
+          const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id) : null;
+
+          return (
+            <div
+              key={`mobile_${track.id}`}
+              onClick={() => setQueueAndPlay(tracks, index)}
+              className={`p-3 rounded-2xl border flex items-center justify-between gap-3 active:scale-[0.98] transition-all cursor-pointer ${
+                isCurrent
+                  ? 'bg-brand-green/10 border-brand-green/30 shadow-sm'
+                  : 'bg-dark-800/80 border-dark-700/60'
+              }`}
+            >
+              {/* Cover Artwork & Info */}
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="relative w-12 h-12 rounded-xl bg-dark-700 overflow-hidden flex-shrink-0 border border-dark-600">
+                  {coverUrl ? (
+                    <img src={coverUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-gray-500">
+                      <Music className="w-5 h-5" />
+                    </div>
+                  )}
+                  {isCurrent && (
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center text-brand-green">
+                      {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current" />}
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h4 className={`text-sm font-semibold truncate ${isCurrent ? 'text-brand-green' : 'text-white'}`}>
+                    {track.title}
+                  </h4>
+                  <p className="text-xs text-gray-400 truncate mt-0.5">{track.artist}</p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="text-[10px] font-mono text-gray-400 bg-dark-700 px-1.5 py-0.5 rounded">
+                      {track.bitrate ? `${track.bitrate} kbps` : '128 kbps'}
+                    </span>
+                    <span className="text-[10px] font-mono text-gray-500">
+                      {formatDuration(track.duration)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Menu */}
+              <div className="relative flex-shrink-0">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveMenuTrackId(activeMenuTrackId === track.id ? null : track.id);
+                  }}
+                  className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-dark-700 transition-colors"
+                >
+                  <MoreVertical className="w-5 h-5" />
+                </button>
+
+                {activeMenuTrackId === track.id && (
+                  <div
+                    className="absolute right-0 top-10 w-48 bg-dark-800 border border-dark-600 rounded-xl shadow-2xl z-50 py-1 text-left text-xs"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      onClick={() => handleEditClick(track)}
+                      className="w-full px-3 py-2.5 text-gray-300 hover:bg-dark-700 hover:text-white flex items-center gap-2"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                      <span>Edit Metadata</span>
+                    </button>
+
+                    {playlists.length > 0 && (
+                      <div className="border-t border-dark-700 my-1 py-1">
+                        <p className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400">
+                          Add to Playlist
+                        </p>
+                        {playlists.map((pl) => (
+                          <button
+                            key={pl.id}
+                            onClick={() => handleAddToPlaylist(pl.id, track.id)}
+                            className="w-full px-3 py-2 text-gray-300 hover:bg-dark-700 hover:text-white flex items-center gap-2 truncate"
+                          >
+                            <Plus className="w-4 h-4 text-brand-green" />
+                            <span className="truncate">{pl.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="border-t border-dark-700 mt-1">
+                      <button
+                        onClick={() => handleDelete(track.id)}
+                        className="w-full px-3 py-2.5 text-brand-rose hover:bg-brand-rose/10 flex items-center gap-2"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Delete Track</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Table View (hidden md:table) */}
+      <table className="hidden md:table w-full text-left border-collapse">
         <thead>
           <tr className="border-b border-dark-700 text-xs font-bold text-gray-400 uppercase tracking-wider">
             <th className="py-3 px-4 w-12 text-center">#</th>

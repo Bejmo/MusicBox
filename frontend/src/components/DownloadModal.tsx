@@ -45,8 +45,11 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ playlists, onDownl
   const downloadsList = Object.values(activeDownloads);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-dark-800 border border-dark-600 rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-6 animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 touch-manipulation">
+      <div className="bg-dark-800 border border-dark-600 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl space-y-5 animate-in slide-in-from-bottom-5 sm:zoom-in-95 duration-200 pb-safe">
+        {/* Mobile Swipe Handle */}
+        <div className="w-12 h-1.5 bg-dark-600 rounded-full mx-auto sm:hidden" onClick={closeModal} />
+
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">

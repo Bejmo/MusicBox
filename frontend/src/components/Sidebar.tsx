@@ -29,7 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="w-64 border-r border-dark-700 bg-dark-900 flex flex-col h-[calc(100vh-4rem-5rem)] select-none">
+    <aside className="hidden md:flex w-64 border-r border-dark-700 bg-dark-900 flex-col h-[calc(100vh-4rem-5rem)] select-none">
       {/* Navigation section */}
       <div className="p-4 space-y-1">
         <button

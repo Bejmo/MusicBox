@@ -1,7 +1,13 @@
 import axios from 'axios';
 import { Track, Playlist, DownloadProgress, FFmpegStatus } from '../types';
 
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+const DEFAULT_NATIVE_BACKEND = 'http://100.118.49.38:3000';
+const isNative = typeof window !== 'undefined' && (
+  Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+  (window as any).Capacitor?.getPlatform?.() === 'android' ||
+  (window.location.hostname === 'localhost' && !window.location.port)
+);
+const API_BASE = import.meta.env.VITE_API_BASE || (isNative ? DEFAULT_NATIVE_BACKEND : '');
 
 export const getAudioStreamUrl = (trackId: string): string => {
   return `${API_BASE}/api/tracks/${trackId}/stream`;
