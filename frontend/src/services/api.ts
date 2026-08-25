@@ -1,120 +1,357 @@
-import axios from 'axios';
 import { Track, Playlist, DownloadProgress, FFmpegStatus } from '../types';
+import {
+  getTracks,
+  getTrack,
+  saveTrack,
+  updateTrack,
+  deleteTrack,
+  getAudioStreamUrl as getLocalAudioStreamUrl,
+  getPlaylists,
+  createPlaylist,
+  getPlaylist,
+  getPlaylistTracks,
+  deletePlaylist,
+  addTrackToPlaylist,
+  removeTrackFromPlaylist,
+  exportPlaylistM3u8,
+} from './localStorageService';
 
-const DEFAULT_NATIVE_BACKEND = 'http://100.118.49.38:3000';
-const isNative = typeof window !== 'undefined' && (
-  Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
-  (window as any).Capacitor?.getPlatform?.() === 'android' ||
-  (window.location.hostname === 'localhost' && !window.location.port)
-);
-const API_BASE = import.meta.env.VITE_API_BASE || (isNative ? DEFAULT_NATIVE_BACKEND : '');
+import {
+  extractVideoId,
+  downloadAudioStream,
+} from './youtubeService';
 
-export const getAudioStreamUrl = (trackId: string): string => {
-  return `${API_BASE}/api/tracks/${trackId}/stream`;
+import { useDownloadStore } from '../store/useDownloadStore';
+
+export const getBackendUrl = (): string => {
+  const stored = localStorage.getItem('musicbox_backend_url');
+  if (stored && stored.trim()) {
+    let url = stored.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = `http://${url}`;
+    }
+    return url.replace(/\/+$/, '');
+  }
+  return 'http://192.168.0.15:8000';
 };
 
-export const getCoverArtUrl = (trackId: string): string => {
-  return `${API_BASE}/api/tracks/${trackId}/cover`;
+export const setBackendUrl = (url: string): void => {
+  if (!url || !url.trim()) {
+    localStorage.removeItem('musicbox_backend_url');
+  } else {
+    let clean = url.trim();
+    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+      clean = `http://${clean}`;
+    }
+    localStorage.setItem('musicbox_backend_url', clean.replace(/\/+$/, ''));
+  }
 };
 
-export const getAimpPlaylistExportUrl = (playlistId: string): string => {
-  return `${API_BASE}/api/playlists/${playlistId}/export/m3u8`;
+export const getAudioStreamUrl = async (trackId: string): Promise<string> => {
+  return await getLocalAudioStreamUrl(trackId);
 };
+
+export const getCoverArtUrl = (trackId: string, trackObj?: Track): string | null => {
+  if (trackObj?.thumbnail_path) return trackObj.thumbnail_path;
+  return null;
+};
+
+export const getAimpPlaylistExportUrl = async (playlistId: string): Promise<string> => {
+  return await exportPlaylistM3u8(playlistId);
+};
+
+const activePlaylistTargets: Record<string, string> = {};
 
 export const api = {
-  // System
+  // System Status
   checkFFmpeg: async (): Promise<FFmpegStatus> => {
-    const res = await axios.get(`${API_BASE}/api/system/ffmpeg-status`);
-    return res.data;
+    return {
+      ffmpeg_installed: true,
+      ffmpeg_path: 'Native Mobile & Client Audio Engine',
+      install_instructions: {
+        windows: 'Native Engine Ready',
+        linux: 'Native Engine Ready',
+        macos: 'Native Engine Ready',
+      },
+    };
   },
 
-  // Tracks
+  // Sync track & audio MP3 blob from backend server to local mobile device storage
+  syncBackendTrackToDevice: async (videoId: string, explicitPlaylistId?: string): Promise<Track | null> => {
+    const backendUrl = getBackendUrl();
+    const axios = (await import('axios')).default;
+    const targetPlId = explicitPlaylistId || activePlaylistTargets[videoId];
+
+    try {
+      // 1. Fetch track metadata from backend
+      const trackRes = await axios.get<Track>(`${backendUrl}/api/tracks/${videoId}`);
+      const trackData = trackRes.data;
+
+      // 2. Fetch MP3 audio file as binary blob from backend
+      const audioRes = await axios.get(`${backendUrl}/api/tracks/${videoId}/stream`, {
+        responseType: 'blob',
+      });
+      const blob = audioRes.data;
+
+      // 3. Fetch thumbnail image & convert to Data URL for offline mobile display
+      let thumbnailPath = `${backendUrl}/api/tracks/${videoId}/cover`;
+      try {
+        const coverRes = await axios.get(thumbnailPath, { responseType: 'blob', timeout: 3000 });
+        if (coverRes.data) {
+          const reader = new FileReader();
+          thumbnailPath = await new Promise<string>((resolve) => {
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = () => resolve(`${backendUrl}/api/tracks/${videoId}/cover`);
+            reader.readAsDataURL(coverRes.data);
+          });
+        }
+      } catch (e) {
+        // Fallback to URL if cover fails
+      }
+
+      // 4. Construct local Track object for mobile device
+      const localTrack: Track = {
+        id: trackData.id,
+        title: trackData.title,
+        artist: trackData.artist,
+        album: trackData.album || 'YouTube Offline',
+        duration: trackData.duration,
+        bitrate: trackData.bitrate || 128,
+        file_path: '',
+        thumbnail_path: thumbnailPath,
+        downloaded_at: new Date().toISOString(),
+      };
+
+      // 5. Save track & MP3 audio file to mobile device local storage (Capacitor Filesystem / IDB)
+      const saved = await saveTrack(localTrack, blob);
+
+      // 6. Add track to local playlist if specified
+      if (targetPlId) {
+        await addTrackToPlaylist(targetPlId, videoId);
+        delete activePlaylistTargets[videoId];
+      }
+
+      return saved;
+    } catch (err) {
+      console.error(`Failed to sync backend track ${videoId} to local mobile device storage:`, err);
+      return null;
+    }
+  },
+
+  // Tracks Operations
   getTracks: async (query?: string): Promise<Track[]> => {
-    const params = query ? { q: query } : {};
-    const res = await axios.get(`${API_BASE}/api/tracks`, { params });
-    return res.data;
+    return await getTracks(query);
   },
 
   getTrack: async (id: string): Promise<Track> => {
-    const res = await axios.get(`${API_BASE}/api/tracks/${id}`);
-    return res.data;
+    const track = await getTrack(id);
+    if (!track) throw new Error('Track not found');
+    return track;
   },
 
   updateTrack: async (id: string, updates: Partial<Track>): Promise<Track> => {
-    const res = await axios.patch(`${API_BASE}/api/tracks/${id}`, updates);
-    return res.data;
+    return await updateTrack(id, updates);
   },
 
   deleteTrack: async (id: string): Promise<void> => {
-    await axios.delete(`${API_BASE}/api/tracks/${id}`);
+    await deleteTrack(id);
   },
 
-  // Playlists
+  // Playlists Operations
   getPlaylists: async (): Promise<Playlist[]> => {
-    const res = await axios.get(`${API_BASE}/api/playlists`);
-    return res.data;
+    return await getPlaylists();
   },
 
   createPlaylist: async (name: string, description?: string): Promise<Playlist> => {
-    const res = await axios.post(`${API_BASE}/api/playlists`, { name, description });
-    return res.data;
+    return await createPlaylist(name, description);
   },
 
-  getPlaylist: async (id: string): Promise<Playlist> => {
-    const res = await axios.get(`${API_BASE}/api/playlists/${id}`);
-    return res.data;
+  getPlaylist: async (id: string): Promise<Playlist | null> => {
+    return await getPlaylist(id);
   },
 
   getPlaylistTracks: async (id: string): Promise<Track[]> => {
-    const res = await axios.get(`${API_BASE}/api/playlists/${id}/tracks`);
-    return res.data;
+    return await getPlaylistTracks(id);
   },
 
   deletePlaylist: async (id: string): Promise<void> => {
-    await axios.delete(`${API_BASE}/api/playlists/${id}`);
+    await deletePlaylist(id);
   },
 
   addTrackToPlaylist: async (playlistId: string, trackId: string): Promise<void> => {
-    await axios.post(`${API_BASE}/api/playlists/${playlistId}/tracks`, { track_id: trackId });
+    await addTrackToPlaylist(playlistId, trackId);
   },
 
   removeTrackFromPlaylist: async (playlistId: string, trackId: string): Promise<void> => {
-    await axios.delete(`${API_BASE}/api/playlists/${playlistId}/tracks/${trackId}`);
+    await removeTrackFromPlaylist(playlistId, trackId);
   },
 
-  // Downloads
-  triggerDownload: async (url: string, bitrate: number = 128, playlistId?: string): Promise<{ task_id: string }> => {
-    const res = await axios.post(`${API_BASE}/api/download`, {
-      url,
-      bitrate,
-      playlist_id: playlistId
+  // Download Operation (Backend yt-dlp first with standalone client-side fallback)
+  triggerDownload: async (
+    url: string,
+    bitrate: number = 128,
+    playlistId?: string
+  ): Promise<{ task_id: string }> => {
+    const videoId = extractVideoId(url);
+    if (videoId && playlistId) {
+      activePlaylistTargets[videoId] = playlistId;
+    }
+
+    // 1. Try Python FastAPI Backend API first (yt-dlp engine - 100% reliable)
+    try {
+      const backendUrl = getBackendUrl();
+      const res = await import('axios').then((m) =>
+        m.default.post(
+          `${backendUrl}/api/download`,
+          { url, bitrate, playlist_id: playlistId || null },
+          { timeout: 3500 }
+        )
+      );
+
+      if (res.data && res.data.task_id) {
+        return { task_id: res.data.task_id };
+      }
+    } catch (backendErr) {
+      console.warn('Backend server offline or unreachable. Falling back to client-side extraction:', backendErr);
+    }
+
+    // 2. Standalone Client-Side Extraction Fallback
+    if (!videoId) {
+      throw new Error('Invalid YouTube URL or Video ID');
+    }
+
+    const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const updateProgress = useDownloadStore.getState().updateProgress;
+
+    // Report initial progress
+    updateProgress({
+      task_id: taskId,
+      status: 'downloading',
+      progress: 5,
+      title: 'Connecting to YouTube...',
+      video_id: videoId,
     });
-    return res.data;
+
+    // Run download task asynchronously
+    (async () => {
+      try {
+        let currentTitle = 'Downloading track...';
+        const { blob, metadata } = await downloadAudioStream(
+          videoId,
+          (progress, statusText, speed, streamTitle) => {
+            if (streamTitle) currentTitle = streamTitle;
+            updateProgress({
+              task_id: taskId,
+              status: progress >= 100 ? 'processing' : 'downloading',
+              progress: Math.min(progress, 95),
+              speed: speed || '',
+              eta: '',
+              title: currentTitle,
+              video_id: videoId,
+            });
+          }
+        );
+
+        updateProgress({
+          task_id: taskId,
+          status: 'processing',
+          progress: 98,
+          title: 'Saving to device storage...',
+          video_id: videoId,
+        });
+
+        // Construct Track object
+        const newTrack: Track = {
+          id: videoId,
+          title: metadata.title,
+          artist: metadata.artist,
+          album: 'YouTube Offline',
+          duration: metadata.duration,
+          bitrate,
+          file_path: '',
+          thumbnail_path: metadata.thumbnailUrl,
+          downloaded_at: new Date().toISOString(),
+        };
+
+        // Save track & audio blob to local storage
+        await saveTrack(newTrack, blob);
+
+        // Add to playlist if specified
+        if (playlistId) {
+          await addTrackToPlaylist(playlistId, videoId);
+        }
+
+        // Finish download task
+        updateProgress({
+          task_id: taskId,
+          status: 'completed',
+          progress: 100,
+          title: metadata.title,
+          video_id: videoId,
+        });
+      } catch (err: any) {
+        console.error('Client-side download error:', err);
+        updateProgress({
+          task_id: taskId,
+          status: 'error',
+          progress: 0,
+          title: 'Cancelado (Error)',
+          error: err.message || 'Error de conexión o extracción de YouTube.',
+          video_id: videoId,
+        });
+      }
+    })();
+
+    return { task_id: taskId };
   },
 
-  // WebSocket progress listener
+  // WebSocket real-time progress subscription
   subscribeDownloadProgress: (onMessage: (data: DownloadProgress) => void): (() => void) => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host;
-    const wsUrl = API_BASE
-      ? API_BASE.replace(/^http/, 'ws') + '/api/download/ws'
-      : `${protocol}//${host}/api/download/ws`;
+    let ws: WebSocket | null = null;
+    let isDisposed = false;
 
-    const ws = new WebSocket(wsUrl);
-
-    ws.onmessage = (event) => {
+    const connect = () => {
+      if (isDisposed) return;
       try {
-        const data = JSON.parse(event.data);
-        onMessage(data);
+        const backendUrl = getBackendUrl();
+        const wsProtocol = backendUrl.startsWith('https:') ? 'wss:' : 'ws:';
+        const hostPath = backendUrl.replace(/^https?:\/\//, '');
+        const wsUrl = `${wsProtocol}//${hostPath}/api/download/ws`;
+
+        ws = new WebSocket(wsUrl);
+
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data && data.task_id) {
+              onMessage(data);
+            }
+          } catch (e) {
+            console.error('Failed to parse WebSocket message:', e);
+          }
+        };
+
+        ws.onclose = () => {
+          if (!isDisposed) {
+            setTimeout(connect, 3000);
+          }
+        };
+
+        ws.onerror = () => {
+          ws?.close();
+        };
       } catch (e) {
-        console.error('Error parsing WS message:', e);
+        // WebSocket connect silent fallback
       }
     };
 
+    connect();
+
     return () => {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      isDisposed = true;
+      if (ws) {
         ws.close();
       }
     };
-  }
+  },
 };

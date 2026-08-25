@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { X, Download, Link2, Sliders, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { X, Download, Link2, Sliders, CheckCircle2, AlertCircle, Loader2, Server, Wifi, Folder, FolderPlus } from 'lucide-react';
 import { useDownloadStore } from '../store/useDownloadStore';
 import { Playlist } from '../types';
-import { api } from '../services/api';
+import { api, getBackendUrl, setBackendUrl } from '../services/api';
+import { getFolderConfig, setFolderConfig, FolderConfig } from '../services/localStorageService';
 
 interface DownloadModalProps {
   playlists: Playlist[];
@@ -18,7 +19,28 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ playlists, onDownl
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [serverUrlInput, setServerUrlInput] = useState(getBackendUrl());
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [serverStatus, setServerStatus] = useState<string | null>(null);
+
+  const [folderConfig, setFolderState] = useState<FolderConfig>(getFolderConfig());
+  const [subFolderInput, setSubFolderInput] = useState(folderConfig.subFolder);
+  const [showFolderConfig, setShowFolderConfig] = useState(false);
+
   if (!isModalOpen) return null;
+
+  const handleSaveServerUrl = (newUrl: string) => {
+    setBackendUrl(newUrl);
+    setServerUrlInput(getBackendUrl());
+    setServerStatus('Servidor guardado');
+    setTimeout(() => setServerStatus(null), 2000);
+  };
+
+  const handleUpdateFolder = (dirType: FolderConfig['directoryType'], subDir: string) => {
+    const updated = setFolderConfig({ directoryType: dirType, subFolder: subDir });
+    setFolderState(updated);
+    setSubFolderInput(updated.subFolder);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,7 +58,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ playlists, onDownl
       setUrl('');
       onDownloadStarted();
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || 'Failed to queue download. Verify server connection.');
+      setErrorMsg(err.message || err.response?.data?.detail || 'Failed to process download.');
     } finally {
       setIsSubmitting(false);
     }
@@ -68,6 +90,116 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ playlists, onDownl
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Server Config Bar */}
+        <div className="bg-dark-900/90 border border-dark-700/80 rounded-2xl p-3 text-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-gray-300 font-semibold">
+              <Server className="w-4 h-4 text-brand-green" />
+              <span>Servidor PC:</span>
+              <span className="font-mono text-brand-green">{getBackendUrl()}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowServerConfig(!showServerConfig)}
+              className="text-[11px] text-gray-400 hover:text-white underline"
+            >
+              {showServerConfig ? 'Ocultar' : 'Configurar IP'}
+            </button>
+          </div>
+
+          {showServerConfig && (
+            <div className="pt-2 border-t border-dark-800 space-y-2 animate-in fade-in duration-150">
+              <p className="text-[11px] text-gray-400">
+                Asegúrate de ejecutar <code className="text-brand-green font-mono">setup.bat</code> en tu PC e introduce la IP local del ordenador:
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={serverUrlInput}
+                  onChange={(e) => setServerUrlInput(e.target.value)}
+                  placeholder="http://192.168.0.15:8000"
+                  className="flex-1 px-3 py-1.5 bg-dark-800 border border-dark-600 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-brand-green"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveServerUrl(serverUrlInput)}
+                  className="px-3 py-1.5 bg-brand-green text-black font-bold rounded-xl text-xs"
+                >
+                  Guardar
+                </button>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSaveServerUrl('http://192.168.0.15:8000')}
+                  className="text-[11px] text-brand-cyan hover:underline flex items-center gap-1"
+                >
+                  <Wifi className="w-3 h-3" /> Usar IP PC (192.168.0.15:8000)
+                </button>
+                {serverStatus && <span className="text-[11px] text-emerald-400 font-bold">{serverStatus}</span>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Local Target Folder Selector Bar */}
+        <div className="bg-dark-900/90 border border-dark-700/80 rounded-2xl p-3 text-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-gray-300 font-semibold">
+              <Folder className="w-4 h-4 text-brand-green" />
+              <span>Carpeta en Móvil:</span>
+              <span className="font-mono text-brand-green">
+                {folderConfig.directoryType}/{folderConfig.subFolder || 'MusicBox'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFolderConfig(!showFolderConfig)}
+              className="text-[11px] text-gray-400 hover:text-white underline"
+            >
+              {showFolderConfig ? 'Ocultar' : 'Cambiar Carpeta'}
+            </button>
+          </div>
+
+          {showFolderConfig && (
+            <div className="pt-2 border-t border-dark-800 space-y-2.5 animate-in fade-in duration-150">
+              <div>
+                <label className="block text-[11px] text-gray-400 mb-1">Directorio Principal:</label>
+                <select
+                  value={folderConfig.directoryType}
+                  onChange={(e) => handleUpdateFolder(e.target.value as any, subFolderInput)}
+                  className="w-full px-3 py-1.5 bg-dark-800 border border-dark-600 rounded-xl text-xs text-white focus:outline-none focus:border-brand-green"
+                >
+                  <option value="Documents">Documentos Públicos (Documents/)</option>
+                  <option value="ExternalStorage">Almacenamiento Público Raíz (/)</option>
+                  <option value="Data">Almacenamiento Privado de App (Data/)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-gray-400 mb-1">Nombre de Subcarpeta:</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={subFolderInput}
+                    onChange={(e) => setSubFolderInput(e.target.value)}
+                    placeholder="MusicBox"
+                    className="flex-1 px-3 py-1.5 bg-dark-800 border border-dark-600 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-brand-green"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateFolder(folderConfig.directoryType, subFolderInput)}
+                    className="px-3 py-1.5 bg-brand-green text-black font-bold rounded-xl text-xs flex items-center gap-1"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>Guardar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Input Form */}
@@ -173,42 +305,68 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ playlists, onDownl
             </div>
 
             <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
-              {downloadsList.map((item) => (
-                <div
-                  key={item.task_id}
-                  className="p-3 bg-dark-900/80 border border-dark-700 rounded-2xl text-xs space-y-1.5"
-                >
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="text-white truncate max-w-[240px]">
-                      {item.title || item.video_id || `Task ${item.task_id}`}
-                    </span>
-                    <span className="capitalize text-brand-green font-mono text-[11px]">
-                      {item.status}
-                    </span>
-                  </div>
+              {downloadsList.map((item) => {
+                const isError = item.status === 'error';
+                const isDone = item.status === 'completed';
 
-                  {/* Progress Bar */}
-                  <div className="w-full h-1.5 bg-dark-700 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-brand-green to-brand-cyan transition-all duration-300"
-                      style={{ width: `${item.progress}%` }}
-                    />
-                  </div>
+                return (
+                  <div
+                    key={item.task_id}
+                    className={`p-3 rounded-2xl text-xs space-y-1.5 border transition-all ${
+                      isError
+                        ? 'bg-brand-rose/10 border-brand-rose/30 text-white'
+                        : 'bg-dark-900/80 border-dark-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span className="text-white truncate max-w-[200px]">
+                        {item.title || item.video_id || `Task ${item.task_id}`}
+                      </span>
+                      <span
+                        className={`capitalize font-mono text-[11px] px-2 py-0.5 rounded-md font-bold ${
+                          isError
+                            ? 'bg-brand-rose/20 text-brand-rose border border-brand-rose/40'
+                            : isDone
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                            : 'text-brand-green'
+                        }`}
+                      >
+                        {isError ? 'Cancelado (Error)' : isDone ? 'Completado' : item.status}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-gray-400 font-mono">
-                    <span>
-                      {item.status === 'completed' ? (
-                        <span className="text-emerald-400 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 inline" /> Done (Zero Duplication)
-                        </span>
-                      ) : (
-                        item.speed || ''
-                      )}
-                    </span>
-                    <span>{item.status === 'completed' ? '100%' : `${item.progress}% | ETA: ${item.eta || 'N/A'}`}</span>
+                    {/* Progress Bar */}
+                    <div className="w-full h-1.5 bg-dark-700 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          isError
+                            ? 'bg-brand-rose'
+                            : 'bg-gradient-to-r from-brand-green to-brand-cyan'
+                        }`}
+                        style={{ width: isError ? '100%' : `${item.progress}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-gray-400 font-mono pt-0.5">
+                      <span>
+                        {isError ? (
+                          <span className="text-brand-rose font-medium flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 inline flex-shrink-0" />
+                            {item.error || item.message || 'Descarga cancelada.'}
+                          </span>
+                        ) : isDone ? (
+                          <span className="text-emerald-400 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 inline" /> Done (Saved to offline memory)
+                          </span>
+                        ) : (
+                          item.speed || ''
+                        )}
+                      </span>
+                      <span>{isDone ? '100%' : isError ? '0%' : `${item.progress}% | ETA: ${item.eta || 'N/A'}`}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

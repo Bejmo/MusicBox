@@ -49,14 +49,22 @@ export const Player: React.FC = () => {
   // Sync audio source when currentTrack changes
   useEffect(() => {
     if (!audioRef.current || !currentTrack) return;
-    const streamUrl = getAudioStreamUrl(currentTrack.id);
-    if (audioRef.current.src !== streamUrl) {
-      audioRef.current.src = streamUrl;
-      audioRef.current.load();
-      if (isPlaying) {
-        audioRef.current.play().catch((err) => console.error('Audio play error:', err));
+    let isCancelled = false;
+    const loadStream = async () => {
+      const streamUrl = await getAudioStreamUrl(currentTrack.id);
+      if (isCancelled || !audioRef.current) return;
+      if (audioRef.current.src !== streamUrl) {
+        audioRef.current.src = streamUrl;
+        audioRef.current.load();
+        if (isPlaying) {
+          audioRef.current.play().catch((err) => console.error('Audio play error:', err));
+        }
       }
-    }
+    };
+    loadStream();
+    return () => {
+      isCancelled = true;
+    };
   }, [currentTrack]);
 
   // Sync play/pause state
@@ -116,7 +124,7 @@ export const Player: React.FC = () => {
   }
 
   const coverUrl = currentTrack.thumbnail_path
-    ? getCoverArtUrl(currentTrack.id)
+    ? getCoverArtUrl(currentTrack.id, currentTrack)
     : null;
 
   // Calculate percentages for Brand Green slider backgrounds

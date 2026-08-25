@@ -1,5 +1,5 @@
 import React from 'react';
-import { Library, Disc3, Search, Download } from 'lucide-react';
+import { Library, Disc3, Search, Download, Settings } from 'lucide-react';
 import { useDownloadStore } from '../store/useDownloadStore';
 
 export type MobileTab = 'library' | 'playlists' | 'search';
@@ -8,12 +8,14 @@ interface MobileTabBarProps {
   activeTab: MobileTab;
   setActiveTab: (tab: MobileTab) => void;
   playlistCount: number;
+  onOpenSettings: () => void;
 }
 
 export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   activeTab,
   setActiveTab,
   playlistCount,
+  onOpenSettings,
 }) => {
   const { openModal, activeDownloads } = useDownloadStore();
 
@@ -22,11 +24,11 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   ).length;
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-dark-900/95 backdrop-blur-xl border-t border-dark-700 pb-safe pt-2 px-3 flex items-center justify-around text-gray-400 touch-manipulation">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-dark-900/95 backdrop-blur-xl border-t border-dark-700 pb-safe pt-2 px-2 flex items-center justify-around text-gray-400 touch-manipulation">
       {/* Library Tab */}
       <button
         onClick={() => setActiveTab('library')}
-        className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all ${
           activeTab === 'library'
             ? 'text-brand-green font-bold scale-105'
             : 'hover:text-white'
@@ -39,7 +41,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       {/* Playlists Tab */}
       <button
         onClick={() => setActiveTab('playlists')}
-        className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl relative transition-all ${
+        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl relative transition-all ${
           activeTab === 'playlists'
             ? 'text-brand-green font-bold scale-105'
             : 'hover:text-white'
@@ -48,7 +50,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
         <Disc3 className="w-5 h-5" />
         <span className="text-[10px] tracking-wide">Playlists</span>
         {playlistCount > 0 && (
-          <span className="absolute top-0 right-2 w-4 h-4 bg-dark-700 text-gray-300 text-[9px] font-mono rounded-full flex items-center justify-center border border-dark-600">
+          <span className="absolute top-0 right-1 w-4 h-4 bg-dark-700 text-gray-300 text-[9px] font-mono rounded-full flex items-center justify-center border border-dark-600">
             {playlistCount}
           </span>
         )}
@@ -70,7 +72,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       {/* Search Tab */}
       <button
         onClick={() => setActiveTab('search')}
-        className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all ${
+        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all ${
           activeTab === 'search'
             ? 'text-brand-green font-bold scale-105'
             : 'hover:text-white'
@@ -78,6 +80,15 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       >
         <Search className="w-5 h-5" />
         <span className="text-[10px] tracking-wide">Search</span>
+      </button>
+
+      {/* Settings Tab */}
+      <button
+        onClick={onOpenSettings}
+        className="flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all hover:text-white"
+      >
+        <Settings className="w-5 h-5" />
+        <span className="text-[10px] tracking-wide">Ajustes</span>
       </button>
     </nav>
   );

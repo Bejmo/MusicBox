@@ -17,13 +17,14 @@ export interface Playlist {
   description?: string;
   created_at: string;
   track_count: number;
+  track_ids?: string[];
 }
 
 export interface DownloadProgress {
   task_id: string;
   video_id?: string;
   title?: string;
-  status: 'extracting' | 'downloading' | 'converting' | 'tagging' | 'completed' | 'error';
+  status: 'extracting' | 'downloading' | 'converting' | 'tagging' | 'processing' | 'completed' | 'error';
   progress: number; // 0-100
   speed?: string;
   eta?: string;

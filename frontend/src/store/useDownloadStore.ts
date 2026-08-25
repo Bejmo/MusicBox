@@ -32,7 +32,7 @@ export const useDownloadStore = create<DownloadState>((set) => ({
     set((state) => {
       const filtered: Record<string, DownloadProgress> = {};
       for (const [key, val] of Object.entries(state.activeDownloads)) {
-        if (val.status !== 'completed') {
+        if (val.status !== 'completed' && val.status !== 'error') {
           filtered[key] = val;
         }
       }

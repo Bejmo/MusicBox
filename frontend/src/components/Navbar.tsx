@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Download, Music2, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Search, Download, Music2, CheckCircle2, AlertTriangle, RefreshCw, Settings } from 'lucide-react';
 import { useDownloadStore } from '../store/useDownloadStore';
 import { api } from '../services/api';
 import { FFmpegStatus } from '../types';
@@ -7,9 +7,10 @@ import { FFmpegStatus } from '../types';
 interface NavbarProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+  onOpenSettings: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ searchQuery, setSearchQuery }) => {
+export const Navbar: React.FC<NavbarProps> = ({ searchQuery, setSearchQuery, onOpenSettings }) => {
   const { openModal, activeDownloads } = useDownloadStore();
   const [ffmpegStatus, setFFmpegStatus] = useState<FFmpegStatus | null>(null);
   const [checking, setChecking] = useState(false);
@@ -65,6 +66,15 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery, setSearchQuery }) =
 
       {/* Action Controls & FFmpeg Status (Desktop + Mobile) */}
       <div className="flex items-center justify-end gap-2 md:gap-3 md:w-64 flex-shrink-0">
+        {/* Settings Gear Button */}
+        <button
+          onClick={onOpenSettings}
+          className="p-2 text-gray-400 hover:text-white hover:bg-dark-700 rounded-full transition-colors active:scale-95"
+          title="Settings / Configuración"
+        >
+          <Settings className="w-5 h-5" />
+        </button>
+
         {/* FFmpeg Status Pill */}
         {ffmpegStatus && (
           <div

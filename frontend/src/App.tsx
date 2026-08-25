@@ -6,6 +6,7 @@ import { PlaylistView } from './components/PlaylistView';
 import { Player } from './components/Player';
 import { ExpandedPlayer } from './components/ExpandedPlayer';
 import { DownloadModal } from './components/DownloadModal';
+import { SettingsModal } from './components/SettingsModal';
 import { MobileTabBar, MobileTab } from './components/MobileTabBar';
 
 import { Track, Playlist } from './types';
@@ -21,6 +22,7 @@ export const App: React.FC = () => {
   const [mobileActiveTab, setMobileActiveTab] = useState<MobileTab>('library');
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isCreatingMobilePl, setIsCreatingMobilePl] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const { updateProgress } = useDownloadStore();
 
@@ -50,9 +52,12 @@ export const App: React.FC = () => {
 
   // Subscribe to real-time download WebSocket progress
   useEffect(() => {
-    const unsubscribe = api.subscribeDownloadProgress((progressData) => {
+    const unsubscribe = api.subscribeDownloadProgress(async (progressData) => {
       updateProgress(progressData);
       if (progressData.status === 'completed') {
+        if (progressData.video_id) {
+          await api.syncBackendTrackToDevice(progressData.video_id);
+        }
         fetchTracks();
         fetchPlaylists();
       }
@@ -95,7 +100,11 @@ export const App: React.FC = () => {
   return (
     <div className="flex flex-col h-screen w-screen bg-dark-900 text-white overflow-hidden select-none">
       {/* Top Header */}
-      <Navbar searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
+      <Navbar
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
 
       {/* Main Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -147,30 +156,28 @@ export const App: React.FC = () => {
                     type="submit"
                     className="px-3 py-2 bg-brand-green text-black font-bold rounded-xl text-xs"
                   >
-                    Save
+                    Add
                   </button>
                 </form>
               )}
 
               <div className="space-y-2">
                 {playlists.length === 0 ? (
-                  <p className="text-xs text-gray-500 italic py-8 text-center">No playlists created yet.</p>
+                  <p className="text-xs text-gray-500 italic py-4 text-center">No playlists created yet.</p>
                 ) : (
                   playlists.map((playlist) => (
                     <div
                       key={playlist.id}
                       onClick={() => setSelectedPlaylistId(playlist.id)}
-                      className="flex items-center justify-between p-3.5 bg-dark-800/80 border border-dark-700/60 rounded-2xl active:scale-[0.98] transition-all cursor-pointer"
+                      className="p-3 bg-dark-800/80 border border-dark-700 rounded-2xl flex items-center justify-between active:bg-dark-700 transition-colors"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-dark-700 flex items-center justify-center text-brand-green">
                           <Disc3 className="w-5 h-5" />
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="text-sm font-semibold text-white truncate">{playlist.name}</h4>
-                          <span className="text-[11px] text-gray-400 font-mono">
-                            {playlist.track_count} tracks
-                          </span>
+                        <div>
+                          <h4 className="text-sm font-bold text-white">{playlist.name}</h4>
+                          <p className="text-xs text-gray-400 font-mono">{playlist.track_count} tracks</p>
                         </div>
                       </div>
 
@@ -206,6 +213,7 @@ export const App: React.FC = () => {
         activeTab={mobileActiveTab}
         setActiveTab={handleTabChange}
         playlistCount={playlists.length}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       {/* Full-Screen Glassmorphic Player View Modal */}
@@ -213,6 +221,9 @@ export const App: React.FC = () => {
 
       {/* Download URL Modal with WebSocket progress */}
       <DownloadModal playlists={playlists} onDownloadStarted={fetchTracks} />
+
+      {/* Settings Modal */}
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </div>
   );
 };

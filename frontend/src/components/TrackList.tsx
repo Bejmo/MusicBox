@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Play, Pause, MoreVertical, Music, Trash2, Edit2, Plus, Clock } from 'lucide-react';
+import { Play, Pause, MoreVertical, Music, Trash2, Edit2, Plus, Clock, Download } from 'lucide-react';
 import { Track, Playlist } from '../types';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { getCoverArtUrl, api } from '../services/api';
+import { exportTrackMp3 } from '../services/localStorageService';
 import { Toast } from './Toast';
 
 interface TrackListProps {
@@ -85,6 +86,16 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
     setActiveMenuTrackId(null);
   };
 
+  const handleExportMp3 = async (track: Track) => {
+    try {
+      await exportTrackMp3(track);
+      triggerToast('MP3 file exported');
+    } catch (err) {
+      console.error('Failed to export MP3 file:', err);
+    }
+    setActiveMenuTrackId(null);
+  };
+
   if (tracks.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
@@ -107,7 +118,7 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
       <div className="space-y-2.5 md:hidden">
         {tracks.map((track, index) => {
           const isCurrent = currentTrack?.id === track.id;
-          const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id) : null;
+          const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id, track) : null;
 
           return (
             <div
@@ -177,6 +188,14 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
                       <span>Edit Metadata</span>
                     </button>
 
+                    <button
+                      onClick={() => handleExportMp3(track)}
+                      className="w-full px-3 py-2.5 text-gray-300 hover:bg-dark-700 hover:text-white flex items-center gap-2"
+                    >
+                      <Download className="w-4 h-4 text-brand-green" />
+                      <span>Export MP3 File</span>
+                    </button>
+
                     {playlists.length > 0 && (
                       <div className="border-t border-dark-700 my-1 py-1">
                         <p className="px-3 py-1 text-[10px] uppercase font-bold text-gray-400">
@@ -227,7 +246,7 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
         <tbody className="divide-y divide-dark-800 text-sm">
           {tracks.map((track, index) => {
             const isCurrent = currentTrack?.id === track.id;
-            const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id) : null;
+            const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id, track) : null;
 
             return (
               <tr
@@ -326,6 +345,14 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                         <span>Edit Metadata</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleExportMp3(track)}
+                        className="w-full px-3 py-2 text-gray-300 hover:bg-dark-700 hover:text-white flex items-center gap-2"
+                      >
+                        <Download className="w-3.5 h-3.5 text-brand-green" />
+                        <span>Export MP3 File</span>
                       </button>
 
                       {playlists.length > 0 && (

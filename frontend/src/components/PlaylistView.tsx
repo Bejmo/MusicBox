@@ -40,9 +40,19 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({ playlist, onRefresh 
     }
   };
 
-  const handleExportAimp = () => {
-    const exportUrl = getAimpPlaylistExportUrl(playlist.id);
-    window.open(exportUrl, '_blank');
+  const handleExportAimp = async () => {
+    try {
+      const m3uContent = await getAimpPlaylistExportUrl(playlist.id);
+      const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${playlist.name || 'playlist'}.m3u8`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error('Failed to export playlist:', e);
+    }
   };
 
   const totalDuration = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
@@ -55,7 +65,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({ playlist, onRefresh 
         <div className="w-40 h-40 rounded-2xl bg-dark-800 border border-dark-600 shadow-2xl flex items-center justify-center flex-shrink-0 text-brand-green">
           {tracks.length > 0 && tracks[0].thumbnail_path ? (
             <img
-              src={getCoverArtUrl(tracks[0].id)}
+              src={getCoverArtUrl(tracks[0].id, tracks[0]) || ''}
               alt=""
               className="w-full h-full object-cover rounded-2xl"
             />
@@ -118,7 +128,7 @@ export const PlaylistView: React.FC<PlaylistViewProps> = ({ playlist, onRefresh 
             <tbody className="divide-y divide-dark-800 text-sm">
               {tracks.map((track, idx) => {
                 const isCurrent = currentTrack?.id === track.id;
-                const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id) : null;
+                const coverUrl = track.thumbnail_path ? getCoverArtUrl(track.id, track) : null;
 
                 return (
                   <tr

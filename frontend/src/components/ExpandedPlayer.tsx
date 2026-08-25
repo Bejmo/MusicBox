@@ -20,7 +20,7 @@ export const ExpandedPlayer: React.FC = () => {
   if (!isExpanded || !currentTrack) return null;
 
   const coverUrl = currentTrack.thumbnail_path
-    ? getCoverArtUrl(currentTrack.id)
+    ? getCoverArtUrl(currentTrack.id, currentTrack)
     : null;
 
   return (
