@@ -3,6 +3,7 @@ import { Play, Pause, MoreVertical, Music, Trash2, Edit2, Plus, Clock } from 'lu
 import { Track, Playlist } from '../types';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { getCoverArtUrl, api } from '../services/api';
+import { Toast } from './Toast';
 
 interface TrackListProps {
   tracks: Track[];
@@ -21,11 +22,19 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
   const { currentTrack, isPlaying, setQueueAndPlay, togglePlay } = usePlayerStore();
   const [activeMenuTrackId, setActiveMenuTrackId] = useState<string | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Edit form state
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
   const [editAlbum, setEditAlbum] = useState('');
+
+  const triggerToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 2500);
+  };
 
   const handleEditClick = (track: Track) => {
     setEditingTrack(track);
@@ -45,6 +54,7 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
         album: editAlbum,
       });
       setEditingTrack(null);
+      triggerToast('Metadata updated successfully');
       onRefresh();
     } catch (err) {
       console.error('Failed to update track metadata:', err);
@@ -55,6 +65,7 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
     if (!confirm('Are you sure you want to delete this track from your device?')) return;
     try {
       await api.deleteTrack(trackId);
+      triggerToast('Track deleted');
       onRefresh();
     } catch (err) {
       console.error('Failed to delete track:', err);
@@ -65,7 +76,8 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
   const handleAddToPlaylist = async (playlistId: string, trackId: string) => {
     try {
       await api.addTrackToPlaylist(playlistId, trackId);
-      alert('Track added to playlist!');
+      const targetPl = playlists.find((p) => p.id === playlistId);
+      triggerToast(`Added to "${targetPl?.name || 'Playlist'}"`);
       onRefresh();
     } catch (err) {
       console.error('Failed to add track to playlist:', err);
@@ -89,6 +101,8 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
+      <Toast message={toastMessage} onClose={() => setToastMessage(null)} />
+
       <table className="w-full text-left border-collapse">
         <thead>
           <tr className="border-b border-dark-700 text-xs font-bold text-gray-400 uppercase tracking-wider">
@@ -171,7 +185,7 @@ export const TrackList: React.FC<TrackListProps> = ({ tracks, playlists, onRefre
 
                 {/* Album */}
                 <td className="py-3 px-4 text-gray-400 hidden md:table-cell truncate max-w-[150px]">
-                  {track.album || 'YouTube Music'}
+                  {track.album || 'Single'}
                 </td>
 
                 {/* Duration */}

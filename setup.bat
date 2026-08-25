@@ -1,9 +1,9 @@
 @echo off
-TITLE MusicBox Setup & Startup Script
+TITLE MusicBox Setup and Startup Script
 COLOR 0A
 
 echo ============================================================
-echo   🎵 MUSICBOX: YOUTUBE DOWNLOADER & OFFLINE PLAYER SETUP
+echo   MUSICBOX: YOUTUBE DOWNLOADER ^& OFFLINE PLAYER SETUP
 echo ============================================================
 echo.
 

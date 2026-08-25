@@ -96,7 +96,15 @@ export const Player: React.FC = () => {
   };
 
   const handleEnded = () => {
-    nextTrack();
+    if (repeatMode === 'one') {
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        audioRef.current.play().catch((err) => console.error('Audio play error:', err));
+      }
+      setCurrentTime(0);
+    } else {
+      nextTrack();
+    }
   };
 
   if (!currentTrack) {
@@ -110,6 +118,10 @@ export const Player: React.FC = () => {
   const coverUrl = currentTrack.thumbnail_path
     ? getCoverArtUrl(currentTrack.id)
     : null;
+
+  // Calculate percentages for Brand Green slider backgrounds
+  const progressPct = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const volPct = (isMuted ? 0 : volume) * 100;
 
   return (
     <footer className="h-[5rem] border-t border-dark-700 bg-dark-900/90 backdrop-blur-xl px-6 flex items-center justify-between gap-6 relative z-40">
@@ -150,7 +162,7 @@ export const Player: React.FC = () => {
         </div>
       </div>
 
-      {/* Center Controls & Scrub Bar */}
+      {/* Center Controls & Brand Green Filled Scrub Bar */}
       <div className="flex-1 max-w-xl flex flex-col items-center gap-1.5">
         {/* Buttons */}
         <div className="flex items-center gap-4">
@@ -203,7 +215,7 @@ export const Player: React.FC = () => {
           </button>
         </div>
 
-        {/* Scrub progress bar */}
+        {/* Brand Green filled scrub progress bar */}
         <div className="w-full flex items-center gap-3 text-[11px] font-mono text-gray-400">
           <span>{formatTime(currentTime)}</span>
           <input
@@ -212,7 +224,10 @@ export const Player: React.FC = () => {
             max={duration || 100}
             value={currentTime}
             onChange={handleSeek}
-            className="flex-1 accent-brand-green"
+            className="flex-1 h-1.5 rounded-lg appearance-none cursor-pointer outline-none"
+            style={{
+              background: `linear-gradient(to right, #1db954 ${progressPct}%, #262630 ${progressPct}%)`
+            }}
           />
           <span>{formatTime(duration)}</span>
         </div>
@@ -235,7 +250,10 @@ export const Player: React.FC = () => {
           step="0.01"
           value={isMuted ? 0 : volume}
           onChange={(e) => setVolume(parseFloat(e.target.value))}
-          className="w-20 accent-brand-green"
+          className="w-20 h-1.5 rounded-lg appearance-none cursor-pointer outline-none"
+          style={{
+            background: `linear-gradient(to right, #1db954 ${volPct}%, #262630 ${volPct}%)`
+          }}
         />
 
         <button

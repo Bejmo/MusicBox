@@ -5,11 +5,11 @@ from typing import Callable, Optional, Dict, Any, List
 import yt_dlp
 
 from app.config import AUDIO_DIR, COVERS_DIR
-from app.db import get_track_by_id, insert_track, add_track_to_playlist
+from app.db import get_track_by_id, insert_track, add_track_to_playlist, create_playlist, get_all_playlists
 from app.metadata import embed_metadata
 
-def clean_title_and_artist(info: dict) -> tuple[str, str]:
-    """Extract clean title and artist from yt-dlp metadata."""
+def clean_title_artist_album(info: dict) -> tuple[str, str, str]:
+    """Extract clean title, artist, and album from yt-dlp metadata."""
     title = info.get("title") or "Unknown Title"
     artist = info.get("artist") or info.get("uploader") or info.get("channel") or "Unknown Artist"
     
@@ -19,7 +19,16 @@ def clean_title_and_artist(info: dict) -> tuple[str, str]:
         artist = parts[0].strip()
         title = parts[1].strip()
         
-    return title, artist
+    # Extract Album from YouTube Music metadata
+    album = (
+        info.get("album") or
+        info.get("meta_album") or
+        (info.get("playlist_title") if info.get("playlist_title") and not info.get("playlist_title").startswith("http") else None) or
+        (info.get("playlist") if info.get("playlist") and not info.get("playlist").startswith("http") else None) or
+        "Single"
+    )
+
+    return title, artist, album
 
 def download_thumbnail(thumbnail_url: str, video_id: str) -> Optional[str]:
     """Download thumbnail image to local covers directory."""
@@ -47,6 +56,8 @@ def process_single_video(
     if not video_id:
         raise ValueError("Invalid video metadata (missing video ID)")
 
+    title, artist, album = clean_title_artist_album(info)
+
     # 1. Zero Duplicates Check: Is track already downloaded?
     existing_track = get_track_by_id(video_id)
     if existing_track:
@@ -72,7 +83,6 @@ def process_single_video(
     mp3_filename = f"{video_id}.mp3"
     target_mp3_path = os.path.join(AUDIO_DIR, mp3_filename)
     
-    title, artist = clean_title_and_artist(info)
     upload_date = info.get("upload_date")
     year = upload_date[:4] if upload_date and len(upload_date) >= 4 else None
     duration = int(info.get("duration") or 0)
@@ -159,7 +169,7 @@ def process_single_video(
         mp3_path=target_mp3_path,
         title=title,
         artist=artist,
-        album="YouTube Music",
+        album=album,
         year=year,
         cover_path=cover_path
     )
@@ -169,7 +179,7 @@ def process_single_video(
         "id": video_id,
         "title": title,
         "artist": artist,
-        "album": "YouTube Music",
+        "album": album,
         "year": year,
         "duration": duration,
         "file_path": target_mp3_path,
@@ -206,6 +216,7 @@ def extract_and_download_url(
 ) -> List[Dict[str, Any]]:
     """
     Extract info from YouTube URL (single video or playlist) and process all items.
+    Auto-creates a playlist if a playlist URL is provided and no target playlist_id was specified.
     """
     ydl_opts = {
         'extract_flat': True,
@@ -225,6 +236,20 @@ def extract_and_download_url(
     if "entries" in meta:
         entries = list(meta["entries"])
         total_items = len(entries)
+        
+        # Auto-create Playlist if user did not explicitly pick a target playlist
+        target_playlist_id = playlist_id
+        if not target_playlist_id:
+            playlist_name = meta.get("title") or meta.get("playlist_title") or "YouTube Playlist"
+            # Check if playlist already exists
+            existing_playlists = get_all_playlists()
+            matched = next((p for p in existing_playlists if p["name"].lower() == playlist_name.lower()), None)
+            if matched:
+                target_playlist_id = matched["id"]
+            else:
+                created = create_playlist(playlist_name, "Auto-created from YouTube Playlist URL")
+                target_playlist_id = created["id"]
+
         for idx, entry in enumerate(entries):
             v_id = entry.get("id")
             v_url = f"https://www.youtube.com/watch?v={v_id}"
@@ -232,11 +257,14 @@ def extract_and_download_url(
             # Fetch full video meta
             with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True}) as single_ydl:
                 v_meta = single_ydl.extract_info(v_url, download=False)
+                # Inject playlist title into v_meta if album is missing
+                if not v_meta.get("album") and meta.get("title"):
+                    v_meta["playlist_title"] = meta.get("title")
                 
             track = process_single_video(
                 info=v_meta,
                 bitrate=bitrate,
-                playlist_id=playlist_id,
+                playlist_id=target_playlist_id,
                 progress_callback=progress_callback,
                 task_id=f"{task_id}_{idx+1}/{total_items}"
             )

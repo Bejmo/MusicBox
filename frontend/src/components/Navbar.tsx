@@ -37,7 +37,7 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery, setSearchQuery }) =
   return (
     <header className="h-16 border-b border-dark-700 bg-dark-900/80 backdrop-blur-md px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
       {/* Brand Logo */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 w-64 flex-shrink-0">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-green to-brand-cyan flex items-center justify-center shadow-glow-green">
           <Music2 className="w-6 h-6 text-black stroke-[2.5]" />
         </div>
@@ -49,20 +49,22 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery, setSearchQuery }) =
         </div>
       </div>
 
-      {/* Search Input */}
-      <div className="flex-1 max-w-md relative">
-        <Search className="w-4 h-4 absolute left-3 top.1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Search tracks, artists, or albums..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-[#100%] pl-9 pr-4 py-2 bg-dark-800 border border-dark-600 rounded-full text-sm placeholder-gray-500 text-white focus:outline-none focus:border-brand-green transition-all"
-        />
+      {/* Centered Search Input Container */}
+      <div className="flex-1 max-w-lg mx-auto flex justify-center">
+        <div className="relative w-full">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search tracks, artists, or albums..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 bg-dark-800 border border-dark-600 rounded-full text-sm placeholder-gray-500 text-white focus:outline-none focus:border-brand-green transition-all"
+          />
+        </div>
       </div>
 
       {/* Action Controls & FFmpeg Status */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-end gap-3 w-64 flex-shrink-0">
         {/* FFmpeg Status Pill */}
         {ffmpegStatus && (
           <div

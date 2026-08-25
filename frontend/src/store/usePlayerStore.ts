@@ -111,7 +111,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const { queue, currentIndex, currentTime } = get();
     if (queue.length === 0) return;
 
-    // If current time > 3 seconds, restart current track
     if (currentTime > 3) {
       set({ currentTime: 0 });
       return;
