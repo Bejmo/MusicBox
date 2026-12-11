@@ -2,7 +2,9 @@ package com.musicbox.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,16 +16,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicBoxDatabase
+import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicLibraryRepository
+import com.musicbox.app.player.LocalAudioPlayer
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,7 +42,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    LibraryScreen(repository)
+                    val player = remember { LocalAudioPlayer(applicationContext) }
+                    DisposableEffect(player) { onDispose { player.release() } }
+                    LibraryScreen(repository, player)
                 }
             }
         }
@@ -40,9 +52,16 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LibraryScreen(repository: MusicLibraryRepository) {
+private fun LibraryScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
     val tracks by repository.tracks.collectAsState(initial = emptyList())
     val playlists by repository.playlists.collectAsState(initial = emptyList())
+    val playback by player.state.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val importer = remember(context) { LocalAudioImporter(context.contentResolver, java.io.File(context.filesDir, "music")) }
+    val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { repository.saveTrack(importer.import(uri)) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -65,6 +84,7 @@ private fun LibraryScreen(repository: MusicLibraryRepository) {
             Spacer(Modifier.height(24.dp))
             Text("Biblioteca", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
+            Button(onClick = { importAudio.launch(arrayOf("audio/*")) }) { Text("Importar audio del dispositivo") }
         }
         if (tracks.isEmpty()) {
             item {
@@ -79,9 +99,21 @@ private fun LibraryScreen(repository: MusicLibraryRepository) {
             }
         } else {
             items(tracks, key = { it.id }) { track ->
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                ) {
                     Text(track.title, style = MaterialTheme.typography.titleMedium)
                     Text(track.artist, style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = { player.play(track) }) { Text("Reproducir") }
+                }
+            }
+        }
+        playback.track?.let { track ->
+            item {
+                Spacer(Modifier.height(16.dp))
+                Text("Reproduciendo: ${track.title}", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = player::togglePlayback) {
+                    Text(if (playback.isPlaying) "Pausar" else "Continuar")
                 }
             }
         }
