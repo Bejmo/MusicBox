@@ -1,6 +1,7 @@
 package com.musicbox.app.download
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import com.musicbox.app.download.attestation.PagePoToken
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +19,21 @@ data class ResolvedYouTubeAudio(
     val title: String,
     val artist: String,
     val durationMs: Long,
-    val audioUrl: String,
+    val audioUrl: String?,
     val mimeType: String,
+    val sabr: SabrAudioRequest? = null,
+)
+
+data class SabrAudioRequest(
+    val streamingUrl: String,
+    val itag: Int,
+    val lastModified: Long,
+    val xtags: String,
+    val audioTrackId: String,
+    val ustreamerConfig: ByteArray,
+    val poToken: String,
+    val visitorId: String,
+    val clientVersion: String,
 )
 
 class YouTubeAudioResolver(private val appContext: Context) {
@@ -107,14 +121,51 @@ class YouTubeAudioResolver(private val appContext: Context) {
             val chosen = formatObjects
                 .filter { it.optString("mimeType").startsWith("audio/mp4") && it.has("url") }
                 .maxByOrNull { it.optInt("bitrate") }
-                ?: error("YouTube devolvió formatos, pero ninguno contiene una URL AAC directa (puede requerir descifrado o streaming SABR)")
+            if (chosen != null) {
+                return@withContext ResolvedYouTubeAudio(
+                    videoId = videoId,
+                    title = details.optString("title", "YouTube audio"),
+                    artist = details.optString("author", "Unknown artist"),
+                    durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
+                    audioUrl = chosen.getString("url"),
+                    mimeType = chosen.optString("mimeType").substringBefore(';'),
+                )
+            }
+
+            val sabrUrl = streamingData.optString("serverAbrStreamingUrl").takeIf { it.isNotBlank() }
+                ?: error("YouTube no entregó una URL directa ni un endpoint SABR")
+            val audioFormat = formatObjects
+                .filter { it.optString("mimeType").startsWith("audio/mp4") }
+                .maxByOrNull { it.optInt("averageBitrate", it.optInt("bitrate")) }
+                ?: error("El stream SABR no ofrece una pista AAC/M4A")
+            check(audioFormat.optInt("itag") > 0) { "YouTube no indicó el identificador de la pista AAC de SABR" }
+            val encodedUstreamerConfig = root.optJSONObject("playerConfig")
+                ?.optJSONObject("mediaCommonConfig")
+                ?.optJSONObject("mediaUstreamerRequestConfig")
+                ?.optString("videoPlaybackUstreamerConfig")
+                .orEmpty()
+            check(encodedUstreamerConfig.isNotBlank()) { "YouTube no devolvió la configuración necesaria para SABR" }
+            val ustreamerConfig = Base64.decode(encodedUstreamerConfig, Base64.DEFAULT)
+            check(ustreamerConfig.isNotEmpty()) { "La configuración SABR de YouTube no es válida" }
+            val audioTrackId = audioFormat.optJSONObject("audioTrack")?.optString("id").orEmpty()
             ResolvedYouTubeAudio(
                 videoId = videoId,
                 title = details.optString("title", "YouTube audio"),
                 artist = details.optString("author", "Unknown artist"),
                 durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
-                audioUrl = chosen.getString("url"),
-                mimeType = chosen.optString("mimeType").substringBefore(';'),
+                audioUrl = null,
+                mimeType = "audio/mp4",
+                sabr = SabrAudioRequest(
+                    streamingUrl = sabrUrl,
+                    itag = audioFormat.optInt("itag"),
+                    lastModified = audioFormat.optString("lastModified").toLongOrNull() ?: 0L,
+                    xtags = audioFormat.optString("xtags"),
+                    audioTrackId = audioTrackId,
+                    ustreamerConfig = ustreamerConfig,
+                    poToken = attestation.token,
+                    visitorId = attestation.visitorData,
+                    clientVersion = attestation.clientVersion,
+                ),
             )
         }
         }
