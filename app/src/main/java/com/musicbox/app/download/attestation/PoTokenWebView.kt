@@ -271,7 +271,6 @@ class PoTokenWebView private constructor(
             if (bootstrap != null) WAA_GENERATE_IT else "https://www.youtube.com/api/jnn/v1/GenerateIT",
             "[ \"$REQUEST_KEY\", \"$botguardResponse\" ]",
         ) { responseBody ->
-            Log.d(TAG, "GenerateIT response: $responseBody")
             try {
                 val (integrityToken, expirationTimeInSeconds) = parseIntegrityTokenData(responseBody)
                 Log.d(TAG, "Parsed BotGuard integrity token, expires in $expirationTimeInSeconds sec")
