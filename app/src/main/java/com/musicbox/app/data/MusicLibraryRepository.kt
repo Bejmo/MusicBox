@@ -2,7 +2,7 @@ package com.musicbox.app.data
 
 import kotlinx.coroutines.flow.Flow
 
-class MusicLibraryRepository(dao: MusicBoxDao) {
+class MusicLibraryRepository(private val dao: MusicBoxDao) {
     val tracks: Flow<List<MusicTrack>> = dao.observeTracks()
     val playlists: Flow<List<MusicPlaylist>> = dao.observePlaylists()
 
