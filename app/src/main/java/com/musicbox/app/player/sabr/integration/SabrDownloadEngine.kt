@@ -22,7 +22,7 @@ class SabrDownloadEngine {
     companion object {
         private const val TAG = "SabrDownloadEngine"
         private const val MAX_CONSECUTIVE_ERRORS = 8
-        private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+        private const val USER_AGENT = "com.google.android.youtube/21.03.38 (Linux; U; Android 14) gzip"
     }
 
     @Volatile

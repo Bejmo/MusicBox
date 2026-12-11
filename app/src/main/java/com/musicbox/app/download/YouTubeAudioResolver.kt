@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.musicbox.app.download.attestation.PagePoToken
+import com.musicbox.app.player.sabr.core.SabrCpn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -34,6 +35,7 @@ data class SabrAudioRequest(
     val poToken: String,
     val visitorId: String,
     val clientVersion: String,
+    val cpn: String,
 )
 
 class YouTubeAudioResolver(private val appContext: Context) {
@@ -45,14 +47,15 @@ class YouTubeAudioResolver(private val appContext: Context) {
 
     suspend fun resolve(input: String): ResolvedYouTubeAudio {
         val videoId = extractVideoId(input) ?: error("Pega un enlace de vídeo válido de YouTube")
+        val cpn = SabrCpn.generate()
         val attestation = pagePoToken.mint(videoId)
         return withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()
         val clientContext = JSONObject()
             .put("clientName", "WEB")
             .put("clientVersion", attestation.clientVersion)
-            .put("hl", "es")
-            .put("gl", "ES")
+            .put("hl", "en")
+            .put("gl", "US")
             .put("visitorData", attestation.visitorData)
             .put("originalUrl", "https://www.youtube.com")
             .put("platform", "DESKTOP")
@@ -66,6 +69,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
             .put("serviceIntegrityDimensions", JSONObject().put("poToken", attestation.token))
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
+            .put("cpn", cpn)
         if (signatureTimestamp != null) {
             bodyJson.put(
                 "playbackContext",
@@ -165,6 +169,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
                     poToken = attestation.token,
                     visitorId = attestation.visitorData,
                     clientVersion = attestation.clientVersion,
+                    cpn = cpn,
                 ),
             )
         }

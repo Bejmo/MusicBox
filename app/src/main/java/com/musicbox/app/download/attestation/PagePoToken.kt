@@ -50,8 +50,8 @@ class PagePoToken(context: Context) {
         val request = Request.Builder()
             .url("https://www.youtube.com/?app=desktop&persist_app=1")
             .header("User-Agent", userAgent)
-            .header("Accept-Language", "es-ES,es;q=0.9,en-US;q=0.8")
-            .header("Cookie", "PREF=hl=es&gl=ES&app=desktop")
+            .header("Accept-Language", "en-US")
+            .header("Cookie", "PREF=hl=en&gl=US&app=desktop")
             .build()
         return http.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "YouTube homepage replied HTTP ${response.code}" }
