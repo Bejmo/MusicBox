@@ -45,14 +45,29 @@ class YouTubeAudioResolver(private val appContext: Context) {
             .put("timeZone", zone.id)
             .put("utcOffsetMinutes", zone.rules.getOffset(java.time.Instant.now()).totalSeconds / 60)
         val requestContext = JSONObject().put("client", clientContext)
-        val body = JSONObject()
+        val signatureTimestamp = YouTubeSignatureTimestamp.get()
+        val bodyJson = JSONObject()
             .put("videoId", videoId)
             .put("context", requestContext)
             .put("serviceIntegrityDimensions", JSONObject().put("poToken", attestation.token))
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        if (signatureTimestamp != null) {
+            bodyJson.put(
+                "playbackContext",
+                JSONObject().put(
+                    "contentPlaybackContext",
+                    JSONObject()
+                        .put("signatureTimestamp", signatureTimestamp)
+                        .put("referer", "https://www.youtube.com/watch?v=$videoId")
+                        .put("vis", 0)
+                        .put("splay", false)
+                        .put("lactMilliseconds", "-1")
+                        .put("html5Preference", "HTML5_PREF_WANTS"),
+                ),
+            )
+        }
+        val body = bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val request = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .header("Origin", "https://www.youtube.com")
