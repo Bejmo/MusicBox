@@ -125,13 +125,13 @@ def is_track_referenced_elsewhere(track_id: str) -> bool:
 
 # --- Playlists CRUD ---
 
-def create_playlist(name: str, description: Optional[str] = None) -> Dict[str, Any]:
-    playlist_id = str(uuid.uuid4())
+def create_playlist(name: str, description: Optional[str] = None, playlist_id: Optional[str] = None) -> Dict[str, Any]:
+    pid = playlist_id or str(uuid.uuid4())
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("INSERT INTO playlists (id, name, description) VALUES (?, ?, ?)", (playlist_id, name, description))
+        cursor.execute("INSERT OR REPLACE INTO playlists (id, name, description) VALUES (?, ?, ?)", (pid, name, description))
         conn.commit()
-    return get_playlist(playlist_id)
+    return get_playlist(pid)
 
 def get_all_playlists() -> List[Dict[str, Any]]:
     with get_db() as conn:
@@ -167,19 +167,41 @@ def delete_playlist(playlist_id: str) -> bool:
         return cursor.rowcount > 0
 
 def add_track_to_playlist(playlist_id: str, track_id: str) -> bool:
-    with get_db() as conn:
-        cursor = conn.cursor()
-        # Get current max position
-        cursor.execute("SELECT MAX(position) as max_pos FROM playlist_tracks WHERE playlist_id = ?", (playlist_id,))
-        row = cursor.fetchone()
-        next_pos = (row["max_pos"] or 0) + 1 if row and row["max_pos"] is not None else 1
-        
-        cursor.execute("""
-        INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
-        VALUES (?, ?, ?)
-        """, (playlist_id, track_id, next_pos))
-        conn.commit()
-        return cursor.rowcount > 0
+    if not playlist_id or not track_id:
+        return False
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            # Ensure playlist exists in backend SQLite DB
+            cursor.execute("SELECT id FROM playlists WHERE id = ?", (playlist_id,))
+            if not cursor.fetchone():
+                cursor.execute(
+                    "INSERT OR IGNORE INTO playlists (id, name, description) VALUES (?, ?, ?)",
+                    (playlist_id, "Playlist YouTube", "Playlist descargada")
+                )
+                conn.commit()
+
+            # Ensure track exists in backend SQLite DB
+            cursor.execute("SELECT id FROM tracks WHERE id = ?", (track_id,))
+            if not cursor.fetchone():
+                print(f"Skipping playlist link: Track {track_id} not in backend DB yet.")
+                return False
+
+            # Get current max position
+            cursor.execute("SELECT MAX(position) as max_pos FROM playlist_tracks WHERE playlist_id = ?", (playlist_id,))
+            row = cursor.fetchone()
+            next_pos = (row["max_pos"] or 0) + 1 if row and row["max_pos"] is not None else 1
+            
+            cursor.execute("""
+            INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
+            VALUES (?, ?, ?)
+            """, (playlist_id, track_id, next_pos))
+            conn.commit()
+            return cursor.rowcount > 0
+    except Exception as e:
+        print(f"Error adding track {track_id} to playlist {playlist_id}: {e}")
+        return False
 
 def remove_track_from_playlist(playlist_id: str, track_id: str) -> bool:
     with get_db() as conn:

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.db import init_db
+from app.aimp_sync import sync_all_playlists_to_aimp
 from app.routes import system, download, tracks, playlists
 
 def verify_ffmpeg():
@@ -38,6 +39,11 @@ async def lifespan(app: FastAPI):
     # Startup actions
     verify_ffmpeg()
     init_db()
+    try:
+        synced = sync_all_playlists_to_aimp()
+        print(f" [SUCCESS] Initialized AIMP auto-sync: {len(synced)} playlist(s) synchronized.")
+    except Exception as e:
+        print(f" [WARNING] Error during initial AIMP sync: {e}")
     yield
     # Shutdown actions
 

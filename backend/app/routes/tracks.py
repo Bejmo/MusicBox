@@ -7,6 +7,8 @@ from app.db import (
 )
 from app.models import TrackResponse, TrackUpdate
 from app.metadata import embed_metadata
+from app.aimp_sync import sync_all_playlists_to_aimp
+from app.config import AUDIO_DIR
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
@@ -92,6 +94,17 @@ def stream_track(track_id: str, range_header: Optional[str] = Header(None, alias
     else:
         return FileResponse(file_path, media_type="audio/mpeg", filename=f"{track['title']}.mp3")
 
+@router.get("/{track_id}/download")
+def download_track(track_id: str):
+    """Return the complete stored audio file for syncing it to a device."""
+    track = get_track_by_id(track_id)
+    file_path = track["file_path"] if track else AUDIO_DIR / f"{track_id}.mp3"
+    if not os.path.exists(file_path):
+        detail = "Audio file missing on disk" if track else "Track not found"
+        raise HTTPException(status_code=404, detail=detail)
+    filename = f"{track['title']}.mp3" if track else f"{track_id}.mp3"
+    return FileResponse(file_path, media_type="audio/mpeg", filename=filename)
+
 @router.patch("/{track_id}", response_model=TrackResponse)
 def modify_track_metadata(track_id: str, updates: TrackUpdate):
     track = get_track_by_id(track_id)
@@ -115,6 +128,7 @@ def modify_track_metadata(track_id: str, updates: TrackUpdate):
             cover_path=updated_track.get("thumbnail_path")
         )
 
+    sync_all_playlists_to_aimp()
     return updated_track
 
 @router.delete("/{track_id}")
@@ -139,4 +153,5 @@ def remove_track(track_id: str):
             except Exception as e:
                 print(f"Failed to remove cover image: {e}")
 
+    sync_all_playlists_to_aimp()
     return {"message": "Track deleted successfully"}

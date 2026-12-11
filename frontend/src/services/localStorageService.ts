@@ -1,4 +1,4 @@
-import { get, set } from 'idb-keyval';
+import { get, set, del } from 'idb-keyval';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { Track, Playlist } from '../types';
@@ -193,7 +193,7 @@ export const deleteTrack = async (id: string): Promise<void> => {
         console.warn('Could not delete native file:', e);
       }
     } else {
-      await set(`${AUDIO_BLOBS_KEY_PREFIX}${id}`, null);
+      await del(`${AUDIO_BLOBS_KEY_PREFIX}${id}`);
     }
   }
 
@@ -266,12 +266,13 @@ export const getPlaylists = async (): Promise<Playlist[]> => {
   return playlists;
 };
 
-export const createPlaylist = async (name: string, description?: string): Promise<Playlist> => {
+export const createPlaylist = async (name: string, description?: string, source_url?: string): Promise<Playlist> => {
   const playlists: Playlist[] = (await get(PLAYLISTS_KEY)) || [];
   const newPlaylist: Playlist = {
     id: `pl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     name,
     description: description || '',
+    source_url: source_url || '',
     created_at: new Date().toISOString(),
     track_count: 0,
     track_ids: [],
@@ -279,7 +280,20 @@ export const createPlaylist = async (name: string, description?: string): Promis
 
   playlists.unshift(newPlaylist);
   await set(PLAYLISTS_KEY, playlists);
+  
+  import('./aimpMobileSyncService').then((m) => m.exportPlaylistToMobileM3u8(newPlaylist.id));
   return newPlaylist;
+};
+
+export const updatePlaylist = async (id: string, updates: Partial<Playlist>): Promise<Playlist | null> => {
+  const playlists: Playlist[] = (await get(PLAYLISTS_KEY)) || [];
+  const idx = playlists.findIndex((p: Playlist) => p.id === id);
+  if (idx === -1) return null;
+  playlists[idx] = { ...playlists[idx], ...updates };
+  await set(PLAYLISTS_KEY, playlists);
+  
+  import('./aimpMobileSyncService').then((m) => m.exportPlaylistToMobileM3u8(id));
+  return playlists[idx];
 };
 
 export const getPlaylist = async (id: string): Promise<Playlist | null> => {
@@ -301,8 +315,13 @@ export const getPlaylistTracks = async (id: string): Promise<Track[]> => {
 
 export const deletePlaylist = async (id: string): Promise<void> => {
   const playlists: Playlist[] = (await get(PLAYLISTS_KEY)) || [];
+  const plToDelete = playlists.find((p: Playlist) => p.id === id);
   const updated = playlists.filter((p: Playlist) => p.id !== id);
   await set(PLAYLISTS_KEY, updated);
+
+  if (plToDelete) {
+    import('./aimpMobileSyncService').then((m) => m.removePlaylistFromMobileM3u8(plToDelete.name));
+  }
 };
 
 export const addTrackToPlaylist = async (playlistId: string, trackId: string): Promise<void> => {
@@ -315,6 +334,7 @@ export const addTrackToPlaylist = async (playlistId: string, trackId: string): P
     pl.track_ids.push(trackId);
     pl.track_count = pl.track_ids.length;
     await set(PLAYLISTS_KEY, playlists);
+    import('./aimpMobileSyncService').then((m) => m.exportPlaylistToMobileM3u8(playlistId));
   }
 };
 
@@ -326,6 +346,43 @@ export const removeTrackFromPlaylist = async (playlistId: string, trackId: strin
   pl.track_ids = pl.track_ids.filter((id: string) => id !== trackId);
   pl.track_count = pl.track_ids.length;
   await set(PLAYLISTS_KEY, playlists);
+  import('./aimpMobileSyncService').then((m) => m.exportPlaylistToMobileM3u8(playlistId));
+};
+
+const FAVORITES_PLAYLIST_ID = 'local-favorites';
+
+export const syncFavoritesPlaylist = async (likedTrackIds: string[]): Promise<void> => {
+  const playlists: Playlist[] = (await get(PLAYLISTS_KEY)) || [];
+  const existingIdx = playlists.findIndex((p: Playlist) => p.id === FAVORITES_PLAYLIST_ID);
+
+  if (likedTrackIds.length === 0) {
+    if (existingIdx !== -1) {
+      playlists.splice(existingIdx, 1);
+      await set(PLAYLISTS_KEY, playlists);
+      window.dispatchEvent(new CustomEvent('musicbox_tracks_updated'));
+    }
+    return;
+  }
+
+  if (existingIdx !== -1) {
+    playlists[existingIdx] = {
+      ...playlists[existingIdx],
+      track_ids: likedTrackIds,
+      track_count: likedTrackIds.length,
+    };
+  } else {
+    playlists.unshift({
+      id: FAVORITES_PLAYLIST_ID,
+      name: '♥️',
+      description: 'Tus canciones favoritas',
+      created_at: new Date().toISOString(),
+      track_count: likedTrackIds.length,
+      track_ids: likedTrackIds,
+    });
+  }
+
+  await set(PLAYLISTS_KEY, playlists);
+  window.dispatchEvent(new CustomEvent('musicbox_tracks_updated'));
 };
 
 export const exportPlaylistM3u8 = async (playlistId: string): Promise<string> => {
@@ -362,4 +419,5 @@ export const localStorageService = {
   addTrackToPlaylist,
   removeTrackFromPlaylist,
   exportPlaylistM3u8,
+  syncFavoritesPlaylist,
 };

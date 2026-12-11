@@ -207,8 +207,41 @@ export const downloadAudioStream = async (
   };
 };
 
+export const fetchPlaylistTitle = async (url: string): Promise<string> => {
+  try {
+    const listMatch = url.match(/list=([a-zA-Z0-9_-]+)/);
+    if (!listMatch) return 'YouTube Playlist';
+    const listId = listMatch[1];
+
+    const cleanTitle = (t: string) => {
+      return t.replace(/^(Album|Álbum)\s*-\s*/i, '').trim();
+    };
+
+    // 1. Try Piped API
+    try {
+      const res = await axios.get(`https://api.piped.private.coffee/playlists/${listId}`, { timeout: 3500 });
+      if (res.data && res.data.name) {
+        return cleanTitle(res.data.name);
+      }
+    } catch (e) { }
+
+    // 2. Try Noembed API
+    try {
+      const res = await axios.get(`https://noembed.com/embed?url=https://www.youtube.com/playlist?list=${listId}`, { timeout: 3500 });
+      if (res.data && res.data.title) {
+        return cleanTitle(res.data.title);
+      }
+    } catch (e) { }
+  } catch (e) {
+    console.warn('Failed to fetch playlist title:', e);
+  }
+
+  return 'YouTube Playlist';
+};
+
 export const youtubeService = {
   extractVideoId,
   fetchVideoInfo,
+  fetchPlaylistTitle,
   downloadAudioStream,
 };

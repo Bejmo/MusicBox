@@ -6,6 +6,7 @@ from app.db import (
     get_track_by_id
 )
 from app.models import PlaylistCreate, PlaylistResponse, AddTrackToPlaylistRequest, TrackResponse
+from app.aimp_sync import export_playlist_to_aimp, remove_aimp_playlist
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 
@@ -15,7 +16,10 @@ def list_playlists():
 
 @router.post("", response_model=PlaylistResponse)
 def new_playlist(payload: PlaylistCreate):
-    return create_playlist(payload.name, payload.description)
+    res = create_playlist(payload.name, payload.description, payload.id)
+    if res:
+        export_playlist_to_aimp(res["id"])
+    return res
 
 @router.get("/{playlist_id}", response_model=PlaylistResponse)
 def read_playlist(playlist_id: str):
@@ -26,9 +30,15 @@ def read_playlist(playlist_id: str):
 
 @router.delete("/{playlist_id}")
 def remove_playlist(playlist_id: str):
+    pl = get_playlist(playlist_id)
+    if not pl:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    
     success = delete_playlist(playlist_id)
     if not success:
         raise HTTPException(status_code=404, detail="Playlist not found")
+    
+    remove_aimp_playlist(playlist_id, pl["name"])
     return {"message": "Playlist deleted successfully"}
 
 @router.get("/{playlist_id}/tracks", response_model=List[TrackResponse])
@@ -48,6 +58,8 @@ def attach_track_to_playlist(playlist_id: str, payload: AddTrackToPlaylistReques
         raise HTTPException(status_code=404, detail="Track not found")
     
     added = add_track_to_playlist(playlist_id, payload.track_id)
+    if added:
+        export_playlist_to_aimp(playlist_id)
     return {"message": "Track added to playlist", "added": added}
 
 @router.delete("/{playlist_id}/tracks/{track_id}")
@@ -55,6 +67,7 @@ def detach_track_from_playlist(playlist_id: str, track_id: str):
     removed = remove_track_from_playlist(playlist_id, track_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Track not found in playlist")
+    export_playlist_to_aimp(playlist_id)
     return {"message": "Track removed from playlist"}
 
 @router.get("/{playlist_id}/export/m3u8")

@@ -2,12 +2,13 @@ import React from 'react';
 import { Library, Disc3, Search, Download, Settings } from 'lucide-react';
 import { useDownloadStore } from '../store/useDownloadStore';
 
-export type MobileTab = 'library' | 'playlists' | 'search';
+export type MobileTab = 'library' | 'playlists' | 'search' | 'settings';
 
 interface MobileTabBarProps {
   activeTab: MobileTab;
   setActiveTab: (tab: MobileTab) => void;
   playlistCount: number;
+  trackCount: number;
   onOpenSettings: () => void;
 }
 
@@ -15,6 +16,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   activeTab,
   setActiveTab,
   playlistCount,
+  trackCount,
   onOpenSettings,
 }) => {
   const { openModal, activeDownloads } = useDownloadStore();
@@ -28,7 +30,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       {/* Library Tab */}
       <button
         onClick={() => setActiveTab('library')}
-        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all ${
+        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl relative transition-all ${
           activeTab === 'library'
             ? 'text-brand-green font-bold scale-105'
             : 'hover:text-white'
@@ -36,6 +38,11 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       >
         <Library className="w-5 h-5" />
         <span className="text-[10px] tracking-wide">Library</span>
+        {trackCount > 0 && (
+          <span className="absolute top-0 right-1 min-w-4 h-4 px-1 bg-dark-700 text-gray-300 text-[9px] font-mono rounded-full flex items-center justify-center border border-dark-600">
+            {trackCount}
+          </span>
+        )}
       </button>
 
       {/* Playlists Tab */}
@@ -85,7 +92,11 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       {/* Settings Tab */}
       <button
         onClick={onOpenSettings}
-        className="flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all hover:text-white"
+        className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all ${
+          activeTab === 'settings'
+            ? 'text-brand-green font-bold scale-105'
+            : 'hover:text-white'
+        }`}
       >
         <Settings className="w-5 h-5" />
         <span className="text-[10px] tracking-wide">Ajustes</span>

@@ -2,7 +2,7 @@ import { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.musicbox.app',
-  appName: 'MusicBox Offline Player',
+  appName: 'MusicBox',
   webDir: 'dist',
   server: {
     androidScheme: 'http',

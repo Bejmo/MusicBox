@@ -22,6 +22,7 @@ class TrackResponse(TrackBase):
     downloaded_at: str
 
 class PlaylistCreate(BaseModel):
+    id: Optional[str] = None
     name: str
     description: Optional[str] = None
 
@@ -39,6 +40,7 @@ class DownloadRequest(BaseModel):
     url: str
     bitrate: int = Field(default=128, description="Target bitrate: 128, 192, or 320 kbps")
     playlist_id: Optional[str] = None
+    downloaded_track_ids: List[str] = Field(default_factory=list)
 
 class DownloadProgress(BaseModel):
     task_id: str

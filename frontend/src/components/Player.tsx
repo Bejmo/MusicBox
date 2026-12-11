@@ -4,6 +4,8 @@ import {
   Pause,
   SkipBack,
   SkipForward,
+  RotateCcw,
+  RotateCw,
   Volume2,
   VolumeX,
   Shuffle,
@@ -30,13 +32,21 @@ export const Player: React.FC = () => {
     isPlaying,
     currentTime,
     duration,
+    seekTarget,
+    consumeSeek,
     volume,
     isMuted,
     isShuffle,
     repeatMode,
+    playbackSpeed,
+    sleepTimerEndTime,
+    setSleepTimer,
+    pause,
     togglePlay,
     nextTrack,
     prevTrack,
+    seekTo,
+    seekBy,
     setCurrentTime,
     setDuration,
     setVolume,
@@ -45,6 +55,14 @@ export const Player: React.FC = () => {
     cycleRepeatMode,
     toggleExpanded,
   } = usePlayerStore();
+
+  // Sync seekTarget to audioRef.current.currentTime
+  useEffect(() => {
+    if (seekTarget !== null && audioRef.current) {
+      audioRef.current.currentTime = seekTarget;
+      consumeSeek();
+    }
+  }, [seekTarget, consumeSeek]);
 
   // Sync audio source when currentTrack changes
   useEffect(() => {
@@ -83,6 +101,28 @@ export const Player: React.FC = () => {
     audioRef.current.volume = isMuted ? 0 : volume;
   }, [volume, isMuted]);
 
+  // Sync playback speed
+  useEffect(() => {
+    if (!audioRef.current) return;
+    audioRef.current.playbackRate = playbackSpeed;
+  }, [playbackSpeed, currentTrack]);
+
+  // Sleep timer check
+  useEffect(() => {
+    if (!sleepTimerEndTime) return;
+    const remaining = sleepTimerEndTime - Date.now();
+    if (remaining <= 0) {
+      pause();
+      setSleepTimer(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      pause();
+      setSleepTimer(null);
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [sleepTimerEndTime, pause, setSleepTimer]);
+
   const handleTimeUpdate = () => {
     if (audioRef.current) {
       setCurrentTime(audioRef.current.currentTime);
@@ -99,7 +139,17 @@ export const Player: React.FC = () => {
     const time = parseFloat(e.target.value);
     if (audioRef.current) {
       audioRef.current.currentTime = time;
-      setCurrentTime(time);
+    }
+    seekTo(time);
+  };
+
+  const handleSeekBy = (seconds: number) => {
+    if (audioRef.current) {
+      const newTime = Math.max(0, Math.min(duration || 0, audioRef.current.currentTime + seconds));
+      audioRef.current.currentTime = newTime;
+      seekTo(newTime);
+    } else {
+      seekBy(seconds);
     }
   };
 
@@ -178,7 +228,7 @@ export const Player: React.FC = () => {
       {/* Center Controls (Desktop: full scrub bar; Mobile: play/pause & next) */}
       <div className="hidden md:flex flex-1 max-w-xl flex-col items-center gap-1.5">
         {/* Desktop Buttons */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <button
             onClick={toggleShuffle}
             className={`p-1.5 rounded-full transition-all ${
@@ -192,7 +242,7 @@ export const Player: React.FC = () => {
           <button
             onClick={prevTrack}
             className="text-gray-300 hover:text-white transition-colors"
-            title="Previous"
+            title="Previous Track"
           >
             <SkipBack className="w-5 h-5 fill-current" />
           </button>
@@ -212,7 +262,7 @@ export const Player: React.FC = () => {
           <button
             onClick={nextTrack}
             className="text-gray-300 hover:text-white transition-colors"
-            title="Next"
+            title="Next Track"
           >
             <SkipForward className="w-5 h-5 fill-current" />
           </button>
@@ -246,8 +296,16 @@ export const Player: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Mini Player Actions (Play/Pause & Next) */}
-      <div className="flex md:hidden items-center gap-2 flex-shrink-0">
+      {/* Mobile Mini Player Actions (Previous, Play/Pause & Next) */}
+      <div className="flex md:hidden items-center gap-1.5 flex-shrink-0">
+        <button
+          onClick={prevTrack}
+          className="p-2 text-gray-300 hover:text-white transition-colors active:scale-95"
+          title="Previous Track"
+        >
+          <SkipBack className="w-5 h-5 fill-current" />
+        </button>
+
         <button
           onClick={togglePlay}
           className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center active:scale-95 transition-transform shadow-glow-green"

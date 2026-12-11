@@ -7,13 +7,15 @@ echo   MUSICBOX: YOUTUBE DOWNLOADER ^& OFFLINE PLAYER SETUP
 echo ============================================================
 echo.
 
-:: 1. Check Python
-where python >nul 2>nul
+:: 1. Check uv
+where uv >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [ERROR] Python is not installed or not in PATH! Please install Python 3.11+.
+    echo [ERROR] uv is not installed or not in PATH!
+    echo Install uv: powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
     pause
     exit /b 1
 )
+echo [OK] uv found in PATH.
 
 :: 2. Check FFmpeg
 where ffmpeg >nul 2>nul
@@ -29,20 +31,25 @@ if %errorlevel% neq 0 (
 
 :: 3. Setup Backend Virtual Environment
 echo.
-echo [1/3] Setting up Python backend virtual environment...
-if not exist "backend\venv" (
-    python -m venv backend\venv
+echo [1/3] Setting up Python backend virtual environment with uv...
+uv sync --project backend
+if %errorlevel% neq 0 (
+    echo [ERROR] Failed to sync backend dependencies.
+    pause
+    exit /b 1
 )
-
-call backend\venv\Scripts\activate.bat
-python -m pip install --upgrade pip
-pip install -r backend\requirements.txt
 
 :: 4. Setup Frontend npm modules
 echo.
 echo [2/3] Setting up React frontend node modules...
 cd frontend
 call npm install
+if %errorlevel% neq 0 (
+    cd ..
+    echo [ERROR] Failed to install frontend dependencies.
+    pause
+    exit /b 1
+)
 cd ..
 
 :: 5. Launch Application
@@ -50,11 +57,11 @@ echo.
 echo [3/3] Launching FastAPI Backend (port 8000) and Vite Frontend (port 3000)...
 echo.
 
-start "MusicBox Backend Server" cmd /k "call backend\venv\Scripts\activate.bat && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend"
+start "MusicBox Backend Server" cmd /k "uv --project backend run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend"
 start "MusicBox Frontend Web App" cmd /k "cd frontend && npm run dev"
 
 echo ============================================================
-echo   🚀 App is running!
+echo   App is running!
 echo   Frontend Web Interface: http://localhost:3000
 echo   Backend API Documentation: http://localhost:8000/docs
 echo ============================================================

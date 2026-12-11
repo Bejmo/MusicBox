@@ -68,3 +68,9 @@ pnpm-debug.log*
 # Capacitor / Mobile Builds (if generated)
 frontend/android/
 frontend/ios/
+
+
+
+
+backend/storage/
+*.apk

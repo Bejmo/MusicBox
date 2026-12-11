@@ -1,6 +1,6 @@
 import os
 from typing import Optional
-from mutagen.id3 import ID3, APIC, TIT2, TPE1, TALB, TYER, COMM, ID3NoHeaderError
+from mutagen.id3 import ID3, APIC, TIT2, TPE1, TALB, TYER, TDRC, COMM, ID3NoHeaderError
 
 def embed_metadata(
     mp3_path: str,
@@ -34,7 +34,10 @@ def embed_metadata(
         if album:
             audio.add(TALB(encoding=3, text=album))
         if year:
-            audio.add(TYER(encoding=3, text=str(year)))
+            year_str = str(year).strip()
+            if year_str:
+                audio.add(TYER(encoding=3, text=year_str))
+                audio.add(TDRC(encoding=3, text=year_str))
         if comment:
             audio.add(COMM(encoding=3, lang='eng', desc='', text=comment))
 

@@ -42,13 +42,13 @@ cd ..\..
 
 :: 4. Copiar APK a la raiz del proyecto para acceso rapido
 if exist "frontend\android\app\build\outputs\apk\debug\app-debug.apk" (
-    copy /Y "frontend\android\app\build\outputs\apk\debug\app-debug.apk" "MusicBox-debug.apk" >nul
+    copy /Y "frontend\android\app\build\outputs\apk\debug\app-debug.apk" "musicbox.apk" >nul
     echo.
     echo ============================================================
-    echo   ¡COMPILACIÓN COMPLETADA CON ÉXITO! 🎉
+    echo   COMPILADO CORRECTAMENTE
     echo   APK generado en:
-    echo   %CD%\MusicBox-debug.apk
-    echo ============================================================
+    echo   %CD%\musicbox.apk
+============================================
 ) else (
     echo [ALERTA] No se encontro el APK generado en la ruta esperada.
 )

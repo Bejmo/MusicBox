@@ -7,6 +7,14 @@ echo "  🎵 MUSICBOX: YOUTUBE DOWNLOADER & OFFLINE PLAYER SETUP"
 echo "============================================================"
 echo ""
 
+# Check uv
+if ! command -v uv &> /dev/null; then
+    echo "[ERROR] uv is not installed or not in PATH!"
+    echo "Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh"
+    exit 1
+fi
+echo "[OK] uv found in PATH."
+
 # Check FFmpeg
 if ! command -v ffmpeg &> /dev/null; then
     echo "[WARNING] FFmpeg is not installed or not in PATH!"
@@ -19,14 +27,8 @@ else
 fi
 
 # Setup Virtual Environment
-echo "[1/3] Setting up Python backend virtual environment..."
-if [ ! -d "backend/venv" ]; then
-    python3 -m venv backend/venv
-fi
-
-source backend/venv/bin/activate
-pip install --upgrade pip
-pip install -r backend/requirements.txt
+echo "[1/3] Setting up Python backend virtual environment with uv..."
+uv sync --project backend
 
 # Setup Frontend
 echo "[2/3] Setting up React frontend node modules..."
@@ -36,8 +38,7 @@ cd ..
 
 # Launching
 echo "[3/3] Starting backend (port 8000) and frontend (port 3000)..."
-source backend/venv/bin/activate
-python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend &
+uv --project backend run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend &
 BACKEND_PID=$!
 
 cd frontend && npm run dev &

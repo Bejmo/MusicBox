@@ -23,13 +23,13 @@ chmod +x gradlew
 cd ../..
 
 if [ -f "frontend/android/app/build/outputs/apk/debug/app-debug.apk" ]; then
-    cp "frontend/android/app/build/outputs/apk/debug/app-debug.apk" "MusicBox-debug.apk"
+    cp "frontend/android/app/build/outputs/apk/debug/app-debug.apk" "musicbox.apk"
     echo ""
     echo "============================================================"
-    echo "  ¡COMPILACIÓN COMPLETADA CON ÉXITO! 🎉"
+    echo "  COMPILACIÓN COMPLETADA"
     echo "  APK generado en:"
-    echo "  $(pwd)/MusicBox-debug.apk"
+    echo "  $(pwd)/musicbox.apk"
     echo "============================================================"
 else
-    echo "[ALERTA] No se encontró el APK generado."
+    echo "No se encontró el APK generado."
 fi

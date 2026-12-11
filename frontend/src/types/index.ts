@@ -15,6 +15,7 @@ export interface Playlist {
   id: string;
   name: string;
   description?: string;
+  source_url?: string;
   created_at: string;
   track_count: number;
   track_ids?: string[];
@@ -23,8 +24,9 @@ export interface Playlist {
 export interface DownloadProgress {
   task_id: string;
   video_id?: string;
+  playlist_id?: string;
   title?: string;
-  status: 'extracting' | 'downloading' | 'converting' | 'tagging' | 'processing' | 'completed' | 'error';
+  status: 'extracting' | 'downloading' | 'converting' | 'tagging' | 'processing' | 'completed' | 'error' | 'warning' | 'already_downloaded' | 'playlist_completed';
   progress: number; // 0-100
   speed?: string;
   eta?: string;
