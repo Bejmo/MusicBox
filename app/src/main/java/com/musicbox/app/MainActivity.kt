@@ -5,27 +5,83 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.musicbox.app.data.MusicBoxDatabase
+import com.musicbox.app.data.MusicLibraryRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val repository = MusicLibraryRepository(MusicBoxDatabase.getInstance(this).musicBoxDao())
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text("MusicBox")
-                        Text("Android nativo listo para la biblioteca local")
-                    }
+                    LibraryScreen(repository)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(repository: MusicLibraryRepository) {
+    val tracks by repository.tracks.collectAsState(initial = emptyList())
+    val playlists by repository.playlists.collectAsState(initial = emptyList())
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(24.dp),
+    ) {
+        item {
+            Text("MusicBox", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(20.dp))
+            Text("Playlists", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (playlists.isEmpty()) {
+            item { Text("Tus playlists aparecerán aquí", style = MaterialTheme.typography.bodyMedium) }
+        } else {
+            items(playlists, key = { it.id }) { playlist ->
+                Text(playlist.name, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            }
+        }
+        item {
+            Spacer(Modifier.height(24.dp))
+            Text("Biblioteca", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (tracks.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Tu biblioteca está vacía", style = MaterialTheme.typography.titleMedium)
+                    Text("Las canciones descargadas se guardarán aquí", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            items(tracks, key = { it.id }) { track ->
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium)
+                    Text(track.artist, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
