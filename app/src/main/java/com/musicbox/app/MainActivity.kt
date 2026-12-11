@@ -17,11 +17,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +34,9 @@ import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.player.LocalAudioPlayer
+import com.musicbox.app.download.DirectAudioDownloader
+import com.musicbox.app.download.YouTubeAudioResolver
+import com.musicbox.app.data.MusicTrack
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -58,6 +63,11 @@ private fun LibraryScreen(repository: MusicLibraryRepository, player: LocalAudio
     val playback by player.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val youtubeResolver = remember { YouTubeAudioResolver() }
+    val audioDownloader = remember { DirectAudioDownloader() }
+    var youtubeUrl by remember { androidx.compose.runtime.mutableStateOf("") }
+    var downloadMessage by remember { androidx.compose.runtime.mutableStateOf("") }
+    var downloading by remember { androidx.compose.runtime.mutableStateOf(false) }
     val importer = remember(context) { LocalAudioImporter(context.contentResolver, java.io.File(context.filesDir, "music")) }
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { repository.saveTrack(importer.import(uri)) }
@@ -69,6 +79,45 @@ private fun LibraryScreen(repository: MusicLibraryRepository, player: LocalAudio
     ) {
         item {
             Text("MusicBox", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = youtubeUrl,
+                onValueChange = { youtubeUrl = it },
+                label = { Text("Enlace o ID de YouTube") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Button(
+                enabled = !downloading && youtubeUrl.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        downloading = true
+                        downloadMessage = "Resolviendo audio con YouTube…"
+                        try {
+                            val resolved = youtubeResolver.resolve(youtubeUrl)
+                            val file = audioDownloader.download(resolved, java.io.File(context.filesDir, "music"))
+                            repository.saveTrack(
+                                MusicTrack(
+                                    id = resolved.videoId,
+                                    title = resolved.title,
+                                    artist = resolved.artist,
+                                    album = "YouTube",
+                                    durationMs = resolved.durationMs,
+                                    filePath = file.absolutePath,
+                                    artworkUri = null,
+                                    mimeType = resolved.mimeType,
+                                ),
+                            )
+                            downloadMessage = "Descargada: ${resolved.title}"
+                        } catch (error: Exception) {
+                            downloadMessage = error.message ?: "No se pudo descargar el audio"
+                        } finally {
+                            downloading = false
+                        }
+                    }
+                },
+            ) { Text(if (downloading) "Descargando…" else "Descargar desde YouTube") }
+            if (downloadMessage.isNotBlank()) Text(downloadMessage, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(20.dp))
             Text("Playlists", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
