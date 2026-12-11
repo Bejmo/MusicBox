@@ -1,5 +1,7 @@
 package com.musicbox.app.download
 
+import android.content.Context
+import com.musicbox.app.download.attestation.PagePoToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,26 +20,28 @@ data class ResolvedYouTubeAudio(
     val mimeType: String,
 )
 
-class YouTubeAudioResolver {
+class YouTubeAudioResolver(private val appContext: Context) {
+    private val pagePoToken = PagePoToken(appContext.applicationContext)
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun resolve(input: String): ResolvedYouTubeAudio = withContext(Dispatchers.IO) {
+    suspend fun resolve(input: String): ResolvedYouTubeAudio {
         val videoId = extractVideoId(input) ?: error("Pega un enlace de vídeo válido de YouTube")
+        val attestation = pagePoToken.mint(videoId)
+        return withContext(Dispatchers.IO) {
         val clientContext = JSONObject()
-            .put("clientName", "VISIONOS")
-            .put("clientVersion", "1.02")
+            .put("clientName", "WEB")
+            .put("clientVersion", attestation.clientVersion)
             .put("hl", "es")
             .put("gl", "ES")
-            .put("deviceMake", "Apple")
-            .put("deviceModel", "RealityDevice17,1")
-            .put("osName", "visionOS")
-            .put("osVersion", "26.5.23O471")
+            .put("visitorData", attestation.visitorData)
+        val requestContext = JSONObject().put("client", clientContext)
         val body = JSONObject()
             .put("videoId", videoId)
-            .put("context", JSONObject().put("client", clientContext))
+            .put("context", requestContext)
+            .put("serviceIntegrityDimensions", JSONObject().put("poToken", attestation.token))
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
             .toString()
@@ -45,7 +49,8 @@ class YouTubeAudioResolver {
         val request = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .header("Origin", "https://www.youtube.com")
-            .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15")
+            .header("X-Goog-Visitor-Id", attestation.visitorData)
+            .header("User-Agent", com.musicbox.app.download.attestation.PoTokenWebView.webViewUserAgent(appContext))
             .post(body)
             .build()
         val response = client.newCall(request).execute()
@@ -72,6 +77,7 @@ class YouTubeAudioResolver {
                 audioUrl = chosen.getString("url"),
                 mimeType = chosen.optString("mimeType").substringBefore(';'),
             )
+        }
         }
     }
 

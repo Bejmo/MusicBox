@@ -63,7 +63,7 @@ private fun LibraryScreen(repository: MusicLibraryRepository, player: LocalAudio
     val playback by player.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val youtubeResolver = remember { YouTubeAudioResolver() }
+    val youtubeResolver = remember(context) { YouTubeAudioResolver(context) }
     val audioDownloader = remember { DirectAudioDownloader() }
     var youtubeUrl by remember { androidx.compose.runtime.mutableStateOf("") }
     var downloadMessage by remember { androidx.compose.runtime.mutableStateOf("") }
