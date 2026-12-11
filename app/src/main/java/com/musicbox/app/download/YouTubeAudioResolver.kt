@@ -93,14 +93,21 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
             }
             val details = root.getJSONObject("videoDetails")
-            val formats = root.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
+            val streamingData = root.optJSONObject("streamingData")
+            val formats = streamingData?.optJSONArray("adaptiveFormats")
                 ?: error("YouTube no devolvió formatos de audio para este vídeo")
-            Log.i(TAG, "Player returned ${formats.length()} adaptive formats")
-            val chosen = (0 until formats.length())
-                .map { formats.getJSONObject(it) }
+            val formatObjects = (0 until formats.length()).map { formats.getJSONObject(it) }
+            val formatSummary = formatObjects.take(20).joinToString { format ->
+                "${format.optString("mimeType")}[url=${format.has("url")},cipher=${format.has("signatureCipher") || format.has("cipher")}]"
+            }
+            Log.i(
+                TAG,
+                "Player formats=${formats.length()} SABR=${streamingData.has("serverAbrStreamingUrl")} $formatSummary",
+            )
+            val chosen = formatObjects
                 .filter { it.optString("mimeType").startsWith("audio/mp4") && it.has("url") }
                 .maxByOrNull { it.optInt("bitrate") }
-                ?: error("No se encontró un stream AAC directo disponible para este vídeo")
+                ?: error("YouTube devolvió formatos, pero ninguno contiene una URL AAC directa (puede requerir descifrado o streaming SABR)")
             ResolvedYouTubeAudio(
                 videoId = videoId,
                 title = details.optString("title", "YouTube audio"),
