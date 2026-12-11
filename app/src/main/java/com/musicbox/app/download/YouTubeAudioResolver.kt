@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 data class ResolvedYouTubeAudio(
@@ -31,12 +32,17 @@ class YouTubeAudioResolver(private val appContext: Context) {
         val videoId = extractVideoId(input) ?: error("Pega un enlace de vídeo válido de YouTube")
         val attestation = pagePoToken.mint(videoId)
         return withContext(Dispatchers.IO) {
+        val zone = ZoneId.systemDefault()
         val clientContext = JSONObject()
             .put("clientName", "WEB")
             .put("clientVersion", attestation.clientVersion)
             .put("hl", "es")
             .put("gl", "ES")
             .put("visitorData", attestation.visitorData)
+            .put("originalUrl", "https://www.youtube.com")
+            .put("platform", "DESKTOP")
+            .put("timeZone", zone.id)
+            .put("utcOffsetMinutes", zone.rules.getOffset(java.time.Instant.now()).totalSeconds / 60)
         val requestContext = JSONObject().put("client", clientContext)
         val body = JSONObject()
             .put("videoId", videoId)
@@ -49,8 +55,13 @@ class YouTubeAudioResolver(private val appContext: Context) {
         val request = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .header("X-Origin", "https://www.youtube.com")
+            .header("X-Goog-Api-Format-Version", "1")
+            .header("X-YouTube-Client-Name", "1")
+            .header("X-YouTube-Client-Version", attestation.clientVersion)
             .header("X-Goog-Visitor-Id", attestation.visitorData)
-            .header("User-Agent", com.musicbox.app.download.attestation.PoTokenWebView.webViewUserAgent(appContext))
+            .header("User-Agent", WEB_USER_AGENT)
             .post(body)
             .build()
         val response = client.newCall(request).execute()
@@ -87,5 +98,9 @@ class YouTubeAudioResolver(private val appContext: Context) {
         val match = Regex("(?:youtu\\.be/|youtube\\.com/(?:watch\\?.*v=|shorts/|embed/))([A-Za-z0-9_-]{11})")
             .find(value) ?: return null
         return match.groupValues[1]
+    }
+
+    private companion object {
+        const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
 }
