@@ -267,7 +267,6 @@ class PoTokenWebView private constructor(
      */
     @JavascriptInterface
     fun onRunBotguardResult(botguardResponse: String) {
-        Log.d(TAG, "botguardResponse: $botguardResponse")
         makeBotguardServiceRequest(
             if (bootstrap != null) WAA_GENERATE_IT else "https://www.youtube.com/api/jnn/v1/GenerateIT",
             "[ \"$REQUEST_KEY\", \"$botguardResponse\" ]",
@@ -275,7 +274,7 @@ class PoTokenWebView private constructor(
             Log.d(TAG, "GenerateIT response: $responseBody")
             try {
                 val (integrityToken, expirationTimeInSeconds) = parseIntegrityTokenData(responseBody)
-                Log.d(TAG, "Parsed integrityToken (${integrityToken.take(50)}...), expires in $expirationTimeInSeconds sec")
+                Log.d(TAG, "Parsed BotGuard integrity token, expires in $expirationTimeInSeconds sec")
 
                 // leave 10 minutes of margin just to be sure
                 expirationInstant = Instant.now().plusSeconds(expirationTimeInSeconds).minus(10, ChronoUnit.MINUTES)
@@ -369,7 +368,6 @@ class PoTokenWebView private constructor(
         identifier: String,
         poTokenU8: String,
     ) {
-        Log.d(TAG, "Generated poToken (before decoding): identifier=$identifier poTokenU8=$poTokenU8")
         val poToken =
             try {
                 u8ToBase64(poTokenU8)
@@ -378,7 +376,7 @@ class PoTokenWebView private constructor(
                 return
             }
 
-        Log.d(TAG, "Generated poToken: identifier=$identifier poToken=$poToken")
+        Log.d(TAG, "Generated page PO token for identifier=$identifier")
         popPoTokenContinuation(identifier)?.resume(poToken)
     }
 

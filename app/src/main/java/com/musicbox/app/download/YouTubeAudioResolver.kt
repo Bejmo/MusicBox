@@ -1,6 +1,7 @@
 package com.musicbox.app.download
 
 import android.content.Context
+import android.util.Log
 import com.musicbox.app.download.attestation.PagePoToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,13 +69,18 @@ class YouTubeAudioResolver(private val appContext: Context) {
         response.use {
             check(it.isSuccessful) { "YouTube respondió con HTTP ${it.code}" }
             val root = JSONObject(it.body.string())
-            val status = root.optJSONObject("playabilityStatus")?.optString("status")
+            val playability = root.optJSONObject("playabilityStatus")
+            val status = playability?.optString("status")
+            val reason = playability?.optString("reason").orEmpty()
+            val errorCode = playability?.optInt("errorCode")
+            Log.i(TAG, "Player response video=$videoId status=$status errorCode=$errorCode reason=$reason")
             check(status == "OK") {
-                root.optJSONObject("playabilityStatus")?.optString("reason") ?: "YouTube no permite reproducir este vídeo"
+                reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
             }
             val details = root.getJSONObject("videoDetails")
             val formats = root.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
                 ?: error("YouTube no devolvió formatos de audio para este vídeo")
+            Log.i(TAG, "Player returned ${formats.length()} adaptive formats")
             val chosen = (0 until formats.length())
                 .map { formats.getJSONObject(it) }
                 .filter { it.optString("mimeType").startsWith("audio/mp4") && it.has("url") }
@@ -101,6 +107,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
     }
 
     private companion object {
+        const val TAG = "YouTubeAudioResolver"
         const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
 }
