@@ -1,10 +1,10 @@
 package com.musicbox.app.download
 
 import android.content.Context
-import android.util.Base64
 import android.util.Log
 import com.musicbox.app.download.attestation.PagePoToken
 import com.musicbox.app.player.sabr.core.SabrCpn
+import com.musicbox.app.player.sabr.core.SabrBase64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -149,7 +149,8 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 ?.optString("videoPlaybackUstreamerConfig")
                 .orEmpty()
             check(encodedUstreamerConfig.isNotBlank()) { "YouTube no devolvió la configuración necesaria para SABR" }
-            val ustreamerConfig = Base64.decode(encodedUstreamerConfig, Base64.DEFAULT)
+            val ustreamerConfig = SabrBase64.decode(encodedUstreamerConfig)
+                ?: error("YouTube devolvió una configuración SABR con Base64 no válido")
             check(ustreamerConfig.isNotEmpty()) { "La configuración SABR de YouTube no es válida" }
             val audioTrackId = audioFormat.optJSONObject("audioTrack")?.optString("id").orEmpty()
             ResolvedYouTubeAudio(
