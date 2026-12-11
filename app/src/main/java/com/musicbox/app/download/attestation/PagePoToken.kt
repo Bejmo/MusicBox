@@ -25,12 +25,18 @@ class PagePoToken(context: Context) {
             minter?.let { withContext(Dispatchers.Main) { it.close() } }
             val userAgent = withContext(Dispatchers.Main) { PoTokenWebView.webViewUserAgent(appContext) }
             boot = withContext(Dispatchers.IO) { fetchBootstrap(userAgent) }
+            Log.i(TAG, "YouTube WEB page challenge binding=${boot.binding} clientVersion=${boot.clientVersion}")
             minter = PoTokenWebView.create(appContext, boot)
             bootstrap = boot
             webView = minter
         }
         try {
-            Result(minter.generatePoToken(videoId), boot.visitorData, boot.clientVersion)
+            val identifier = when (boot.binding) {
+                PageBootstrap.Binding.CONTENT -> videoId
+                PageBootstrap.Binding.SESSION -> boot.visitorData
+                PageBootstrap.Binding.NONE -> error("YouTube WEB page does not permit PO token generation")
+            }
+            Result(minter.generatePoToken(identifier), boot.visitorData, boot.clientVersion)
         } catch (error: Exception) {
             Log.w(TAG, "Could not mint YouTube page token", error)
             withContext(Dispatchers.Main) { minter.close() }
