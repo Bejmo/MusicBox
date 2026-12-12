@@ -94,8 +94,18 @@ private fun LibraryScreen(repository: MusicLibraryRepository, player: LocalAudio
                         downloading = true
                         downloadMessage = "Resolviendo audio con YouTube…"
                         try {
-                            val resolved = youtubeResolver.resolve(youtubeUrl)
-                            val file = audioDownloader.download(resolved, java.io.File(context.filesDir, "music"))
+                            var resolved = youtubeResolver.resolve(youtubeUrl)
+                            val musicDirectory = java.io.File(context.filesDir, "music")
+                            val file = try {
+                                audioDownloader.download(resolved, musicDirectory)
+                            } catch (error: Exception) {
+                                if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) {
+                                    throw error
+                                }
+                                downloadMessage = "YouTube dejó pendiente la sesión; reintentando con una identidad nueva…"
+                                resolved = youtubeResolver.resolve(youtubeUrl, freshAttestation = true)
+                                audioDownloader.download(resolved, musicDirectory)
+                            }
                             repository.saveTrack(
                                 MusicTrack(
                                     id = resolved.videoId,

@@ -44,10 +44,10 @@ class YouTubeAudioResolver(private val appContext: Context) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun resolve(input: String): ResolvedYouTubeAudio {
+    suspend fun resolve(input: String, freshAttestation: Boolean = false): ResolvedYouTubeAudio {
         val videoId = extractVideoId(input) ?: error("Pega un enlace de vídeo válido de YouTube")
         val cpn = SabrCpn.generate()
-        val attestation = pagePoToken.mint(videoId)
+        val attestation = pagePoToken.mint(videoId, fresh = freshAttestation)
         return withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()
         val clientContext = JSONObject()

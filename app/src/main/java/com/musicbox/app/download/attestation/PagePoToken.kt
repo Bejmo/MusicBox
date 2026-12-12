@@ -18,14 +18,17 @@ class PagePoToken(context: Context) {
 
     data class Result(val token: String, val visitorData: String, val clientVersion: String)
 
-    suspend fun mint(videoId: String): Result = mutex.withLock {
+    suspend fun mint(videoId: String, fresh: Boolean = false): Result = mutex.withLock {
         var boot = bootstrap
         var minter = webView
-        if (boot == null || minter == null || minter.isDestroyed || minter.isExpired) {
+        if (fresh || boot == null || minter == null || minter.isDestroyed || minter.isExpired) {
             minter?.let { withContext(Dispatchers.Main) { it.close() } }
             val userAgent = withContext(Dispatchers.Main) { PoTokenWebView.webViewUserAgent(appContext) }
             boot = withContext(Dispatchers.IO) { fetchBootstrap(userAgent) }
-            Log.i(TAG, "YouTube WEB page challenge binding=${boot.binding} clientVersion=${boot.clientVersion}")
+            Log.i(
+                TAG,
+                "YouTube WEB page challenge binding=${boot.binding} clientVersion=${boot.clientVersion} fresh=$fresh",
+            )
             minter = PoTokenWebView.create(appContext, boot)
             bootstrap = boot
             webView = minter
