@@ -135,8 +135,9 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 )
             }
 
-            val sabrUrl = streamingData.optString("serverAbrStreamingUrl").takeIf { it.isNotBlank() }
+            val rawSabrUrl = streamingData.optString("serverAbrStreamingUrl").takeIf { it.isNotBlank() }
                 ?: error("YouTube no entregó una URL directa ni un endpoint SABR")
+            val sabrUrl = YouTubeNParameter.transformUrl(rawSabrUrl)
             val audioFormat = formatObjects
                 .filter { it.optString("mimeType").startsWith("audio/mp4") }
                 .maxByOrNull { it.optInt("averageBitrate", it.optInt("bitrate")) }

@@ -20,14 +20,12 @@ internal object YouTubeSignatureTimestamp {
         .build()
 
     @Volatile private var cached: Int? = null
+    @Volatile private var cachedPlayerJs: String? = null
 
     fun get(): Int? {
         cached?.let { return it }
         return runCatching {
-            val iframeApi = fetch("https://www.youtube.com/iframe_api")
-            val hash = playerHashPattern.find(iframeApi)?.groupValues?.get(1)
-                ?: error("YouTube iframe API did not include a player hash")
-            val playerJs = fetch("https://www.youtube.com/s/player/$hash/player_ias.vflset/en_GB/base.js")
+            val playerJs = playerScript() ?: error("Could not load YouTube player script")
             val stamp = timestampPatterns.firstNotNullOfOrNull { pattern ->
                 pattern.find(playerJs)?.groupValues?.get(1)?.toIntOrNull()
             } ?: error("YouTube player script did not include signatureTimestamp")
@@ -35,6 +33,18 @@ internal object YouTubeSignatureTimestamp {
             Log.i(TAG, "Read signature timestamp from YouTube player script")
             stamp
         }.onFailure { Log.w(TAG, "Could not read YouTube signature timestamp: ${it.message}") }
+            .getOrNull()
+    }
+
+    fun playerScript(): String? {
+        cachedPlayerJs?.let { return it }
+        return runCatching {
+            val iframeApi = fetch("https://www.youtube.com/iframe_api")
+            val hash = playerHashPattern.find(iframeApi)?.groupValues?.get(1)
+                ?: error("YouTube iframe API did not include a player hash")
+            fetch("https://www.youtube.com/s/player/$hash/player_ias.vflset/en_GB/base.js")
+                .also { cachedPlayerJs = it }
+        }.onFailure { Log.w(TAG, "Could not load YouTube player script: ${it.message}") }
             .getOrNull()
     }
 
