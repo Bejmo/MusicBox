@@ -2,6 +2,7 @@ package com.musicbox.app.player.sabr.core
 
 import android.util.Log
 import com.musicbox.app.player.sabr.network.SabrDataSource
+import com.musicbox.app.player.sabr.network.SabrHttpException
 import com.musicbox.app.player.sabr.proto.FormatBufferedRange
 import com.musicbox.app.player.sabr.proto.FormatInitializationMetadata
 import com.musicbox.app.player.sabr.proto.MediaHeader
@@ -324,7 +325,7 @@ class SabrStreamController(
                         SabrEvent.Error(
                             code = -1,
                             message = e.message ?: "Unknown error",
-                            recoverable = true,
+                            recoverable = (e as? SabrHttpException)?.statusCode != 403,
                         ),
                     )
                 }

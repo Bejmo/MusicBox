@@ -50,7 +50,6 @@ class SabrDownloadEngine {
         poToken: String,
         visitorId: String,
         ustreamerConfig: ByteArray,
-        clientVersion: String,
         cpn: String = com.musicbox.app.player.sabr.core.SabrCpn.generate(),
         durationMs: Long,
         videoOutputPath: String,
@@ -78,7 +77,6 @@ class SabrDownloadEngine {
                     this.poToken = poToken
                     this.visitorId = visitorId
                     this.ustreamerConfig = ustreamerConfig
-                    this.clientVersion = clientVersion
                     this.cpn = cpn
                     this.durationMs = durationMs
                     this.playheadPositionMs = 0
@@ -92,6 +90,7 @@ class SabrDownloadEngine {
             var audioStream: FileOutputStream? = null
             val endOfTrackReached = AtomicBoolean(false)
             var consecutiveErrors = 0
+            var terminalError: String? = null
             var success = false
 
             try {
@@ -178,6 +177,7 @@ class SabrDownloadEngine {
                                                 "recoverable=${event.recoverable}, consecutive=$consecutiveErrors",
                                         )
                                         if (!event.recoverable || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                                            if (!event.recoverable) terminalError = event.message
                                             isCancelled = true
                                         }
                                     }
@@ -192,6 +192,7 @@ class SabrDownloadEngine {
 
                                     is SabrEvent.ReloadRequired -> {
                                         Log.w(TAG, "Reload required during download: ${event.reason}")
+                                        terminalError = event.reason
                                         isCancelled = true
                                     }
 
@@ -266,6 +267,8 @@ class SabrDownloadEngine {
                     File(audioOutputPath).takeIf { it.exists() && it.length() == 0L }?.delete()
                 }
             }
+
+            if (!success && terminalError != null) throw IllegalStateException(terminalError)
 
             success
         }

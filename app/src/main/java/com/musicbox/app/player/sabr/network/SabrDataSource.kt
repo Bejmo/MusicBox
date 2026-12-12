@@ -10,6 +10,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
+class SabrHttpException(
+    val statusCode: Int,
+    message: String,
+) : IOException(message)
+
 /**
  * HTTP transport for SABR protocol.
  * Sends POST requests with protobuf bodies and provides streaming access
@@ -84,7 +89,7 @@ class SabrDataSource(
         if (!response.isSuccessful) {
             val errorBody = response.body?.string()?.take(500) ?: ""
             response.close()
-            throw IOException("SABR request failed: HTTP ${response.code} - $errorBody")
+            throw SabrHttpException(response.code, "SABR request failed: HTTP ${response.code} - $errorBody")
         }
 
         val contentType = response.header("Content-Type") ?: ""

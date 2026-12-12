@@ -32,7 +32,6 @@ class DirectAudioDownloader {
                 poToken = sabr.poToken,
                 visitorId = sabr.visitorId,
                 ustreamerConfig = sabr.ustreamerConfig,
-                clientVersion = sabr.clientVersion,
                 cpn = sabr.cpn,
                 durationMs = audio.durationMs,
                 videoOutputPath = File(directory, "${audio.videoId}.video-unused").absolutePath,

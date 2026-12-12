@@ -34,7 +34,6 @@ data class SabrAudioRequest(
     val ustreamerConfig: ByteArray,
     val poToken: String,
     val visitorId: String,
-    val clientVersion: String,
     val cpn: String,
 )
 
@@ -169,7 +168,6 @@ class YouTubeAudioResolver(private val appContext: Context) {
                     ustreamerConfig = ustreamerConfig,
                     poToken = attestation.token,
                     visitorId = attestation.visitorData,
-                    clientVersion = attestation.clientVersion,
                     cpn = cpn,
                 ),
             )
