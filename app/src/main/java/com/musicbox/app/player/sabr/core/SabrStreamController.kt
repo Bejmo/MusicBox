@@ -95,6 +95,8 @@ class SabrStreamController(
         private const val NO_SEEK = -1L
         private const val THROUGHPUT_CHUNK_BYTES = 512 * 1024
         private const val MAX_MEDIALESS_RESPONSES = 3
+        private const val MAX_ATTESTATION_PENDING_MS = 20_000L
+        private const val ATTESTATION_PENDING_REQUEST_DELAY_MS = 1_000L
         private const val NEAR_END_TOLERANCE_MS = 2_000L
 
         /**
@@ -176,6 +178,7 @@ class SabrStreamController(
     private var sawMediaInResponse = false
     private var consecutiveMedialessResponses = 0
     private var attestationRetried = false
+    private var attestationPendingSinceMs: Long? = null
     private var malformedPartsInResponse = 0
 
     // A RELOAD_PLAYER_RESPONSE is a control signal: the server stops serving media until we
@@ -190,6 +193,7 @@ class SabrStreamController(
         sessionState.requestSequence = 0
         consecutiveMedialessResponses = 0
         attestationRetried = false
+        attestationPendingSinceMs = null
         sawMediaInResponse = false
         frameDecoder.reset()
 
@@ -214,6 +218,9 @@ class SabrStreamController(
             _events.emit(SabrEvent.BackoffRequired(waitMs))
             delay(waitMs)
         }
+        if (attestationPendingSinceMs != null) {
+            delay(ATTESTATION_PENDING_REQUEST_DELAY_MS)
+        }
 
         val body = SabrRequestBuilder.buildFollowUpRequest(sessionState)
         fetchAndProcessResponse(body)
@@ -230,6 +237,7 @@ class SabrStreamController(
         reloadPending = false
         sawMediaInResponse = false
         attestationRetried = false
+        attestationPendingSinceMs = null
     }
 
     /** Bumped by every seek of a track, so media that was already on its way can be told apart. */
@@ -345,6 +353,24 @@ class SabrStreamController(
         }
         if (reloadPending) return
         if (isBufferedToEnd()) return
+        val pendingForMs = attestationPendingSinceMs?.let { System.currentTimeMillis() - it }
+        if (pendingForMs != null) {
+            if (pendingForMs < MAX_ATTESTATION_PENDING_MS) {
+                consecutiveMedialessResponses = 0
+                Log.d(TAG, "Waiting for YouTube attestation verdict (${pendingForMs}ms)")
+                return
+            }
+            attestationPendingSinceMs = null
+            Log.w(TAG, "YouTube did not resolve stream attestation within ${MAX_ATTESTATION_PENDING_MS}ms")
+            _events.emit(
+                SabrEvent.Error(
+                    code = -4,
+                    message = "YouTube no confirmó la atestación del stream tras 20 segundos",
+                    recoverable = false,
+                ),
+            )
+            return
+        }
         consecutiveMedialessResponses++
         if (consecutiveMedialessResponses >= MAX_MEDIALESS_RESPONSES) {
             Log.w(TAG, "No media in $consecutiveMedialessResponses consecutive responses — session wedged")
@@ -565,6 +591,7 @@ class SabrStreamController(
         }
         // Only a new segment counts: a session that re-sends what it already sent is as wedged as an empty one.
         sawMediaInResponse = true
+        attestationPendingSinceMs = null
 
         val isAudio = isAudioItag(header.itag)
 
@@ -677,12 +704,18 @@ class SabrStreamController(
         val status = StreamProtectionStatus.decode(frame.payload)
         Log.d(TAG, "ProtectionStatus: status=${status.status}, maxRetries=${status.maxRetries}")
         when (status.status) {
+            StreamProtectionStatus.STATUS_OK -> attestationPendingSinceMs = null
+
             StreamProtectionStatus.STATUS_ATTESTATION_PENDING -> {
+                if (attestationPendingSinceMs == null) {
+                    attestationPendingSinceMs = System.currentTimeMillis()
+                }
                 Log.w(TAG, "Stream protection: attestation pending (PoToken being verified)")
                 _events.emit(SabrEvent.AttestationNeeded(required = false))
             }
 
             StreamProtectionStatus.STATUS_ATTESTATION_REQUIRED -> {
+                attestationPendingSinceMs = null
                 // Media is cut. Try one in-session token refresh before tearing down.
                 if (!attestationRetried) {
                     attestationRetried = true
