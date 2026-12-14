@@ -27,6 +27,9 @@ interface MusicBoxDao {
     @Upsert
     suspend fun savePlaylist(playlist: MusicPlaylist)
 
+    @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
+    suspend fun setFavorite(trackId: String, isFavorite: Boolean)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(link: PlaylistTrack)
 

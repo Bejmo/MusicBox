@@ -11,6 +11,10 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
 
+    suspend fun setFavorite(trackId: String, isFavorite: Boolean) = dao.setFavorite(trackId, isFavorite)
+
+    fun tracksInPlaylist(playlistId: String): Flow<List<MusicTrack>> = dao.observePlaylistTracks(playlistId)
+
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String, position: Int) =
         dao.addTrackToPlaylist(PlaylistTrack(playlistId, trackId, position))
 }
