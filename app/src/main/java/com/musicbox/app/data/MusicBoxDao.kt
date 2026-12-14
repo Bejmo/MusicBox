@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -14,18 +15,21 @@ interface MusicBoxDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<MusicPlaylist>>
 
+    @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY addedAt DESC")
+    fun observeFavorites(): Flow<List<MusicTrack>>
+
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     suspend fun getTrack(trackId: String): MusicTrack?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun saveTrack(track: MusicTrack)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun savePlaylist(playlist: MusicPlaylist)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(link: PlaylistTrack)
 
-    @Query("SELECT * FROM tracks WHERE id IN (SELECT trackId FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position)")
+    @Query("SELECT tracks.* FROM tracks INNER JOIN playlist_tracks ON tracks.id = playlist_tracks.trackId WHERE playlist_tracks.playlistId = :playlistId ORDER BY playlist_tracks.position ASC")
     fun observePlaylistTracks(playlistId: String): Flow<List<MusicTrack>>
 }

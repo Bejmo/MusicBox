@@ -1,5 +1,6 @@
 package com.musicbox.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -14,4 +15,6 @@ data class MusicTrack(
     val artworkUri: String?,
     val mimeType: String = "audio/mp4",
     val addedAt: Long = System.currentTimeMillis(),
+    val year: Int? = null,
+    @ColumnInfo(defaultValue = "0") val isFavorite: Boolean = false,
 )
