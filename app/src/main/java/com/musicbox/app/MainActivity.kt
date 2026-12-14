@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -103,7 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Destination { LIBRARY, FAVORITES, QUEUE, PLAYER, PLAYLIST }
+private enum class Destination { LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, PLAYLIST }
 
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -160,6 +161,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     }
                 }
                 DrawerEntry("☷  Cola", destination == Destination.QUEUE) { destination = Destination.QUEUE }
+                DrawerEntry(
+                    if (downloading) "↓  Descargas · En curso" else "↓  Descargas",
+                    destination == Destination.DOWNLOADS,
+                ) { destination = Destination.DOWNLOADS }
                 Spacer(Modifier.height(16.dp))
                 Text("PLAYLISTS", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = Color.LightGray)
                 playlists.forEach { playlist ->
@@ -251,6 +256,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onMove = player::moveInQueue,
                         onClear = player::clearQueue,
                     )
+                    Destination.DOWNLOADS -> DownloadsView(downloading, downloadMessage)
                 }
             }
 
@@ -262,7 +268,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
 
     if (showDownloadDialog) {
         AlertDialog(
-            onDismissRequest = { if (!downloading) showDownloadDialog = false },
+            onDismissRequest = { showDownloadDialog = false },
             title = { Text("Descargar de YouTube") },
             text = {
                 Column {
@@ -333,8 +339,34 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     )
                 }
             },
-            dismissButton = { Button(onClick = { if (!downloading) showDownloadDialog = false }) { Text("Cerrar") } },
+            dismissButton = { Button(onClick = { showDownloadDialog = false }) { Text("Cerrar") } },
         )
+    }
+}
+
+@Composable
+private fun DownloadsView(isDownloading: Boolean, message: String) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (isDownloading) {
+            CircularProgressIndicator(color = AppAccent)
+            Text("Descarga en curso", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 20.dp))
+        } else {
+            Text(if (message.isBlank()) "No hay descargas activas" else "Estado de la última descarga",
+                style = MaterialTheme.typography.titleLarge)
+        }
+        if (message.isNotBlank()) {
+            Text(message, color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
+        }
+        if (isDownloading) {
+            Text("Puedes cerrar el cuadro de descarga; la tarea seguirá en esta pantalla.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray,
+                modifier = Modifier.padding(top = 16.dp))
+        }
     }
 }
 
@@ -549,6 +581,7 @@ private fun screenTitle(destination: Destination, playlist: MusicPlaylist?): Str
     Destination.LIBRARY -> "Mi música"
     Destination.FAVORITES -> "Favoritos"
     Destination.QUEUE -> "Cola"
+    Destination.DOWNLOADS -> "Descargas"
     Destination.PLAYER -> "Reproduciendo"
     Destination.PLAYLIST -> playlist?.name ?: "Playlist"
 }
