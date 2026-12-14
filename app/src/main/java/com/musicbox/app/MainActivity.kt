@@ -64,6 +64,8 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.YouTubeAudioResolver
+import com.musicbox.app.download.YouTubePlaylistService
+import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +116,16 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val youtubeResolver = remember(context) { YouTubeAudioResolver(context) }
     val audioDownloader = remember { DirectAudioDownloader() }
+    val youtubePlaylistService = remember { YouTubePlaylistService() }
+    val playlistSynchronizer = remember(context, repository) {
+        YouTubePlaylistSynchronizer(
+            youtubePlaylistService,
+            youtubeResolver,
+            audioDownloader,
+            repository,
+            File(context.filesDir, "music"),
+        )
+    }
     val importer = remember(context) {
         LocalAudioImporter(context.contentResolver, File(context.filesDir, "music"))
     }
@@ -176,7 +188,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable { showDownloadDialog = true }) {
+                Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable {
+                    youtubeUrl = selectedPlaylist?.sourceUrl.orEmpty()
+                    downloadMessage = ""
+                    showDownloadDialog = true
+                }) {
                     Text("↓", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
                 }
                 Spacer(Modifier.size(8.dp))
@@ -253,8 +269,14 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     OutlinedTextField(
                         value = youtubeUrl,
                         onValueChange = { youtubeUrl = it },
-                        label = { Text("Enlace o ID de vídeo") },
+                        label = { Text("Enlace de vídeo o playlist") },
                         singleLine = true,
+                    )
+                    Text(
+                        "Las playlists públicas y no listadas se sincronizan sin iniciar sesión. Actualizar refleja sus canciones y su orden.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.LightGray,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                     if (downloadMessage.isNotBlank()) Text(downloadMessage, modifier = Modifier.padding(top = 12.dp))
                 }
@@ -263,38 +285,53 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Button(enabled = !downloading && youtubeUrl.isNotBlank(), onClick = {
                     scope.launch {
                         downloading = true
-                        downloadMessage = "Resolviendo audio con YouTube…"
                         try {
-                            var resolved = youtubeResolver.resolve(youtubeUrl)
-                            val musicDirectory = File(context.filesDir, "music")
-                            val file = try {
-                                audioDownloader.download(resolved, musicDirectory)
-                            } catch (error: Exception) {
-                                if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
-                                downloadMessage = "Reintentando con una identidad nueva…"
-                                resolved = youtubeResolver.resolve(youtubeUrl, freshAttestation = true)
-                                audioDownloader.download(resolved, musicDirectory)
+                            val playlistId = youtubePlaylistService.extractPlaylistId(youtubeUrl)
+                            if (playlistId != null) {
+                                val playlist = playlistSynchronizer.sync(youtubeUrl) { downloadMessage = it }
+                                selectedPlaylist = playlist
+                                destination = Destination.PLAYLIST
+                            } else {
+                                downloadMessage = "Resolviendo audio con YouTube…"
+                                var resolved = youtubeResolver.resolve(youtubeUrl)
+                                val musicDirectory = File(context.filesDir, "music")
+                                val file = try {
+                                    audioDownloader.download(resolved, musicDirectory)
+                                } catch (error: Exception) {
+                                    if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
+                                    downloadMessage = "Reintentando con una identidad nueva…"
+                                    resolved = youtubeResolver.resolve(youtubeUrl, freshAttestation = true)
+                                    audioDownloader.download(resolved, musicDirectory)
+                                }
+                                repository.saveTrack(
+                                    MusicTrack(
+                                        id = resolved.videoId,
+                                        title = resolved.title,
+                                        artist = resolved.artist,
+                                        album = "YouTube",
+                                        durationMs = resolved.durationMs,
+                                        filePath = file.absolutePath,
+                                        artworkUri = null,
+                                        mimeType = resolved.mimeType,
+                                    ),
+                                )
+                                downloadMessage = "Descargada: ${resolved.title}"
                             }
-                            repository.saveTrack(
-                                MusicTrack(
-                                    id = resolved.videoId,
-                                    title = resolved.title,
-                                    artist = resolved.artist,
-                                    album = "YouTube",
-                                    durationMs = resolved.durationMs,
-                                    filePath = file.absolutePath,
-                                    artworkUri = null,
-                                    mimeType = resolved.mimeType,
-                                ),
-                            )
-                            downloadMessage = "Descargada: ${resolved.title}"
                         } catch (error: Exception) {
                             downloadMessage = error.message ?: "No se pudo descargar el audio"
                         } finally {
                             downloading = false
                         }
                     }
-                }) { Text(if (downloading) "Descargando…" else "Descargar") }
+                }) {
+                    Text(
+                        when {
+                            downloading -> "Procesando…"
+                            youtubePlaylistService.extractPlaylistId(youtubeUrl) != null -> "Sincronizar playlist"
+                            else -> "Descargar canción"
+                        },
+                    )
+                }
             },
             dismissButton = { Button(onClick = { if (!downloading) showDownloadDialog = false }) { Text("Cerrar") } },
         )

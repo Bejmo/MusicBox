@@ -16,6 +16,9 @@ interface MusicBoxDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<MusicPlaylist>>
 
+    @Query("SELECT * FROM playlists WHERE sourcePlaylistId = :sourcePlaylistId LIMIT 1")
+    suspend fun getPlaylistBySourceId(sourcePlaylistId: String): MusicPlaylist?
+
     @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY addedAt DESC")
     fun observeFavorites(): Flow<List<MusicTrack>>
 
@@ -30,6 +33,26 @@ interface MusicBoxDao {
 
     @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun getPlaylistLinks(playlistId: String): List<PlaylistTrack>
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun clearPlaylistTracks(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylistTracks(links: List<PlaylistTrack>)
+
+    @Transaction
+    suspend fun replacePlaylistTracks(playlistId: String, links: List<PlaylistTrack>): List<String> {
+        val previousIds = getPlaylistLinks(playlistId).map { it.trackId }
+        clearPlaylistTracks(playlistId)
+        insertPlaylistTracks(links)
+        return previousIds - links.map { it.trackId }.toSet()
+    }
+
+    @Query("SELECT NOT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1) AND NOT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
+    suspend fun canPruneTrack(trackId: String): Boolean
+
+    @Query("DELETE FROM tracks WHERE id = :trackId")
+    suspend fun deleteTrack(trackId: String)
 
     @Query("SELECT * FROM playback_queue ORDER BY position ASC")
     suspend fun getPlaybackQueue(): List<PlaybackQueueEntry>

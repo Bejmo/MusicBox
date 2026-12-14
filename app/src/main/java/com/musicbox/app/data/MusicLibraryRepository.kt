@@ -1,6 +1,7 @@
 package com.musicbox.app.data
 
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 class MusicLibraryRepository(private val dao: MusicBoxDao) {
     val tracks: Flow<List<MusicTrack>> = dao.observeTracks()
@@ -10,6 +11,22 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
     suspend fun saveTrack(track: MusicTrack) = dao.saveTrack(track)
 
     suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
+
+    suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
+
+    suspend fun syncPlaylistContents(playlistId: String, tracks: List<MusicTrack>) {
+        val removedTrackIds = dao.replacePlaylistTracks(
+            playlistId,
+            tracks.mapIndexed { index, track -> PlaylistTrack(playlistId, track.id, index) },
+        )
+        removedTrackIds.forEach { trackId ->
+            if (dao.canPruneTrack(trackId)) {
+                val staleTrack = dao.getTrack(trackId)
+                dao.deleteTrack(trackId)
+                staleTrack?.let { File(it.filePath).delete() }
+            }
+        }
+    }
 
     suspend fun setFavorite(trackId: String, isFavorite: Boolean) = dao.setFavorite(trackId, isFavorite)
 

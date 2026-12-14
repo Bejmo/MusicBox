@@ -1,0 +1,78 @@
+package com.musicbox.app.download
+
+import com.musicbox.app.data.MusicLibraryRepository
+import com.musicbox.app.data.MusicPlaylist
+import com.musicbox.app.data.MusicTrack
+import java.io.File
+
+class YouTubePlaylistSynchronizer(
+    private val playlistService: YouTubePlaylistService,
+    private val audioResolver: YouTubeAudioResolver,
+    private val audioDownloader: DirectAudioDownloader,
+    private val repository: MusicLibraryRepository,
+    private val musicDirectory: File,
+) {
+    suspend fun sync(
+        sourceUrl: String,
+        onProgress: (String) -> Unit,
+    ): MusicPlaylist {
+        onProgress("Leyendo playlist de YouTube…")
+        val (title, items) = playlistService.fetchAll(sourceUrl)
+        val playlistSourceId = playlistService.extractPlaylistId(sourceUrl)
+            ?: error("No se pudo identificar la playlist")
+        val resolvedTracks = ArrayList<MusicTrack>(items.size)
+
+        items.forEachIndexed { index, item ->
+            onProgress("Sincronizando canción ${index + 1} de ${items.size}: ${item.title}")
+            val existing = repository.getTrack(item.videoId)
+            val availableFile = existing?.filePath?.let(::File)?.takeIf { it.exists() }
+            val track = if (existing != null && availableFile != null) {
+                existing.copy(
+                    title = item.title,
+                    artist = item.artist,
+                    durationMs = item.durationMs.takeIf { it > 0L } ?: existing.durationMs,
+                    artworkUri = existing.artworkUri ?: "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                )
+            } else {
+                var resolved = audioResolver.resolve(item.videoId)
+                val file = try {
+                    audioDownloader.download(resolved, musicDirectory)
+                } catch (error: Exception) {
+                    if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
+                    onProgress("Renovando la atestación para ${item.title}…")
+                    resolved = audioResolver.resolve(item.videoId, freshAttestation = true)
+                    audioDownloader.download(resolved, musicDirectory)
+                }
+                MusicTrack(
+                    id = item.videoId,
+                    title = item.title.ifBlank { resolved.title },
+                    artist = item.artist.ifBlank { resolved.artist },
+                    album = existing?.album ?: "YouTube",
+                    durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
+                    filePath = file.absolutePath,
+                    artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                    mimeType = resolved.mimeType,
+                    addedAt = existing?.addedAt ?: System.currentTimeMillis(),
+                    year = existing?.year,
+                    isFavorite = existing?.isFavorite ?: false,
+                )
+            }
+            repository.saveTrack(track)
+            resolvedTracks += track
+        }
+
+        val previous = repository.playlistBySourceId(playlistSourceId)
+        val playlist = previous?.copy(name = title, sourceUrl = sourceUrl, lastSyncedAt = System.currentTimeMillis())
+            ?: MusicPlaylist(
+                id = "youtube:$playlistSourceId",
+                name = title,
+                sourcePlaylistId = playlistSourceId,
+                sourceUrl = sourceUrl,
+                lastSyncedAt = System.currentTimeMillis(),
+            )
+        repository.savePlaylist(playlist)
+        repository.syncPlaylistContents(playlist.id, resolvedTracks)
+        onProgress("Playlist sincronizada: ${resolvedTracks.size} canciones")
+        return playlist
+    }
+}
