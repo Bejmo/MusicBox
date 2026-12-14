@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class],
-    version = 2,
+    entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {
@@ -27,6 +27,19 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                 }
             }
 
+        private val MIGRATION_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS playback_queue (position INTEGER NOT NULL, trackId TEXT NOT NULL, sourcePlaylistId TEXT, sourceType TEXT NOT NULL DEFAULT 'LIBRARY', PRIMARY KEY(position), FOREIGN KEY(trackId) REFERENCES tracks(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                    )
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_playback_queue_trackId ON playback_queue(trackId)")
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS playback_session (id INTEGER NOT NULL, currentTrackId TEXT, currentSourceType TEXT NOT NULL DEFAULT 'LIBRARY', currentSourcePlaylistId TEXT, autoSourceType TEXT NOT NULL DEFAULT 'LIBRARY', autoSourcePlaylistId TEXT, autoAnchorTrackId TEXT, manualQueueCursor INTEGER NOT NULL DEFAULT -1, positionMs INTEGER NOT NULL, PRIMARY KEY(id))",
+                    )
+                }
+            }
+
         @Volatile
         private var instance: MusicBoxDatabase? = null
 
@@ -36,7 +49,7 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicBoxDatabase::class.java,
                     "musicbox.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

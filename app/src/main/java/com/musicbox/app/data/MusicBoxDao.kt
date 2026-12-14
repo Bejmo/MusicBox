@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -21,6 +22,21 @@ interface MusicBoxDao {
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     suspend fun getTrack(trackId: String): MusicTrack?
 
+    @Query("SELECT * FROM tracks ORDER BY addedAt DESC")
+    suspend fun getTracks(): List<MusicTrack>
+
+    @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY addedAt DESC")
+    suspend fun getFavoriteTracks(): List<MusicTrack>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getPlaylistLinks(playlistId: String): List<PlaylistTrack>
+
+    @Query("SELECT * FROM playback_queue ORDER BY position ASC")
+    suspend fun getPlaybackQueue(): List<PlaybackQueueEntry>
+
+    @Query("SELECT * FROM playback_session WHERE id = 1")
+    suspend fun getPlaybackSession(): PlaybackSessionEntity?
+
     @Upsert
     suspend fun saveTrack(track: MusicTrack)
 
@@ -29,6 +45,21 @@ interface MusicBoxDao {
 
     @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
     suspend fun setFavorite(trackId: String, isFavorite: Boolean)
+
+    @Query("DELETE FROM playback_queue")
+    suspend fun clearPlaybackQueue()
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlaybackQueue(entries: List<PlaybackQueueEntry>)
+
+    @Transaction
+    suspend fun replacePlaybackQueue(entries: List<PlaybackQueueEntry>) {
+        clearPlaybackQueue()
+        insertPlaybackQueue(entries)
+    }
+
+    @Upsert
+    suspend fun savePlaybackSession(session: PlaybackSessionEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(link: PlaylistTrack)
