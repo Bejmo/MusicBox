@@ -151,6 +151,7 @@ class YouTubePlaylistService {
             is JSONObject -> {
                 val renderer = value.optJSONObject("playlistVideoRenderer")
                 if (renderer != null) output += renderer
+                value.optJSONObject("lockupViewModel")?.let(::lockupVideoRenderer)?.let { output.add(it) }
                 val keys = value.keys()
                 while (keys.hasNext()) collectVideoRenderers(value.opt(keys.next()), output)
             }
@@ -174,12 +175,11 @@ class YouTubePlaylistService {
     private fun findContinuation(value: Any?): String? = when (value) {
         is JSONObject -> {
             val item = value.optJSONObject("continuationItemRenderer")
+                ?: value.optJSONObject("continuationItemViewModel")
             val token = item?.optJSONObject("continuationEndpoint")
                 ?.optJSONObject("continuationCommand")?.optString("token")
-                ?: item?.optJSONObject("continuationItemViewModel")
-                    ?.optJSONObject("continuationCommand")?.optString("token")
-                ?: item?.optJSONObject("continuationItemViewModel")
-                    ?.optJSONObject("continuationCommand")?.optJSONObject("innertubeCommand")
+                ?: item?.optJSONObject("continuationCommand")?.optString("token")
+                ?: item?.optJSONObject("continuationCommand")?.optJSONObject("innertubeCommand")
                     ?.optJSONObject("continuationCommand")?.optString("token")
             token?.takeIf { it.isNotBlank() } ?: run {
                 val keys = value.keys()
@@ -195,9 +195,47 @@ class YouTubePlaylistService {
     private fun textOf(value: JSONObject?): String {
         if (value == null) return ""
         value.optString("simpleText").takeIf { it.isNotBlank() }?.let { return it }
+        value.optString("content").takeIf { it.isNotBlank() }?.let { return it }
         return value.optJSONArray("runs")?.let { runs ->
             (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() }
         }.orEmpty()
+    }
+
+    private fun lockupVideoRenderer(lockup: JSONObject): JSONObject? {
+        val videoId = lockup.optString("contentId").takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) } ?: return null
+        val contentType = lockup.optString("contentType")
+        if (contentType.isNotBlank() && contentType !in setOf("LOCKUP_CONTENT_TYPE_VIDEO", "LOCKUP_CONTENT_TYPE_SHORTS")) return null
+        val metadata = lockup.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+        val title = textOf(metadata?.optJSONObject("title")).takeIf { it.isNotBlank() } ?: return null
+        val rows = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
+        val byline = rows?.let { rowArray ->
+            (0 until rowArray.length()).asSequence()
+                .mapNotNull { rowArray.optJSONObject(it)?.optJSONArray("metadataParts") }
+                .flatMap { parts -> (0 until parts.length()).asSequence().mapNotNull { parts.optJSONObject(it)?.optJSONObject("text") } }
+                .map(::textOf)
+                .firstOrNull { it.isNotBlank() }
+        }.orEmpty()
+        val badgeTexts = ArrayList<String>()
+        collectBadgeTexts(lockup.optJSONObject("contentImage")?.optJSONObject("thumbnailViewModel")?.optJSONArray("overlays"), badgeTexts)
+        val duration = badgeTexts.firstOrNull { it.matches(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")) }.orEmpty()
+        return JSONObject()
+            .put("videoId", videoId)
+            .put("title", JSONObject().put("simpleText", title))
+            .put("shortBylineText", JSONObject().put("simpleText", byline))
+            .put("lengthText", JSONObject().put("simpleText", duration))
+    }
+
+    private fun collectBadgeTexts(value: Any?, output: MutableList<String>) {
+        when (value) {
+            is JSONObject -> {
+                value.optJSONObject("thumbnailBadgeViewModel")?.let { badge ->
+                    textOf(badge.optJSONObject("text")).takeIf { it.isNotBlank() }?.let(output::add)
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) collectBadgeTexts(value.opt(keys.next()), output)
+            }
+            is JSONArray -> for (index in 0 until value.length()) collectBadgeTexts(value.opt(index), output)
+        }
     }
 
     private fun parseDuration(value: String): Long {
