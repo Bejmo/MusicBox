@@ -56,7 +56,8 @@ class LocalAudioPlayer(
             val session = repository.playbackSession()
             autoAnchorTrackId = session?.autoAnchorTrackId
             val queue = resolveQueue(repository.playbackQueue())
-            val track = session?.currentTrackId?.let(repository::getTrack)
+            val trackId = session?.currentTrackId
+            val track = if (trackId != null) repository.getTrack(trackId) else null
             val cursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
             mutableState.value = PlaybackState(
                 track = track,
