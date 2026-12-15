@@ -199,6 +199,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var destinationBeforePlayer by remember { mutableStateOf(Destination.LIBRARY) }
     var miniPlayerCollapsed by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var reorderingPlaylists by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -235,6 +236,76 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     fun completeDownload(id: String) {
         downloadQueueState.update { current -> current.filterNot { it.id == id } }
         lastProgressUpdates.remove(id)
+    }
+    fun startDownload(sourceUrl: String) {
+        if (downloading || sourceUrl.isBlank()) return
+        youtubeUrl = sourceUrl
+        downloadMessage = ""
+        showDownloadDialog = false
+        destination = Destination.DOWNLOADS
+        downloading = true
+        scope.launch {
+            var activeDownloadId: String? = null
+            try {
+                val playlistId = youtubePlaylistService.extractPlaylistId(sourceUrl)
+                if (playlistId != null) {
+                    val playlist = playlistSynchronizer.sync(
+                        sourceUrl = sourceUrl,
+                        onProgress = { downloadMessage = it },
+                        onTrackQueued = ::queueDownload,
+                        onTrackStatus = { id, status -> updateDownload(id) { it.copy(status = status) } },
+                        onTrackProgress = ::reportDownloadProgress,
+                        onTrackCompleted = ::completeDownload,
+                        onTrackFailed = { id, message -> updateDownload(id) { it.copy(status = "Error", error = message) } },
+                        onPlaylistReady = { selectedPlaylist = it },
+                    )
+                    selectedPlaylist = playlist
+                } else {
+                    val requestedId = sourceUrl.substringAfterLast("v=").substringBefore('&').ifBlank { sourceUrl }
+                    activeDownloadId = requestedId
+                    queueDownload(requestedId, "Preparando canción…", "")
+                    updateDownload(requestedId) { it.copy(status = "Resolviendo audio…") }
+                    downloadMessage = "Resolviendo audio con YouTube…"
+                    var resolved = youtubeResolver.resolve(sourceUrl)
+                    updateDownload(requestedId) { it.copy(id = resolved.videoId, title = resolved.title, artist = resolved.artist, status = "Preparando audio…") }
+                    val downloadId = resolved.videoId
+                    activeDownloadId = downloadId
+                    val musicDirectory = File(context.filesDir, "music")
+                    val file = try {
+                        updateDownload(downloadId) { it.copy(status = "Descargando…") }
+                        audioDownloader.download(resolved, musicDirectory) { bytes, total ->
+                            reportDownloadProgress(downloadId, bytes, total)
+                        }
+                    } catch (error: Exception) {
+                        if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
+                        downloadMessage = "Reintentando con una identidad nueva…"
+                        resolved = youtubeResolver.resolve(sourceUrl, freshAttestation = true)
+                        audioDownloader.download(resolved, musicDirectory) { bytes, total ->
+                            reportDownloadProgress(resolved.videoId, bytes, total)
+                        }
+                    }
+                    repository.saveTrack(
+                        MusicTrack(
+                            id = resolved.videoId,
+                            title = resolved.title,
+                            artist = resolved.artist,
+                            album = "YouTube",
+                            durationMs = resolved.durationMs,
+                            filePath = file.absolutePath,
+                            artworkUri = null,
+                            mimeType = resolved.mimeType,
+                        ),
+                    )
+                    completeDownload(downloadId)
+                    downloadMessage = "Descargada: ${resolved.title}"
+                }
+            } catch (error: Exception) {
+                downloadMessage = error.message ?: "No se pudo descargar el audio"
+                activeDownloadId?.let { id -> updateDownload(id) { it.copy(status = "Error", error = downloadMessage) } }
+            } finally {
+                downloading = false
+            }
+        }
     }
     val deleteSelectedTracks: (List<MusicTrack>) -> Unit = { selected ->
         scope.launch {
@@ -280,6 +351,20 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tus listas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
+                    Row(
+                        Modifier.clickable { reorderingPlaylists = !reorderingPlaylists }
+                            .semantics { contentDescription = if (reorderingPlaylists) "Terminar de ordenar playlists" else "Reordenar playlists"; role = Role.Button }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        MusicBoxIcon(
+                            if (reorderingPlaylists) MusicBoxIcon.Close else MusicBoxIcon.Sort,
+                            tint = if (reorderingPlaylists) AppAccent else Color.LightGray,
+                            size = 21.dp,
+                        )
+                        Text(if (reorderingPlaylists) "Listo" else "Ordenar", style = MaterialTheme.typography.labelSmall, color = if (reorderingPlaylists) AppAccent else Color.LightGray)
+                    }
                     Box(Modifier.clickable {
                             newPlaylistName = ""
                             showCreatePlaylistDialog = true
@@ -300,26 +385,37 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             destination = Destination.PLAYLIST
                             closeDrawer()
                         }
-                        Box {
-                            Box(Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp)) {
-                                MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray)
+                        if (reorderingPlaylists) {
+                            Column {
+                                Box(Modifier.clickable { scope.launch { repository.movePlaylist(playlist.id, -1) } }.padding(6.dp)) {
+                                    MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 19.dp)
+                                }
+                                Box(Modifier.clickable { scope.launch { repository.movePlaylist(playlist.id, 1) } }.padding(6.dp)) {
+                                    MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 19.dp)
+                                }
                             }
-                            DropdownMenu(
-                                expanded = playlistMenuTarget?.id == playlist.id,
-                                onDismissRequest = { playlistMenuTarget = null },
-                            ) {
-                                if (playlist.sourcePlaylistId == null) {
-                                    DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
-                                        renamedPlaylist = playlist.name
+                        } else {
+                            Box {
+                                Box(Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp)) {
+                                    MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray)
+                                }
+                                DropdownMenu(
+                                    expanded = playlistMenuTarget?.id == playlist.id,
+                                    onDismissRequest = { playlistMenuTarget = null },
+                                ) {
+                                    if (playlist.sourcePlaylistId == null) {
+                                        DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
+                                            renamedPlaylist = playlist.name
+                                            playlistMenuTarget = null
+                                            closeDrawer()
+                                        })
+                                    }
+                                    DropdownMenuItem(text = { Text("Quitar de MusicBox") }, onClick = {
+                                        playlistToDelete = playlist
                                         playlistMenuTarget = null
                                         closeDrawer()
                                     })
                                 }
-                                DropdownMenuItem(text = { Text("Quitar de MusicBox") }, onClick = {
-                                    playlistToDelete = playlist
-                                    playlistMenuTarget = null
-                                    closeDrawer()
-                                })
                             }
                         }
                     }
@@ -350,6 +446,20 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     }) {
                         Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             MusicBoxIcon(MusicBoxIcon.Timer, tint = if (playback.sleepTimerMode == SleepTimerMode.OFF) Color.White else AppAccent)
+                        }
+                    }
+                    Spacer(Modifier.size(8.dp))
+                }
+                if (destination == Destination.PLAYLIST && selectedPlaylist?.sourceUrl != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (downloading) AppSurface.copy(alpha = 0.5f) else AppSurface,
+                        modifier = Modifier.clickable(enabled = !downloading) {
+                            startDownload(selectedPlaylist?.sourceUrl.orEmpty())
+                        },
+                    ) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            MusicBoxIcon(MusicBoxIcon.Refresh, tint = if (downloading) Color.Gray else Color.White)
                         }
                     }
                     Spacer(Modifier.size(8.dp))
@@ -536,9 +646,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             if (destination != Destination.PLAYER) {
                 AppBottomNavigation(
                     destination = destination,
+                    playlistsOpen = drawerState.isOpen,
                     queueCount = playback.queue.count { !it.isCompleted },
                     downloadsActive = downloading,
-                    onHome = { if (playback.track == null) destination = Destination.LIBRARY else openFullPlayer() },
+                    onHome = { scope.launch { drawerState.open() } },
                     onLibrary = { destination = Destination.LIBRARY },
                     onQueue = { destination = Destination.QUEUE },
                     onDownloads = { destination = Destination.DOWNLOADS },
@@ -578,71 +689,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 }
             },
             confirmButton = {
-                Button(enabled = !downloading && youtubeUrl.isNotBlank(), onClick = {
-                    scope.launch {
-                        downloading = true
-                        var activeDownloadId: String? = null
-                        try {
-                            val playlistId = youtubePlaylistService.extractPlaylistId(youtubeUrl)
-                            if (playlistId != null) {
-                                val playlist = playlistSynchronizer.sync(
-                                    sourceUrl = youtubeUrl,
-                                    onProgress = { downloadMessage = it },
-                                    onTrackQueued = ::queueDownload,
-                                    onTrackStatus = { id, status -> updateDownload(id) { it.copy(status = status) } },
-                                    onTrackProgress = ::reportDownloadProgress,
-                                    onTrackCompleted = ::completeDownload,
-                                    onTrackFailed = { id, message -> updateDownload(id) { it.copy(status = "Error", error = message) } },
-                                )
-                                selectedPlaylist = playlist
-                                destination = Destination.PLAYLIST
-                            } else {
-                                val requestedId = youtubeUrl.substringAfterLast("v=").substringBefore('&').ifBlank { youtubeUrl }
-                                activeDownloadId = requestedId
-                                queueDownload(requestedId, "Preparando canción…", "")
-                                updateDownload(requestedId) { it.copy(status = "Resolviendo audio…") }
-                                downloadMessage = "Resolviendo audio con YouTube…"
-                                var resolved = youtubeResolver.resolve(youtubeUrl)
-                                updateDownload(requestedId) { it.copy(id = resolved.videoId, title = resolved.title, artist = resolved.artist, status = "Preparando audio…") }
-                                val downloadId = resolved.videoId
-                                activeDownloadId = downloadId
-                                val musicDirectory = File(context.filesDir, "music")
-                                val file = try {
-                                    updateDownload(downloadId) { it.copy(status = "Descargando…") }
-                                    audioDownloader.download(resolved, musicDirectory) { bytes, total ->
-                                        reportDownloadProgress(downloadId, bytes, total)
-                                    }
-                                } catch (error: Exception) {
-                                    if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
-                                    downloadMessage = "Reintentando con una identidad nueva…"
-                                    resolved = youtubeResolver.resolve(youtubeUrl, freshAttestation = true)
-                                    audioDownloader.download(resolved, musicDirectory) { bytes, total ->
-                                        reportDownloadProgress(resolved.videoId, bytes, total)
-                                    }
-                                }
-                                repository.saveTrack(
-                                    MusicTrack(
-                                        id = resolved.videoId,
-                                        title = resolved.title,
-                                        artist = resolved.artist,
-                                        album = "YouTube",
-                                        durationMs = resolved.durationMs,
-                                        filePath = file.absolutePath,
-                                        artworkUri = null,
-                                        mimeType = resolved.mimeType,
-                                    ),
-                                )
-                                completeDownload(downloadId)
-                                downloadMessage = "Descargada: ${resolved.title}"
-                            }
-                        } catch (error: Exception) {
-                            downloadMessage = error.message ?: "No se pudo descargar el audio"
-                            activeDownloadId?.let { id -> updateDownload(id) { it.copy(status = "Error", error = downloadMessage) } }
-                        } finally {
-                            downloading = false
-                        }
-                    }
-                }) {
+                Button(enabled = !downloading && youtubeUrl.isNotBlank(), onClick = { startDownload(youtubeUrl) }) {
                     Text(
                         when {
                             downloading -> "Procesando…"
@@ -1203,6 +1250,7 @@ private fun PlaylistTypeIcon(isYouTube: Boolean) {
 @Composable
 private fun AppBottomNavigation(
     destination: Destination,
+    playlistsOpen: Boolean,
     queueCount: Int,
     downloadsActive: Boolean,
     onHome: () -> Unit,
@@ -1211,7 +1259,7 @@ private fun AppBottomNavigation(
     onDownloads: () -> Unit,
 ) {
     val items = listOf(
-        BottomNavItem(MusicBoxIcon.Home, "Inicio", destination == Destination.PLAYER, onHome),
+        BottomNavItem(MusicBoxIcon.Playlist, "Playlists", playlistsOpen, onHome),
         BottomNavItem(MusicBoxIcon.Library, "Mi música", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
         BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
         BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
@@ -1473,7 +1521,7 @@ private fun FullPlayer(
                 Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             PlaybackModeButton(
                 icon = MusicBoxIcon.Shuffle,
                 label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
@@ -1482,11 +1530,11 @@ private fun FullPlayer(
             )
             TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
             Box(
-                Modifier.size(72.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
+                Modifier.size(84.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
                     .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 32.dp)
+                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 38.dp)
             }
             TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
             PlaybackModeButton(
@@ -1608,25 +1656,25 @@ private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = w
 private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(56.dp)
             .clip(CircleShape)
             .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 22.dp, active = active)
+        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 26.dp, active = active)
     }
 }
 
 @Composable
 private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(50.dp).clip(CircleShape).clickable(onClick = onClick)
+        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        MusicBoxIcon(icon, tint = Color.White, size = 24.dp)
+        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
     }
 }
 

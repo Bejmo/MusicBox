@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 internal enum class MusicBoxIcon {
     Playlist, YouTubePlaylist, Bookmark, Star, Selection, Home, Library, Queue, Downloads,
-    Add, Search, Sort, Group, Close, More, Menu, Timer, Previous, Next, Play, Pause, Shuffle, Repeat,
+    Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
     RepeatOne, SelectAll, Delete, MoveUp, MoveDown,
 }
 
@@ -99,6 +99,7 @@ internal fun MusicBoxIcon(
                 MusicBoxIcon.More -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
                 MusicBoxIcon.Menu -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 20f, 18f) }
                 MusicBoxIcon.Timer -> { circle(12f, 13f, 8f); line(12f, 13f, 12f, 8f); line(12f, 13f, 16f, 15f); line(9f, 2.5f, 15f, 2.5f); line(12f, 2.5f, 12f, 5f) }
+                MusicBoxIcon.Refresh -> { path(listOf(Offset(20f, 8f), Offset(20f, 3f), Offset(15f, 3f))); path(listOf(Offset(20f, 4f), Offset(16.5f, 7.5f), Offset(13.5f, 6f), Offset(11f, 5.5f), Offset(6f, 7f), Offset(4f, 11f))); path(listOf(Offset(4f, 16f), Offset(4f, 21f), Offset(9f, 21f))); path(listOf(Offset(4f, 20f), Offset(7.5f, 16.5f), Offset(11f, 18f), Offset(14f, 18.5f), Offset(18f, 17f), Offset(20f, 13f))) }
                 MusicBoxIcon.Previous -> { path(listOf(Offset(19f, 5f), Offset(9f, 12f), Offset(19f, 19f)), closeShape = true, fill = true); line(5f, 5f, 5f, 19f) }
                 MusicBoxIcon.Next -> { path(listOf(Offset(5f, 5f), Offset(15f, 12f), Offset(5f, 19f)), closeShape = true, fill = true); line(19f, 5f, 19f, 19f) }
                 MusicBoxIcon.Play -> path(listOf(Offset(8f, 4f), Offset(19f, 12f), Offset(8f, 20f)), closeShape = true, fill = true)
