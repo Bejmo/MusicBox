@@ -1899,13 +1899,18 @@ private fun QueueView(
                             track.id == currentTrackId && queueIndex == currentQueueIndex -> AppAccent.copy(alpha = 0.35f)
                             else -> AppSurface
                         })
-                        .clickable { onPlay(track.id) }.padding(10.dp),
+                        .padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Artwork(track, 52)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onPlay(track.id) }.padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Artwork(track, 52)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
                     Box(
