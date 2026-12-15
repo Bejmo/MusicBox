@@ -1198,9 +1198,9 @@ private fun FullPlayer(
             PlaybackModeButton(
                 icon = if (repeatMode == RepeatMode.ONE) "↻¹" else "↻",
                 label = when (repeatMode) {
-                    RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir canción"
-                    RepeatMode.ONE -> "Repetir canción; cambiar a repetir playlist"
-                    RepeatMode.ALL -> "Repetir playlist; desactivar repetición"
+                    RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir playlist"
+                    RepeatMode.ALL -> "Repetir playlist; cambiar a repetir canción"
+                    RepeatMode.ONE -> "Repetir canción; desactivar repetición"
                 },
                 active = repeatMode != RepeatMode.OFF,
                 onClick = onCycleRepeat,

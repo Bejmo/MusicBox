@@ -33,9 +33,9 @@ enum class RepeatMode(val storageValue: Int) {
     ALL(2);
 
     fun next(): RepeatMode = when (this) {
-        OFF -> ONE
-        ONE -> ALL
-        ALL -> OFF
+        OFF -> ALL
+        ALL -> ONE
+        ONE -> OFF
     }
 
     companion object {
