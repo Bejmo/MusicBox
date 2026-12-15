@@ -43,12 +43,27 @@ enum class RepeatMode(val storageValue: Int) {
     }
 }
 
+enum class SleepTimerMode {
+    OFF,
+    AFTER_DURATION,
+    AT_TIME,
+    END_OF_TRACK,
+    END_OF_SOURCE,
+    END_OF_QUEUE;
+
+    companion object {
+        fun fromStorage(value: String?): SleepTimerMode = values().firstOrNull { it.name == value } ?: OFF
+    }
+}
+
 data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
+    val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
+    val sleepTimerDeadlineMs: Long? = null,
     val queue: List<QueuedTrack> = emptyList(),
     val queueCursor: Int = -1,
     val currentSourceType: String = PlaybackSource.LIBRARY,
@@ -93,6 +108,8 @@ class LocalAudioPlayer(
                 positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
                 repeatMode = RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.OFF.storageValue),
                 shuffleEnabled = session?.shuffleEnabled ?: false,
+                sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
+                sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
                 queue = queue,
                 queueCursor = cursor,
                 currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
@@ -317,6 +334,24 @@ class LocalAudioPlayer(
         persistCurrentState()
     }
 
+    fun setSleepTimer(mode: SleepTimerMode, deadlineMs: Long? = null) {
+        if (mode == SleepTimerMode.OFF) {
+            cancelSleepTimer()
+            return
+        }
+        if (mode in setOf(SleepTimerMode.AFTER_DURATION, SleepTimerMode.AT_TIME) && deadlineMs == null) return
+        mutableState.value = mutableState.value.copy(sleepTimerMode = mode, sleepTimerDeadlineMs = deadlineMs)
+        persistCurrentState()
+    }
+
+    fun cancelSleepTimer() {
+        mutableState.value = mutableState.value.copy(
+            sleepTimerMode = SleepTimerMode.OFF,
+            sleepTimerDeadlineMs = null,
+        )
+        persistCurrentState()
+    }
+
     fun toggleShuffle() {
         val current = mutableState.value
         val enabled = !current.shuffleEnabled
@@ -344,7 +379,7 @@ class LocalAudioPlayer(
     }
 
     fun skipToNext() {
-        advancePlayback()
+        advancePlayback(fromNaturalEnd = false)
     }
 
     fun skipToPrevious() {
@@ -387,12 +422,16 @@ class LocalAudioPlayer(
         }
     }
 
-    private fun advancePlayback() {
+    private fun advancePlayback(fromNaturalEnd: Boolean) {
         if (advancing) return
         advancing = true
         scope.launch {
             try {
                 val current = mutableState.value
+                if (fromNaturalEnd && current.sleepTimerMode == SleepTimerMode.END_OF_TRACK) {
+                    stopForSleepTimer()
+                    return@launch
+                }
                 val nextQueueIndex = current.queueCursor + 1
                 if (nextQueueIndex in current.queue.indices) {
                     val nextQueued = current.queue[nextQueueIndex]
@@ -408,7 +447,19 @@ class LocalAudioPlayer(
                     return@launch
                 }
 
-                if (current.repeatMode == RepeatMode.ONE) {
+                if (fromNaturalEnd && current.sleepTimerMode == SleepTimerMode.END_OF_QUEUE) {
+                    stopForSleepTimer()
+                    return@launch
+                }
+
+                val sourceTracks = repository.sourceTracks(current.autoSourceType, current.autoSourcePlaylistId)
+                val anchorId = autoAnchorTrackId ?: current.track?.id
+                if (fromNaturalEnd && current.sleepTimerMode == SleepTimerMode.END_OF_SOURCE && sourceHasFinished(sourceTracks, current, anchorId)) {
+                    stopForSleepTimer()
+                    return@launch
+                }
+
+                if (fromNaturalEnd && current.repeatMode == RepeatMode.ONE && current.sleepTimerMode != SleepTimerMode.END_OF_SOURCE) {
                     player.seekTo(0L)
                     player.play()
                     mutableState.value = current.copy(positionMs = 0L, isPlaying = true)
@@ -416,8 +467,6 @@ class LocalAudioPlayer(
                     return@launch
                 }
 
-                val sourceTracks = repository.sourceTracks(current.autoSourceType, current.autoSourcePlaylistId)
-                val anchorId = autoAnchorTrackId ?: current.track?.id
                 val nextTrack = if (current.shuffleEnabled) {
                     nextShuffledTrack(sourceTracks, current, anchorId)
                 } else {
@@ -445,7 +494,7 @@ class LocalAudioPlayer(
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        if (playbackState == Player.STATE_ENDED) advancePlayback()
+        if (playbackState == Player.STATE_ENDED) advancePlayback(fromNaturalEnd = true)
     }
 
     private fun startPositionPersistence() {
@@ -464,12 +513,39 @@ class LocalAudioPlayer(
             while (true) {
                 delay(250L)
                 val current = mutableState.value
+                val deadline = current.sleepTimerDeadlineMs
+                if (deadline != null && System.currentTimeMillis() >= deadline) {
+                    stopForSleepTimer()
+                    continue
+                }
                 val position = if (current.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
                 if (current.positionMs != position) {
                     mutableState.value = current.copy(positionMs = position)
                 }
             }
         }
+    }
+
+    private fun sourceHasFinished(sourceTracks: List<MusicTrack>, state: PlaybackState, anchorId: String?): Boolean {
+        if (sourceTracks.isEmpty()) return true
+        if (state.shuffleEnabled) {
+            val played = shufflePlayedTrackIds.orEmpty() + listOfNotNull(anchorId)
+            return sourceTracks.all { it.id in played }
+        }
+        val anchorIndex = sourceTracks.indexOfFirst { it.id == anchorId }
+        return anchorIndex >= sourceTracks.lastIndex
+    }
+
+    private fun stopForSleepTimer() {
+        player.pause()
+        val position = player.currentPosition.coerceAtLeast(0L)
+        mutableState.value = mutableState.value.copy(
+            isPlaying = false,
+            positionMs = position,
+            sleepTimerMode = SleepTimerMode.OFF,
+            sleepTimerDeadlineMs = null,
+        )
+        persistCurrentState(positionMs = position)
     }
 
     private fun persistCurrentState(positionMs: Long = player.currentPosition, persistQueue: Boolean = false) {
@@ -502,6 +578,8 @@ class LocalAudioPlayer(
                 shuffleCycleSourceType = shuffleCycleSourceType,
                 shuffleCyclePlaylistId = shuffleCyclePlaylistId,
                 shufflePlayedTrackIds = shufflePlayedTrackIds?.joinToString("\n"),
+                sleepTimerMode = state.sleepTimerMode.name,
+                sleepTimerDeadlineMs = state.sleepTimerDeadlineMs,
             ),
         )
     }

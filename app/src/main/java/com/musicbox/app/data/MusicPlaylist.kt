@@ -62,4 +62,6 @@ data class PlaybackSessionEntity(
     val shuffleCycleSourceType: String? = null,
     val shuffleCyclePlaylistId: String? = null,
     val shufflePlayedTrackIds: String? = null,
+    @ColumnInfo(defaultValue = "'OFF'") val sleepTimerMode: String = "OFF",
+    val sleepTimerDeadlineMs: Long? = null,
 )
