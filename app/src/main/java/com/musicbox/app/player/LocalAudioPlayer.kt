@@ -30,6 +30,7 @@ data class QueuedTrack(
 data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
     val queue: List<QueuedTrack> = emptyList(),
     val queueCursor: Int = -1,
     val currentSourceType: String = PlaybackSource.LIBRARY,
@@ -47,6 +48,7 @@ class LocalAudioPlayer(
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
     private var persistJob: Job? = null
+    private var positionJob: Job? = null
     private var advancing = false
     private var autoAnchorTrackId: String? = null
 
@@ -61,6 +63,7 @@ class LocalAudioPlayer(
             val cursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
             mutableState.value = PlaybackState(
                 track = track,
+                positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
                 queue = queue,
                 queueCursor = cursor,
                 currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
@@ -75,6 +78,7 @@ class LocalAudioPlayer(
                 player.playWhenReady = false
             }
             startPositionPersistence()
+            startPositionUpdates()
         }
     }
 
@@ -188,6 +192,7 @@ class LocalAudioPlayer(
         mutableState.value = current.copy(
             track = if (currentTrackDeleted) null else current.track,
             isPlaying = if (currentTrackDeleted) false else current.isPlaying,
+            positionMs = if (currentTrackDeleted) 0L else current.positionMs,
             queue = queue,
             queueCursor = cursor.coerceAtMost(queue.lastIndex),
             autoSourceType = if (tail == null) current.currentSourceType else tail.sourceType,
@@ -244,6 +249,7 @@ class LocalAudioPlayer(
         mutableState.value = mutableState.value.copy(
             track = track,
             isPlaying = true,
+            positionMs = 0L,
             currentSourceType = sourceType,
             currentSourcePlaylistId = sourcePlaylistId,
             autoSourceType = autoSourceType,
@@ -257,6 +263,15 @@ class LocalAudioPlayer(
 
     fun togglePlayback() {
         if (player.isPlaying) player.pause() else if (player.currentMediaItem != null) player.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        val current = mutableState.value
+        val duration = player.duration.takeIf { it > 0L } ?: current.track?.durationMs ?: 0L
+        val target = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
+        player.seekTo(target)
+        mutableState.value = current.copy(positionMs = target)
+        persistCurrentState(positionMs = target)
     }
 
     fun skipToNext() {
@@ -284,7 +299,7 @@ class LocalAudioPlayer(
                 startTrack(previous, current.currentSourceType, current.currentSourcePlaylistId,
                     current.autoSourceType, current.autoSourcePlaylistId, autoAnchorTrackId)
             } else {
-                player.seekTo(0L)
+                seekTo(0L)
             }
         }
     }
@@ -320,6 +335,7 @@ class LocalAudioPlayer(
                 } else {
                     player.pause()
                     player.seekTo(0L)
+                    mutableState.value = mutableState.value.copy(positionMs = 0L, isPlaying = false)
                     persistCurrentState(positionMs = 0L)
                 }
             } finally {
@@ -342,6 +358,20 @@ class LocalAudioPlayer(
             while (true) {
                 delay(5_000)
                 persistCurrentState(player.currentPosition)
+            }
+        }
+    }
+
+    private fun startPositionUpdates() {
+        positionJob?.cancel()
+        positionJob = scope.launch {
+            while (true) {
+                delay(250L)
+                val current = mutableState.value
+                val position = if (current.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
+                if (current.positionMs != position) {
+                    mutableState.value = current.copy(positionMs = position)
+                }
             }
         }
     }
@@ -384,6 +414,7 @@ class LocalAudioPlayer(
 
     fun release() {
         persistJob?.cancel()
+        positionJob?.cancel()
         scope.launch {
             saveSession(mutableState.value, player.currentPosition)
             player.removeListener(this@LocalAudioPlayer)
