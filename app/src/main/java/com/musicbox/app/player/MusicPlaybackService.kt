@@ -17,7 +17,6 @@ import com.musicbox.app.MainActivity
 import com.musicbox.app.R
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
-import kotlinx.coroutines.CompletableDeferred
 
 @UnstableApi
 class MusicPlaybackService : MediaSessionService() {
@@ -56,7 +55,6 @@ class MusicPlaybackService : MediaSessionService() {
             .setMediaButtonPreferences(listOf(previousButton, nextButton))
             .setCallback(PlaybackSessionCallback(previousCommand, nextCommand))
             .build()
-        markSessionReady()
         Log.i(TAG, "Media session ready")
     }
 
@@ -65,7 +63,6 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         mediaSession?.release()
         mediaSession = null
-        markSessionStopped()
         super.onDestroy()
     }
 
@@ -107,26 +104,5 @@ class MusicPlaybackService : MediaSessionService() {
         const val ACTION_PREVIOUS = "com.musicbox.app.action.PREVIOUS"
         const val ACTION_NEXT = "com.musicbox.app.action.NEXT"
 
-        @Volatile
-        private var sessionReady = false
-        private var sessionReadySignal = CompletableDeferred<Unit>()
-
-        @Synchronized
-        internal fun sessionReadiness(): CompletableDeferred<Unit> {
-            if (sessionReady) return CompletableDeferred<Unit>().also { it.complete(Unit) }
-            return sessionReadySignal
-        }
-
-        @Synchronized
-        private fun markSessionReady() {
-            sessionReady = true
-            sessionReadySignal.complete(Unit)
-        }
-
-        @Synchronized
-        private fun markSessionStopped() {
-            sessionReady = false
-            sessionReadySignal = CompletableDeferred()
-        }
     }
 }

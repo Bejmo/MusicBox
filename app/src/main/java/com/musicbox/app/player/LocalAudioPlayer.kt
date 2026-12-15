@@ -1,13 +1,17 @@
 package com.musicbox.app.player
 
 import android.content.Context
-import android.content.Intent
+import android.content.ComponentName
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackQueueEntry
@@ -19,10 +23,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.ExecutionException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.io.File
 
 data class QueuedTrack(
@@ -85,6 +92,8 @@ class LocalAudioPlayer private constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
+    private var serviceController: MediaController? = null
+    private var serviceControllerFuture: ListenableFuture<MediaController>? = null
     private var persistJob: Job? = null
     private var positionJob: Job? = null
     private var startTrackJob: Job? = null
@@ -717,12 +726,36 @@ class LocalAudioPlayer private constructor(
     internal fun mediaSessionPlayer(): ExoPlayer = player
 
     private suspend fun ensurePlaybackServiceReady() {
-        val readiness = MusicPlaybackService.sessionReadiness()
-        context.startForegroundService(Intent(context, MusicPlaybackService::class.java))
-        if (withTimeoutOrNull(5_000L) { readiness.await() } == null) {
-            Log.e("LocalAudioPlayer", "Timed out waiting for the playback media session")
+        if (serviceController != null) return
+        val future = serviceControllerFuture ?: MediaController.Builder(
+            context,
+            SessionToken(context, ComponentName(context, MusicPlaybackService::class.java)),
+        ).buildAsync().also { serviceControllerFuture = it }
+        try {
+            serviceController = future.awaitController()
+            Log.i("LocalAudioPlayer", "Connected to playback media session")
+        } catch (error: Exception) {
+            serviceControllerFuture = null
+            Log.e("LocalAudioPlayer", "Could not connect to playback media session", error)
         }
     }
+
+    private suspend fun ListenableFuture<MediaController>.awaitController(): MediaController =
+        suspendCancellableCoroutine { continuation ->
+            addListener(
+                {
+                    try {
+                        val controller = get()
+                        if (continuation.isActive) continuation.resume(controller)
+                    } catch (error: ExecutionException) {
+                        if (continuation.isActive) continuation.resumeWithException(error.cause ?: error)
+                    } catch (error: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+                },
+                MoreExecutors.directExecutor(),
+            )
+        }
 
     private fun mediaItem(track: MusicTrack) = MediaItem.Builder()
         .setMediaId(track.id)
@@ -740,6 +773,10 @@ class LocalAudioPlayer private constructor(
     fun release() {
         persistJob?.cancel()
         positionJob?.cancel()
+        serviceController?.release()
+        serviceController = null
+        serviceControllerFuture?.cancel(false)
+        serviceControllerFuture = null
         scope.launch {
             saveSession(mutableState.value, player.currentPosition)
             player.removeListener(this@LocalAudioPlayer)
