@@ -243,7 +243,8 @@ class LocalAudioPlayer(
         val from = current.queue.indexOfFirst { it.track.id == trackId }
         val to = from + offset
         if (from < 0 || to !in current.queue.indices) return
-        val playingQueueTrackId = current.queue.getOrNull(current.queueCursor)?.track?.id
+        val playingQueueTrackId = current.track?.id?.takeIf { id -> current.queue.any { it.track.id == id } }
+            ?: current.queue.getOrNull(current.queueCursor)?.track?.id
         val queue = current.queue.toMutableList().apply { add(to, removeAt(from)) }
         val cursor = playingQueueTrackId?.let { id -> queue.indexOfFirst { it.track.id == id } } ?: current.queueCursor
         val continuation = continuationFor(current, queue, cursor)
@@ -357,6 +358,10 @@ class LocalAudioPlayer(
             playQueueItem(current.queue[queueIndex - 1].track.id)
             return
         }
+        if (queueIndex == 0) {
+            seekTo(0L)
+            return
+        }
         if (queueIndex == null && current.queueCursor in current.queue.indices) {
             playQueueItem(current.queue[current.queueCursor].track.id)
             return
@@ -380,13 +385,6 @@ class LocalAudioPlayer(
         scope.launch {
             try {
                 val current = mutableState.value
-                if (current.repeatMode == RepeatMode.ONE) {
-                    player.seekTo(0L)
-                    player.play()
-                    mutableState.value = current.copy(positionMs = 0L, isPlaying = true)
-                    persistCurrentState(positionMs = 0L)
-                    return@launch
-                }
                 val nextQueueIndex = current.queueCursor + 1
                 if (nextQueueIndex in current.queue.indices) {
                     val nextQueued = current.queue[nextQueueIndex]
@@ -399,6 +397,14 @@ class LocalAudioPlayer(
                     )
                     startTrack(nextQueued.track, nextQueued.sourceType, nextQueued.sourcePlaylistId,
                         tail.sourceType, tail.sourcePlaylistId, tail.track.id)
+                    return@launch
+                }
+
+                if (current.repeatMode == RepeatMode.ONE) {
+                    player.seekTo(0L)
+                    player.play()
+                    mutableState.value = current.copy(positionMs = 0L, isPlaying = true)
+                    persistCurrentState(positionMs = 0L)
                     return@launch
                 }
 
