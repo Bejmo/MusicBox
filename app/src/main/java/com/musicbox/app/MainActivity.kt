@@ -222,7 +222,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         closeDrawer()
                     }
                 }
-                DrawerEntry("☷  Cola", destination == Destination.QUEUE) {
+                DrawerEntry(
+                    "☷  Cola · ${playback.queue.count { !it.isCompleted }}",
+                    destination == Destination.QUEUE,
+                ) {
                     destination = Destination.QUEUE
                     closeDrawer()
                 }

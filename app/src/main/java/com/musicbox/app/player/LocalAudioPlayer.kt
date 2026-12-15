@@ -18,6 +18,7 @@ import com.musicbox.app.data.PlaybackQueueEntry
 import com.musicbox.app.data.PlaybackSessionEntity
 import com.musicbox.app.data.PlaybackSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,7 @@ class LocalAudioPlayer private constructor(
     private val player = ExoPlayer.Builder(context.applicationContext).build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
+    private val restorationComplete = CompletableDeferred<Unit>()
     val state = mutableState.asStateFlow()
     private var serviceController: MediaController? = null
     private var serviceControllerFuture: ListenableFuture<MediaController>? = null
@@ -106,42 +108,48 @@ class LocalAudioPlayer private constructor(
     init {
         player.addListener(this)
         scope.launch {
-            val session = repository.playbackSession()
-            autoAnchorTrackId = session?.autoAnchorTrackId
-            shuffleCycleSourceType = session?.shuffleCycleSourceType
-            shuffleCyclePlaylistId = session?.shuffleCyclePlaylistId
-            shufflePlayedTrackIds = session?.shufflePlayedTrackIds
-                ?.split('\n')
-                ?.filter(String::isNotBlank)
-                ?.toMutableSet()
-            val queue = resolveQueue(repository.playbackQueue())
-            val trackId = session?.currentTrackId
-            val track = if (trackId != null) repository.getTrack(trackId) else null
-            val savedCursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
-            val activeQueueIndex = queue.indexOfFirst { it.track.id == track?.id }
-            val cursor = activeQueueIndex.takeIf { it >= 0 } ?: savedCursor
-            mutableState.value = PlaybackState(
-                track = track,
-                positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
-                repeatMode = RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.OFF.storageValue),
-                shuffleEnabled = session?.shuffleEnabled ?: false,
-                sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
-                sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
-                queue = queue,
-                queueCursor = cursor,
-                currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
-                currentSourcePlaylistId = session?.currentSourcePlaylistId,
-                autoSourceType = session?.autoSourceType ?: PlaybackSource.LIBRARY,
-                autoSourcePlaylistId = session?.autoSourcePlaylistId,
-            )
-            if (track != null && File(track.filePath).exists()) {
-                player.setMediaItem(mediaItem(track))
-                player.seekTo(session?.positionMs?.coerceAtLeast(0L) ?: 0L)
-                player.prepare()
-                player.playWhenReady = false
+            try {
+                val session = repository.playbackSession()
+                autoAnchorTrackId = session?.autoAnchorTrackId
+                shuffleCycleSourceType = session?.shuffleCycleSourceType
+                shuffleCyclePlaylistId = session?.shuffleCyclePlaylistId
+                shufflePlayedTrackIds = session?.shufflePlayedTrackIds
+                    ?.split('\n')
+                    ?.filter(String::isNotBlank)
+                    ?.toMutableSet()
+                val queue = resolveQueue(repository.playbackQueue())
+                val trackId = session?.currentTrackId
+                val track = if (trackId != null) repository.getTrack(trackId) else null
+                val savedCursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
+                val activeQueueIndex = queue.indexOfFirst { it.track.id == track?.id }
+                val cursor = activeQueueIndex.takeIf { it >= 0 } ?: savedCursor
+                mutableState.value = PlaybackState(
+                    track = track,
+                    positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                    repeatMode = RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.OFF.storageValue),
+                    shuffleEnabled = session?.shuffleEnabled ?: false,
+                    sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
+                    sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
+                    queue = queue,
+                    queueCursor = cursor,
+                    currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
+                    currentSourcePlaylistId = session?.currentSourcePlaylistId,
+                    autoSourceType = session?.autoSourceType ?: PlaybackSource.LIBRARY,
+                    autoSourcePlaylistId = session?.autoSourcePlaylistId,
+                )
+                if (track != null && File(track.filePath).exists()) {
+                    player.setMediaItem(mediaItem(track))
+                    player.seekTo(session?.positionMs?.coerceAtLeast(0L) ?: 0L)
+                    player.prepare()
+                    player.playWhenReady = false
+                }
+            } catch (error: Exception) {
+                Log.e("LocalAudioPlayer", "Could not restore saved playback state", error)
+            } finally {
+                restorationComplete.complete(Unit)
+                startPositionPersistence()
+                startPositionUpdates()
             }
-            startPositionPersistence()
-            startPositionUpdates()
         }
     }
 
@@ -174,6 +182,13 @@ class LocalAudioPlayer private constructor(
         sourcePlaylistId: String?,
         playImmediatelyAfterCurrent: Boolean,
     ) {
+        if (!restorationComplete.isCompleted) {
+            scope.launch {
+                restorationComplete.await()
+                updateQueue(track, sourceType, sourcePlaylistId, playImmediatelyAfterCurrent)
+            }
+            return
+        }
         val current = mutableState.value
         if (current.track?.id == track.id || current.queue.any { it.track.id == track.id }) return
         val cursor = effectiveQueueCursor(current)
@@ -586,6 +601,7 @@ class LocalAudioPlayer private constructor(
     }
 
     fun checkpointPlaybackState() {
+        if (!restorationComplete.isCompleted) return
         persistCurrentState(player.currentPosition, persistQueue = true)
     }
 
