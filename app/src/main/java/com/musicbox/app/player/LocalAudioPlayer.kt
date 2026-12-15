@@ -1,7 +1,9 @@
 package com.musicbox.app.player
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -73,8 +75,8 @@ data class PlaybackState(
     val autoSourcePlaylistId: String? = null,
 )
 
-class LocalAudioPlayer(
-    context: Context,
+class LocalAudioPlayer private constructor(
+    private val context: Context,
     private val repository: MusicLibraryRepository,
 ) : Player.Listener {
     private val player = ExoPlayer.Builder(context.applicationContext).build()
@@ -334,6 +336,7 @@ class LocalAudioPlayer(
         autoSourcePlaylistId: String?,
         autoAnchorTrackId: String?,
     ) {
+        ensurePlaybackServiceStarted()
         this.autoAnchorTrackId = autoAnchorTrackId
         mutableState.value = mutableState.value.copy(
             track = track,
@@ -351,7 +354,12 @@ class LocalAudioPlayer(
     }
 
     fun togglePlayback() {
-        if (player.isPlaying) player.pause() else if (player.currentMediaItem != null) player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else if (player.currentMediaItem != null) {
+            ensurePlaybackServiceStarted()
+            player.play()
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -697,7 +705,24 @@ class LocalAudioPlayer(
             }
         }
 
-    private fun mediaItem(track: MusicTrack) = MediaItem.fromUri(Uri.fromFile(File(track.filePath)))
+    internal fun mediaSessionPlayer(): ExoPlayer = player
+
+    private fun ensurePlaybackServiceStarted() {
+        context.startForegroundService(Intent(context, MusicPlaybackService::class.java))
+    }
+
+    private fun mediaItem(track: MusicTrack) = MediaItem.Builder()
+        .setMediaId(track.id)
+        .setUri(Uri.fromFile(File(track.filePath)))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                .build(),
+        )
+        .build()
 
     fun release() {
         persistJob?.cancel()
@@ -707,6 +732,26 @@ class LocalAudioPlayer(
             player.removeListener(this@LocalAudioPlayer)
             player.release()
             scope.cancel()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: LocalAudioPlayer? = null
+
+        fun getInstance(context: Context, repository: MusicLibraryRepository): LocalAudioPlayer =
+            instance ?: synchronized(this) {
+                instance ?: LocalAudioPlayer(context.applicationContext, repository).also { instance = it }
+            }
+
+        internal fun activeInstance(): LocalAudioPlayer? = instance
+
+        internal fun dispatchPrevious() {
+            instance?.skipToPrevious()
+        }
+
+        internal fun dispatchNext() {
+            instance?.skipToNext()
         }
     }
 }

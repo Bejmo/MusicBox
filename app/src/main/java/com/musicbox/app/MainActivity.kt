@@ -50,7 +50,6 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -119,8 +118,7 @@ class MainActivity : ComponentActivity() {
                 ),
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = AppBackground) {
-                    val player = remember { LocalAudioPlayer(applicationContext, repository) }
-                    DisposableEffect(player) { onDispose { player.release() } }
+                    val player = remember { LocalAudioPlayer.getInstance(applicationContext, repository) }
                     MusicBoxScreen(repository, player)
                 }
             }
