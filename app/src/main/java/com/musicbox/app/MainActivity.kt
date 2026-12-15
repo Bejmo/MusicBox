@@ -186,6 +186,19 @@ private data class DownloadQueueItem(
     val error: String? = null,
 )
 
+private suspend fun preloadTrackArtworkBitmap(context: android.content.Context, track: MusicTrack, sizeBucket: Int) {
+    val key = artworkCacheKey(track, sizeBucket)
+    if (ArtworkBitmapCache.get(key) != null) return
+    val uri = track.artworkUri?.let(Uri::parse)
+    withContext(Dispatchers.IO) {
+        if (ArtworkBitmapCache.get(key) == null) {
+            runCatching { loadArtworkBitmap(context, track, uri, sizeBucket) }
+                .getOrNull()
+                ?.let { ArtworkBitmapCache.put(key, it) }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -364,9 +377,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     ) {
         val neighbors = player.artworkNeighborTracks()
         if (neighbors.isNotEmpty()) {
-            preloadArtworkBitmap(context, neighbors.last(), 640)
+            preloadTrackArtworkBitmap(context, neighbors.last(), 640)
         }
-        neighbors.dropLast(1).forEach { preloadArtworkBitmap(context, it, 640) }
+        neighbors.dropLast(1).forEach { preloadTrackArtworkBitmap(context, it, 640) }
     }
     fun closeDrawer() {
         scope.launch { drawerState.close() }
@@ -2009,19 +2022,6 @@ private fun artworkCacheKey(track: MusicTrack, sizeBucket: Int): String {
         ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
         else track.filePath
     return "${track.id}:$sourceKey@$sizeBucket"
-}
-
-private suspend fun preloadArtworkBitmap(context: android.content.Context, track: MusicTrack, sizeBucket: Int) {
-    val key = artworkCacheKey(track, sizeBucket)
-    if (ArtworkBitmapCache.get(key) != null) return
-    val uri = track.artworkUri?.let(Uri::parse)
-    withContext(Dispatchers.IO) {
-        if (ArtworkBitmapCache.get(key) == null) {
-            runCatching { loadArtworkBitmap(context, track, uri, sizeBucket) }
-                .getOrNull()
-                ?.let { ArtworkBitmapCache.put(key, it) }
-        }
-    }
 }
 
 private object ArtworkBitmapCache {
