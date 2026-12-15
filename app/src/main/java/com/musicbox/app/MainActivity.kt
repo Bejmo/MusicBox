@@ -312,6 +312,168 @@ private suspend fun preloadTrackArtworkBitmap(context: android.content.Context, 
     }
 }
 
+@Composable
+private fun QueueView(
+    queue: List<QueuedTrack>,
+    currentTrackId: String?,
+    currentQueueIndex: Int,
+    onPlay: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onMove: (String, Int) -> Unit,
+    onClear: () -> Unit,
+    onClose: (() -> Unit)? = null,
+) {
+    val pendingEntries = queue.mapIndexedNotNull { index, item ->
+        if (item.isCompleted) null else index to item
+    }
+    if (pendingEntries.isEmpty()) {
+        if (onClose == null) {
+            EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cola", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Box(Modifier.clickable(onClick = onClose).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
+                }
+                EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
+            }
+        }
+        return
+    }
+    val listState = rememberLazyListState()
+    val dragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Cola", style = MaterialTheme.typography.titleLarge)
+                Text("${pendingEntries.size} pendientes", color = Color.LightGray)
+            }
+            onClose?.let { close ->
+                Box(Modifier.clickable(onClick = close).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
+            }
+            Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
+        }
+        LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
+                val (queueIndex, queuedTrack) = entry
+                val track = queuedTrack.track
+                var dragDistance by remember(track.id) { mutableFloatStateOf(0f) }
+                var dragIndex by remember(track.id) { mutableIntStateOf(pendingIndex) }
+                var isDragging by remember(track.id) { mutableStateOf(false) }
+                LaunchedEffect(pendingIndex, isDragging) {
+                    if (!isDragging) dragIndex = pendingIndex
+                }
+                Row(
+                    Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
+                        .background(when {
+                            isDragging -> AppAccent.copy(alpha = 0.3f)
+                            track.id == currentTrackId && queueIndex == currentQueueIndex -> AppAccent.copy(alpha = 0.35f)
+                            else -> AppSurface
+                        })
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onPlay(track.id) }.padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Artwork(track, 52)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
+                    Box(
+                        Modifier.size(42.dp)
+                            .pointerInput(track.id, pendingEntries.size, dragThresholdPx) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        isDragging = true
+                                        dragIndex = pendingIndex
+                                        dragDistance = 0f
+                                    },
+                                    onDragEnd = {
+                                        isDragging = false
+                                        dragDistance = 0f
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        dragDistance = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragDistance += amount.y
+                                        while (dragDistance >= dragThresholdPx && dragIndex < pendingEntries.lastIndex) {
+                                            onMove(track.id, 1)
+                                            dragIndex++
+                                            dragDistance -= dragThresholdPx
+                                        }
+                                        while (dragDistance <= -dragThresholdPx && dragIndex > 0) {
+                                            onMove(track.id, -1)
+                                            dragIndex--
+                                            dragDistance += dragThresholdPx
+                                        }
+                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == track.id }
+                                        when {
+                                            itemInfo != null && itemInfo.offset < listState.layoutInfo.viewportStartOffset + dragThresholdPx -> {
+                                                scope.launch { listState.scrollBy(-dragThresholdPx) }
+                                            }
+                                            itemInfo != null && itemInfo.offset + itemInfo.size > listState.layoutInfo.viewportEndOffset - dragThresholdPx -> {
+                                                scope.launch { listState.scrollBy(dragThresholdPx) }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            .semantics { contentDescription = "Mantén pulsado y arrastra para reordenar"; role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (isDragging) AppAccent else Color.LightGray, size = 24.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Artwork(track: MusicTrack, sizeDp: Int) {
+    val context = LocalContext.current
+    val sizeBucket = if (sizeDp > 100) 640 else 192
+    val artworkUri = track.artworkUri?.let(Uri::parse)
+    val cacheKey = artworkCacheKey(track, sizeBucket)
+    val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                ArtworkBitmapCache.get(cacheKey) ?: loadArtworkBitmap(context, track, artworkUri, sizeBucket)
+                    ?.also { ArtworkBitmapCache.put(cacheKey, it) }
+            }
+        }
+    }
+    val artworkImage = remember(artwork) { artwork?.asImageBitmap() }
+    Surface(
+        modifier = Modifier.size(sizeDp.dp),
+        color = Color(0xFF34343A),
+        shape = RoundedCornerShape(if (sizeDp > 100) 28.dp else 12.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (artworkImage != null) {
+                Image(
+                    bitmap = artworkImage,
+                    contentDescription = "Carátula de ${track.title}",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text("♫", style = if (sizeDp > 100) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium, color = AppAccent)
+            }
+        }
+    }
+}
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1948,167 +2110,6 @@ private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Un
         contentAlignment = Alignment.Center,
     ) {
         MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
-    }
-}
-
-@Composable
-private fun QueueView(
-    queue: List<QueuedTrack>,
-    currentTrackId: String?,
-    currentQueueIndex: Int,
-    onPlay: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onMove: (String, Int) -> Unit,
-    onClear: () -> Unit,
-    onClose: (() -> Unit)? = null,
-) {
-    val pendingEntries = queue.mapIndexedNotNull { index, item ->
-        if (item.isCompleted) null else index to item
-    }
-    if (pendingEntries.isEmpty()) {
-        if (onClose == null) {
-            EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Cola", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Box(Modifier.clickable(onClick = onClose).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
-                }
-                EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
-            }
-        }
-        return
-    }
-    val listState = rememberLazyListState()
-    val dragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Cola", style = MaterialTheme.typography.titleLarge)
-                Text("${pendingEntries.size} pendientes", color = Color.LightGray)
-            }
-            onClose?.let { close ->
-                Box(Modifier.clickable(onClick = close).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
-            }
-            Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
-        }
-        LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
-                val (queueIndex, queuedTrack) = entry
-                val track = queuedTrack.track
-                var dragDistance by remember(track.id) { mutableFloatStateOf(0f) }
-                var dragIndex by remember(track.id) { mutableIntStateOf(pendingIndex) }
-                var isDragging by remember(track.id) { mutableStateOf(false) }
-                LaunchedEffect(pendingIndex, isDragging) {
-                    if (!isDragging) dragIndex = pendingIndex
-                }
-                Row(
-                    Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(when {
-                            isDragging -> AppAccent.copy(alpha = 0.3f)
-                            track.id == currentTrackId && queueIndex == currentQueueIndex -> AppAccent.copy(alpha = 0.35f)
-                            else -> AppSurface
-                        })
-                        .padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onPlay(track.id) }.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(track, 52)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
-                    Box(
-                        Modifier.size(42.dp)
-                            .pointerInput(track.id, pendingEntries.size, dragThresholdPx) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        isDragging = true
-                                        dragIndex = pendingIndex
-                                        dragDistance = 0f
-                                    },
-                                    onDragEnd = {
-                                        isDragging = false
-                                        dragDistance = 0f
-                                    },
-                                    onDragCancel = {
-                                        isDragging = false
-                                        dragDistance = 0f
-                                    },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragDistance += amount.y
-                                        while (dragDistance >= dragThresholdPx && dragIndex < pendingEntries.lastIndex) {
-                                            onMove(track.id, 1)
-                                            dragIndex++
-                                            dragDistance -= dragThresholdPx
-                                        }
-                                        while (dragDistance <= -dragThresholdPx && dragIndex > 0) {
-                                            onMove(track.id, -1)
-                                            dragIndex--
-                                            dragDistance += dragThresholdPx
-                                        }
-                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == track.id }
-                                        when {
-                                            itemInfo != null && itemInfo.offset < listState.layoutInfo.viewportStartOffset + dragThresholdPx -> {
-                                                scope.launch { listState.scrollBy(-dragThresholdPx) }
-                                            }
-                                            itemInfo != null && itemInfo.offset + itemInfo.size > listState.layoutInfo.viewportEndOffset - dragThresholdPx -> {
-                                                scope.launch { listState.scrollBy(dragThresholdPx) }
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                            .semantics { contentDescription = "Mantén pulsado y arrastra para reordenar"; role = Role.Button },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (isDragging) AppAccent else Color.LightGray, size = 24.dp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Artwork(track: MusicTrack, sizeDp: Int) {
-    val context = LocalContext.current
-    val sizeBucket = if (sizeDp > 100) 640 else 192
-    val artworkUri = track.artworkUri?.let(Uri::parse)
-    val cacheKey = artworkCacheKey(track, sizeBucket)
-    val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
-                ArtworkBitmapCache.get(cacheKey) ?: loadArtworkBitmap(context, track, artworkUri, sizeBucket)
-                    ?.also { ArtworkBitmapCache.put(cacheKey, it) }
-            }
-        }
-    }
-    val artworkImage = remember(artwork) { artwork?.asImageBitmap() }
-    Surface(
-        modifier = Modifier.size(sizeDp.dp),
-        color = Color(0xFF34343A),
-        shape = RoundedCornerShape(if (sizeDp > 100) 28.dp else 12.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (artworkImage != null) {
-                Image(
-                    bitmap = artworkImage,
-                    contentDescription = "Carátula de ${track.title}",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text("♫", style = if (sizeDp > 100) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium, color = AppAccent)
-            }
-        }
     }
 }
 
