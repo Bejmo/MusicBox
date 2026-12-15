@@ -8,6 +8,7 @@ import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -104,6 +105,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
@@ -341,6 +343,24 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     fun collapseFullPlayer() {
         destination = destinationBeforePlayer.takeIf { it != Destination.PLAYER } ?: Destination.LIBRARY
     }
+    BackHandler(enabled = destination == Destination.PLAYER) {
+        collapseFullPlayer()
+    }
+    LaunchedEffect(
+        playback.track?.id,
+        playback.queue,
+        playback.queueCursor,
+        playback.currentSourceType,
+        playback.currentSourcePlaylistId,
+        playback.autoSourceType,
+        playback.autoSourcePlaylistId,
+        playback.shuffleEnabled,
+        playback.repeatMode,
+    ) {
+        val neighbors = player.artworkNeighborTracks()
+        neighbors.lastOrNull()?.let { preloadArtworkBitmap(context, it, 640) }
+        neighbors.dropLast(1).forEach { preloadArtworkBitmap(context, it, 640) }
+    }
     fun closeDrawer() {
         scope.launch { drawerState.close() }
     }
@@ -457,7 +477,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (playback.track != null) {
+                if (playback.track != null && destination != Destination.DOWNLOADS) {
                     Surface(shape = RoundedCornerShape(12.dp), color = if (playback.sleepTimerMode == SleepTimerMode.OFF) AppSurface else AppAccent.copy(alpha = 0.3f), modifier = Modifier.clickable {
                         showSleepTimerDialog = true
                     }) {
@@ -480,15 +500,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         }
                     }
                     Spacer(Modifier.size(8.dp))
-                }
-                if (destination !in setOf(Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable {
-                        youtubeUrl = selectedPlaylist?.sourceUrl.orEmpty()
-                        downloadMessage = ""
-                        showDownloadDialog = true
-                    }) {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Downloads) }
-                    }
                 }
             }
 
@@ -614,7 +625,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onMove = player::moveInQueue,
                         onClear = player::clearQueue,
                     )
-                    Destination.DOWNLOADS -> DownloadsView(downloadQueue, downloading, downloadMessage)
+                    Destination.DOWNLOADS -> DownloadsView(
+                        downloadQueue,
+                        downloading,
+                        downloadMessage,
+                        onDownload = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
+                    )
                 }
                 }
             }
@@ -820,13 +836,23 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
 }
 
 @Composable
-private fun DownloadsView(items: List<DownloadQueueItem>, isDownloading: Boolean, message: String) {
+private fun DownloadsView(
+    items: List<DownloadQueueItem>,
+    isDownloading: Boolean,
+    message: String,
+    onDownload: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Text(
             if (isDownloading) "Descargas · ${items.size} pendientes" else "Descargas",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
         )
+        Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
+            Spacer(Modifier.size(8.dp))
+            Text("Descargar de YouTube")
+        }
         if (items.isEmpty()) {
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
@@ -1568,10 +1594,10 @@ private fun FullPlayer(
     ) {
         key(track.id) { Artwork(track, 340) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(track.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
-            Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray, modifier = Modifier.padding(top = 18.dp))
-            track.year?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray) }
+            Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
+            Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), textAlign = TextAlign.Center)
+            track.year?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
         }
         Column(Modifier.fillMaxWidth()) {
             Slider(
@@ -1862,10 +1888,7 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
     val context = LocalContext.current
     val sizeBucket = if (sizeDp > 100) 640 else 192
     val artworkUri = track.artworkUri?.let(Uri::parse)
-    val sourceKey = artworkUri?.toString()
-        ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
-        else track.filePath
-    val cacheKey = "${track.id}:$sourceKey@$sizeBucket"
+    val cacheKey = artworkCacheKey(track, sizeBucket)
     val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
@@ -1891,6 +1914,27 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
             } else {
                 Text("♫", style = if (sizeDp > 100) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium, color = AppAccent)
             }
+        }
+    }
+}
+
+private fun artworkCacheKey(track: MusicTrack, sizeBucket: Int): String {
+    val artworkUri = track.artworkUri?.let(Uri::parse)
+    val sourceKey = artworkUri?.toString()
+        ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
+        else track.filePath
+    return "${track.id}:$sourceKey@$sizeBucket"
+}
+
+private suspend fun preloadArtworkBitmap(context: android.content.Context, track: MusicTrack, sizeBucket: Int) {
+    val key = artworkCacheKey(track, sizeBucket)
+    if (ArtworkBitmapCache.get(key) != null) return
+    val uri = track.artworkUri?.let(Uri::parse)
+    withContext(Dispatchers.IO) {
+        if (ArtworkBitmapCache.get(key) == null) {
+            runCatching { loadArtworkBitmap(context, track, uri, sizeBucket) }
+                .getOrNull()
+                ?.let { ArtworkBitmapCache.put(key, it) }
         }
     }
 }

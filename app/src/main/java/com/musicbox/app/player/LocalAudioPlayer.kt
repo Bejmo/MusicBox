@@ -499,6 +499,49 @@ class LocalAudioPlayer private constructor(
         }
     }
 
+    suspend fun artworkNeighborTracks(): List<MusicTrack> {
+        val current = mutableState.value
+        val currentTrack = current.track ?: return emptyList()
+        val queueTrackIndex = current.queue.indexOfFirst { it.track.id == currentTrack.id }
+        val cursor = effectiveQueueCursor(current)
+        val previousQueueTrack = if (queueTrackIndex > 0) current.queue[queueTrackIndex - 1].track else null
+        val nextQueueTrack = current.queue.drop((cursor + 1).coerceAtLeast(0))
+            .firstOrNull { !it.isCompleted }
+            ?.track
+
+        val previousSource = repository.sourceTracks(current.currentSourceType, current.currentSourcePlaylistId)
+        val previousIndex = previousSource.indexOfFirst { it.id == currentTrack.id }
+        val previousTrack = previousQueueTrack ?: when {
+            previousIndex > 0 -> previousSource.getOrNull(previousIndex - 1)
+            previousIndex == 0 && current.repeatMode == RepeatMode.ALL -> previousSource.lastOrNull()
+            else -> null
+        }
+
+        val autoSource = repository.sourceTracks(current.autoSourceType, current.autoSourcePlaylistId)
+        val anchorId = autoAnchorTrackId ?: currentTrack.id
+        val nextAutoTrack = if (!current.shuffleEnabled) {
+            val anchorIndex = autoSource.indexOfFirst { it.id == anchorId }
+            autoSource.getOrNull((anchorIndex + 1).coerceAtLeast(0))
+                ?: if (current.repeatMode == RepeatMode.ALL) autoSource.firstOrNull() else null
+        } else {
+            val sourceIds = autoSource.map { it.id }.toSet()
+            val alreadyPlayed = consumedIdsForSource(current, sourceIds, current.autoSourceType, current.autoSourcePlaylistId)
+            val sameShuffleSource = shuffleCycleSourceType == current.autoSourceType &&
+                shuffleCyclePlaylistId == current.autoSourcePlaylistId
+            var candidates = autoSource.filter {
+                it.id !in alreadyPlayed && (if (sameShuffleSource) it.id !in shufflePlayedTrackIds.orEmpty() else true)
+            }
+            if (candidates.isEmpty() && current.repeatMode == RepeatMode.ALL) {
+                candidates = autoSource.filter { it.id != anchorId }
+            }
+            candidates.randomOrNull()
+        }
+
+        return listOfNotNull(previousTrack, nextQueueTrack ?: nextAutoTrack)
+            .filter { it.id != currentTrack.id }
+            .distinctBy { it.id }
+    }
+
     private fun advancePlayback(fromNaturalEnd: Boolean) {
         if (advancing) return
         advancing = true
