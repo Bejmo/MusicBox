@@ -348,8 +348,10 @@ class LocalAudioPlayer(
 
     fun skipToPrevious() {
         val current = mutableState.value
-        val queueIndex = current.queueCursor.takeIf {
-            it in current.queue.indices && current.queue[it].track.id == current.track?.id
+        // Resolve the current position from the actual track first. The cursor can be stale
+        // after restoring a session or changing the queue, which made Previous jump to its start.
+        val queueIndex = current.track?.id?.let { trackId ->
+            current.queue.indexOfFirst { it.track.id == trackId }.takeIf { it >= 0 }
         }
         if (queueIndex != null && queueIndex > 0) {
             playQueueItem(current.queue[queueIndex - 1].track.id)
