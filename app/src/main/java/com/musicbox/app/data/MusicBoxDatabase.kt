@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {
@@ -40,6 +40,17 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                 }
             }
 
+        private val MIGRATION_3_4 =
+            object : Migration(3, 4) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE playback_session ADD COLUMN repeatMode INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE playback_session ADD COLUMN shuffleEnabled INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE playback_session ADD COLUMN shuffleCycleSourceType TEXT")
+                    db.execSQL("ALTER TABLE playback_session ADD COLUMN shuffleCyclePlaylistId TEXT")
+                    db.execSQL("ALTER TABLE playback_session ADD COLUMN shufflePlayedTrackIds TEXT")
+                }
+            }
+
         @Volatile
         private var instance: MusicBoxDatabase? = null
 
@@ -49,7 +60,7 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicBoxDatabase::class.java,
                     "musicbox.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

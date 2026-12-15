@@ -27,10 +27,28 @@ data class QueuedTrack(
     val sourcePlaylistId: String?,
 )
 
+enum class RepeatMode(val storageValue: Int) {
+    OFF(0),
+    ONE(1),
+    ALL(2);
+
+    fun next(): RepeatMode = when (this) {
+        OFF -> ONE
+        ONE -> ALL
+        ALL -> OFF
+    }
+
+    companion object {
+        fun fromStorage(value: Int): RepeatMode = values().firstOrNull { it.storageValue == value } ?: OFF
+    }
+}
+
 data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val shuffleEnabled: Boolean = false,
     val queue: List<QueuedTrack> = emptyList(),
     val queueCursor: Int = -1,
     val currentSourceType: String = PlaybackSource.LIBRARY,
@@ -51,12 +69,21 @@ class LocalAudioPlayer(
     private var positionJob: Job? = null
     private var advancing = false
     private var autoAnchorTrackId: String? = null
+    private var shuffleCycleSourceType: String? = null
+    private var shuffleCyclePlaylistId: String? = null
+    private var shufflePlayedTrackIds: MutableSet<String>? = null
 
     init {
         player.addListener(this)
         scope.launch {
             val session = repository.playbackSession()
             autoAnchorTrackId = session?.autoAnchorTrackId
+            shuffleCycleSourceType = session?.shuffleCycleSourceType
+            shuffleCyclePlaylistId = session?.shuffleCyclePlaylistId
+            shufflePlayedTrackIds = session?.shufflePlayedTrackIds
+                ?.split('\n')
+                ?.filter(String::isNotBlank)
+                ?.toMutableSet()
             val queue = resolveQueue(repository.playbackQueue())
             val trackId = session?.currentTrackId
             val track = if (trackId != null) repository.getTrack(trackId) else null
@@ -64,6 +91,8 @@ class LocalAudioPlayer(
             mutableState.value = PlaybackState(
                 track = track,
                 positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                repeatMode = RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.OFF.storageValue),
+                shuffleEnabled = session?.shuffleEnabled ?: false,
                 queue = queue,
                 queueCursor = cursor,
                 currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
@@ -88,6 +117,13 @@ class LocalAudioPlayer(
         sourcePlaylistId: String? = null,
     ) {
         startTrack(track, sourceType, sourcePlaylistId, sourceType, sourcePlaylistId, track.id)
+        if (mutableState.value.shuffleEnabled) {
+            scope.launch {
+                val sourceTracks = repository.sourceTracks(sourceType, sourcePlaylistId)
+                ensureShuffleCycle(sourceType, sourcePlaylistId, sourceTracks, setOf(track.id))
+                persistCurrentState()
+            }
+        }
     }
 
     fun playNext(track: MusicTrack, sourceType: String, sourcePlaylistId: String? = null) {
@@ -274,6 +310,38 @@ class LocalAudioPlayer(
         persistCurrentState(positionMs = target)
     }
 
+    fun cycleRepeatMode() {
+        val current = mutableState.value
+        mutableState.value = current.copy(repeatMode = current.repeatMode.next())
+        persistCurrentState()
+    }
+
+    fun toggleShuffle() {
+        val current = mutableState.value
+        val enabled = !current.shuffleEnabled
+        if (!enabled) {
+            shuffleCycleSourceType = null
+            shuffleCyclePlaylistId = null
+            shufflePlayedTrackIds = null
+            mutableState.value = current.copy(shuffleEnabled = false)
+            persistCurrentState()
+            return
+        }
+
+        mutableState.value = current.copy(shuffleEnabled = true)
+        scope.launch {
+            val latest = mutableState.value
+            val sourceTracks = repository.sourceTracks(latest.autoSourceType, latest.autoSourcePlaylistId)
+            ensureShuffleCycle(
+                latest.autoSourceType,
+                latest.autoSourcePlaylistId,
+                sourceTracks,
+                consumedIdsForSource(latest, sourceTracks.map { it.id }.toSet(), latest.autoSourceType, latest.autoSourcePlaylistId),
+            )
+            persistCurrentState()
+        }
+    }
+
     fun skipToNext() {
         advancePlayback()
     }
@@ -310,6 +378,13 @@ class LocalAudioPlayer(
         scope.launch {
             try {
                 val current = mutableState.value
+                if (current.repeatMode == RepeatMode.ONE) {
+                    player.seekTo(0L)
+                    player.play()
+                    mutableState.value = current.copy(positionMs = 0L, isPlaying = true)
+                    persistCurrentState(positionMs = 0L)
+                    return@launch
+                }
                 val nextQueueIndex = current.queueCursor + 1
                 if (nextQueueIndex in current.queue.indices) {
                     val nextQueued = current.queue[nextQueueIndex]
@@ -327,9 +402,14 @@ class LocalAudioPlayer(
 
                 val sourceTracks = repository.sourceTracks(current.autoSourceType, current.autoSourcePlaylistId)
                 val anchorId = autoAnchorTrackId ?: current.track?.id
-                val anchorIndex = sourceTracks.indexOfFirst { it.id == anchorId }
-                val nextTrack = sourceTracks.getOrNull((anchorIndex + 1).coerceAtLeast(0))
-                if (nextTrack != null && nextTrack.id != anchorId) {
+                val nextTrack = if (current.shuffleEnabled) {
+                    nextShuffledTrack(sourceTracks, current, anchorId)
+                } else {
+                    val anchorIndex = sourceTracks.indexOfFirst { it.id == anchorId }
+                    sourceTracks.getOrNull((anchorIndex + 1).coerceAtLeast(0))
+                        ?: if (current.repeatMode == RepeatMode.ALL) sourceTracks.firstOrNull() else null
+                }
+                if (nextTrack != null && (nextTrack.id != anchorId || current.repeatMode == RepeatMode.ALL)) {
                     startTrack(nextTrack, current.autoSourceType, current.autoSourcePlaylistId,
                         current.autoSourceType, current.autoSourcePlaylistId, nextTrack.id)
                 } else {
@@ -401,8 +481,68 @@ class LocalAudioPlayer(
                 autoAnchorTrackId = autoAnchorTrackId ?: state.track?.id,
                 manualQueueCursor = state.queueCursor,
                 positionMs = positionMs.coerceAtLeast(0L),
+                repeatMode = state.repeatMode.storageValue,
+                shuffleEnabled = state.shuffleEnabled,
+                shuffleCycleSourceType = shuffleCycleSourceType,
+                shuffleCyclePlaylistId = shuffleCyclePlaylistId,
+                shufflePlayedTrackIds = shufflePlayedTrackIds?.joinToString("\n"),
             ),
         )
+    }
+
+    private fun consumedIdsForSource(
+        state: PlaybackState,
+        sourceIds: Set<String>,
+        sourceType: String,
+        playlistId: String?,
+    ): Set<String> = buildSet {
+        autoAnchorTrackId?.takeIf { it in sourceIds }?.let(::add)
+        if (state.currentSourceType == sourceType && state.currentSourcePlaylistId == playlistId) {
+            state.track?.id?.takeIf { it in sourceIds }?.let(::add)
+        }
+        state.queue.map { it.track.id }.filter { it in sourceIds }.forEach(::add)
+    }
+
+    private fun ensureShuffleCycle(
+        sourceType: String,
+        playlistId: String?,
+        sourceTracks: List<MusicTrack>,
+        alreadyPlayed: Set<String>,
+    ) {
+        val sourceIds = sourceTracks.map { it.id }.toSet()
+        val sameSource = shuffleCycleSourceType == sourceType && shuffleCyclePlaylistId == playlistId
+        val played = if (sameSource) shufflePlayedTrackIds.orEmpty().filter { it in sourceIds }.toMutableSet() else mutableSetOf()
+        played.addAll(alreadyPlayed.filter { it in sourceIds })
+        shuffleCycleSourceType = sourceType
+        shuffleCyclePlaylistId = playlistId
+        shufflePlayedTrackIds = played
+    }
+
+    private fun nextShuffledTrack(
+        sourceTracks: List<MusicTrack>,
+        state: PlaybackState,
+        anchorId: String?,
+    ): MusicTrack? {
+        if (sourceTracks.isEmpty()) return null
+        val sourceIds = sourceTracks.map { it.id }.toSet()
+        ensureShuffleCycle(
+            state.autoSourceType,
+            state.autoSourcePlaylistId,
+            sourceTracks,
+            consumedIdsForSource(state, sourceIds, state.autoSourceType, state.autoSourcePlaylistId),
+        )
+        var candidates = sourceTracks.filter { it.id !in shufflePlayedTrackIds.orEmpty() }
+        if (candidates.isEmpty()) {
+            if (state.repeatMode != RepeatMode.ALL) return null
+            shufflePlayedTrackIds = mutableSetOf<String>().apply {
+                anchorId?.takeIf { it in sourceIds }?.let(::add)
+            }
+            candidates = sourceTracks.filter { it.id !in shufflePlayedTrackIds.orEmpty() }
+            if (candidates.isEmpty()) candidates = sourceTracks
+        }
+        val next = candidates.random()
+        shufflePlayedTrackIds?.add(next.id)
+        return next
     }
 
     private suspend fun resolveQueue(entries: List<PlaybackQueueEntry>): List<QueuedTrack> =

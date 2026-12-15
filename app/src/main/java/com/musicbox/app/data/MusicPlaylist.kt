@@ -57,4 +57,9 @@ data class PlaybackSessionEntity(
     val autoAnchorTrackId: String? = null,
     @ColumnInfo(defaultValue = "-1") val manualQueueCursor: Int = -1,
     val positionMs: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val repeatMode: Int = 0,
+    @ColumnInfo(defaultValue = "0") val shuffleEnabled: Boolean = false,
+    val shuffleCycleSourceType: String? = null,
+    val shuffleCyclePlaylistId: String? = null,
+    val shufflePlayedTrackIds: String? = null,
 )
