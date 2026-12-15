@@ -186,6 +186,103 @@ private data class DownloadQueueItem(
     val error: String? = null,
 )
 
+private fun artworkCacheKey(track: MusicTrack, sizeBucket: Int): String {
+    val artworkUri = track.artworkUri?.let(Uri::parse)
+    val sourceKey = artworkUri?.toString()
+        ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
+        else track.filePath
+    return "${track.id}:$sourceKey@$sizeBucket"
+}
+
+private object ArtworkBitmapCache {
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
+        override fun sizeOf(key: String, bitmap: Bitmap): Int = (bitmap.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
+private fun loadArtworkBitmap(context: android.content.Context, track: MusicTrack, uri: Uri?, sizeBucket: Int): Bitmap? {
+    val stream = when {
+        uri != null && uri.scheme in setOf("http", "https") -> {
+            URL(uri.toString()).openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }.getInputStream()
+        }
+        uri?.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
+        uri != null -> context.contentResolver.openInputStream(uri)
+        track.id.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
+            URL("https://i.ytimg.com/vi/${track.id}/hqdefault.jpg").openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }.getInputStream()
+        }
+        else -> null
+    } ?: return null
+    val bytes = stream.use { it.readBytes() }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val targetPixels = (sizeBucket * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > targetPixels * 2 || bounds.outHeight / sampleSize > targetPixels * 2) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val isYouTubeArtwork = uri?.host?.endsWith("ytimg.com") == true ||
+        (uri == null && track.id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    return if (isYouTubeArtwork) cropYouTubeArtwork(decoded) else decoded
+}
+
+private fun cropYouTubeArtwork(bitmap: Bitmap): Bitmap {
+    var left = 0
+    var top = 0
+    var right = bitmap.width
+    var bottom = bitmap.height
+    val maxTrimX = (bitmap.width * 0.24f).toInt()
+    val maxTrimY = (bitmap.height * 0.24f).toInt()
+
+    fun nearlyUniformEdge(isRow: Boolean, edge: Int, start: Int, end: Int): Boolean {
+        val length = end - start
+        if (length <= 0) return false
+        val reference = if (isRow) bitmap.getPixel(start, edge) else bitmap.getPixel(edge, start)
+        val step = (length / 72).coerceAtLeast(1)
+        var matches = 0
+        var samples = 0
+        var position = start
+        while (position < end) {
+            val color = if (isRow) bitmap.getPixel(position, edge) else bitmap.getPixel(edge, position)
+            val difference = maxOf(
+                kotlin.math.abs(android.graphics.Color.red(color) - android.graphics.Color.red(reference)),
+                kotlin.math.abs(android.graphics.Color.green(color) - android.graphics.Color.green(reference)),
+                kotlin.math.abs(android.graphics.Color.blue(color) - android.graphics.Color.blue(reference)),
+            )
+            if (difference <= 18) matches++
+            samples++
+            position += step
+        }
+        return samples > 0 && matches.toFloat() / samples >= 0.94f
+    }
+
+    while (top < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, top, left, right)) top++
+    while (bitmap.height - bottom < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, bottom - 1, left, right)) bottom--
+    while (left < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, left, top, bottom)) left++
+    while (bitmap.width - right < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, right - 1, top, bottom)) right--
+
+    val contentWidth = right - left
+    val contentHeight = bottom - top
+    val side = minOf(contentWidth, contentHeight)
+    if (side <= 0) return bitmap
+    val cropLeft = left + (contentWidth - side) / 2
+    val cropTop = top + (contentHeight - side) / 2
+    return Bitmap.createBitmap(bitmap, cropLeft, cropTop, side, side)
+}
+
 private suspend fun preloadTrackArtworkBitmap(context: android.content.Context, track: MusicTrack, sizeBucket: Int) {
     val key = artworkCacheKey(track, sizeBucket)
     if (ArtworkBitmapCache.get(key) != null) return
@@ -2014,103 +2111,6 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
             }
         }
     }
-}
-
-private fun artworkCacheKey(track: MusicTrack, sizeBucket: Int): String {
-    val artworkUri = track.artworkUri?.let(Uri::parse)
-    val sourceKey = artworkUri?.toString()
-        ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
-        else track.filePath
-    return "${track.id}:$sourceKey@$sizeBucket"
-}
-
-private object ArtworkBitmapCache {
-    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
-        override fun sizeOf(key: String, bitmap: Bitmap): Int = (bitmap.byteCount / 1024).coerceAtLeast(1)
-    }
-
-    fun get(key: String): Bitmap? = cache.get(key)
-
-    fun put(key: String, bitmap: Bitmap) {
-        cache.put(key, bitmap)
-    }
-}
-
-private fun loadArtworkBitmap(context: android.content.Context, track: MusicTrack, uri: Uri?, sizeBucket: Int): Bitmap? {
-    val stream = when {
-        uri != null && uri.scheme in setOf("http", "https") -> {
-            URL(uri.toString()).openConnection().apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
-            }.getInputStream()
-        }
-        uri?.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
-        uri != null -> context.contentResolver.openInputStream(uri)
-        track.id.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
-            URL("https://i.ytimg.com/vi/${track.id}/hqdefault.jpg").openConnection().apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
-            }.getInputStream()
-        }
-        else -> null
-    } ?: return null
-    val bytes = stream.use { it.readBytes() }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val targetPixels = (sizeBucket * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-    var sampleSize = 1
-    while (bounds.outWidth / sampleSize > targetPixels * 2 || bounds.outHeight / sampleSize > targetPixels * 2) {
-        sampleSize *= 2
-    }
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-    val isYouTubeArtwork = uri?.host?.endsWith("ytimg.com") == true ||
-        (uri == null && track.id.matches(Regex("[A-Za-z0-9_-]{11}")))
-    return if (isYouTubeArtwork) cropYouTubeArtwork(decoded) else decoded
-}
-
-private fun cropYouTubeArtwork(bitmap: Bitmap): Bitmap {
-    var left = 0
-    var top = 0
-    var right = bitmap.width
-    var bottom = bitmap.height
-    val maxTrimX = (bitmap.width * 0.24f).toInt()
-    val maxTrimY = (bitmap.height * 0.24f).toInt()
-
-    fun nearlyUniformEdge(isRow: Boolean, edge: Int, start: Int, end: Int): Boolean {
-        val length = end - start
-        if (length <= 0) return false
-        val reference = if (isRow) bitmap.getPixel(start, edge) else bitmap.getPixel(edge, start)
-        val step = (length / 72).coerceAtLeast(1)
-        var matches = 0
-        var samples = 0
-        var position = start
-        while (position < end) {
-            val color = if (isRow) bitmap.getPixel(position, edge) else bitmap.getPixel(edge, position)
-            val difference = maxOf(
-                kotlin.math.abs(android.graphics.Color.red(color) - android.graphics.Color.red(reference)),
-                kotlin.math.abs(android.graphics.Color.green(color) - android.graphics.Color.green(reference)),
-                kotlin.math.abs(android.graphics.Color.blue(color) - android.graphics.Color.blue(reference)),
-            )
-            if (difference <= 18) matches++
-            samples++
-            position += step
-        }
-        return samples > 0 && matches.toFloat() / samples >= 0.94f
-    }
-
-    while (top < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, top, left, right)) top++
-    while (bitmap.height - bottom < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, bottom - 1, left, right)) bottom--
-    while (left < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, left, top, bottom)) left++
-    while (bitmap.width - right < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, right - 1, top, bottom)) right--
-
-    val contentWidth = right - left
-    val contentHeight = bottom - top
-    val side = minOf(contentWidth, contentHeight)
-    if (side <= 0) return bitmap
-    val cropLeft = left + (contentWidth - side) / 2
-    val cropTop = top + (contentHeight - side) / 2
-    return Bitmap.createBitmap(bitmap, cropLeft, cropTop, side, side)
 }
 
 @Composable
