@@ -3,6 +3,7 @@ package com.musicbox.app.player
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -85,6 +87,7 @@ class LocalAudioPlayer private constructor(
     val state = mutableState.asStateFlow()
     private var persistJob: Job? = null
     private var positionJob: Job? = null
+    private var startTrackJob: Job? = null
     private var advancing = false
     private var autoAnchorTrackId: String? = null
     private var shuffleCycleSourceType: String? = null
@@ -346,10 +349,14 @@ class LocalAudioPlayer private constructor(
             autoSourceType = autoSourceType,
             autoSourcePlaylistId = autoSourcePlaylistId,
         )
-        player.setMediaItem(mediaItem(track))
-        player.prepare()
-        player.playWhenReady = true
-        ensurePlaybackServiceStarted()
+        startTrackJob?.cancel()
+        startTrackJob = scope.launch {
+            ensurePlaybackServiceReady()
+            if (mutableState.value.track?.id != track.id) return@launch
+            player.setMediaItem(mediaItem(track))
+            player.prepare()
+            player.playWhenReady = true
+        }
         persistCurrentState(positionMs = 0L)
     }
 
@@ -357,8 +364,10 @@ class LocalAudioPlayer private constructor(
         if (player.isPlaying) {
             player.pause()
         } else if (player.currentMediaItem != null) {
-            player.play()
-            ensurePlaybackServiceStarted()
+            scope.launch {
+                ensurePlaybackServiceReady()
+                if (player.currentMediaItem != null) player.play()
+            }
         }
     }
 
@@ -707,8 +716,12 @@ class LocalAudioPlayer private constructor(
 
     internal fun mediaSessionPlayer(): ExoPlayer = player
 
-    private fun ensurePlaybackServiceStarted() {
+    private suspend fun ensurePlaybackServiceReady() {
+        val readiness = MusicPlaybackService.sessionReadiness()
         context.startForegroundService(Intent(context, MusicPlaybackService::class.java))
+        if (withTimeoutOrNull(5_000L) { readiness.await() } == null) {
+            Log.e("LocalAudioPlayer", "Timed out waiting for the playback media session")
+        }
     }
 
     private fun mediaItem(track: MusicTrack) = MediaItem.Builder()
