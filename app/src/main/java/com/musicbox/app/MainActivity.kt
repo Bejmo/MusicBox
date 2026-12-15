@@ -60,7 +60,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -73,7 +72,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -109,7 +107,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
@@ -222,7 +219,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var reorderingPlaylists by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
@@ -343,6 +339,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         if (destination != Destination.PLAYER) destinationBeforePlayer = destination
         playerQueueVisible = false
         destination = Destination.PLAYER
+    }
+    fun openQueueInPlayer() {
+        openFullPlayer()
+        playerQueueVisible = true
     }
     fun collapseFullPlayer() {
         playerQueueVisible = false
@@ -532,7 +532,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
@@ -550,7 +550,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
@@ -574,7 +574,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
+                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
                                 onAddTracks = { showAddTracksDialog = true },
                                 onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                                 onRefreshPlaylist = { youtubeUrl = playlist.sourceUrl.orEmpty(); downloadMessage = ""; showDownloadDialog = true },
@@ -683,7 +683,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             onToggle = player::togglePlayback,
                             onPrevious = player::skipToPrevious,
                             onNext = player::skipToNext,
-                            onShowQueue = { showQueueSheet = true },
+                            onShowQueue = ::openQueueInPlayer,
                         )
                     }
                 }
@@ -711,25 +711,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             onSetTimer = { mode, deadline -> player.setSleepTimer(mode, deadline); showSleepTimerDialog = false },
             onCancelTimer = { player.cancelSleepTimer(); showSleepTimerDialog = false },
         )
-    }
-
-    if (showQueueSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showQueueSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-            containerColor = AppSurface,
-        ) {
-            QueueView(
-                queue = playback.queue,
-                currentTrackId = playback.track?.id,
-                currentQueueIndex = playback.queueCursor,
-                onPlay = { trackId -> player.playQueueItem(trackId); showQueueSheet = false },
-                onRemove = player::removeFromQueue,
-                onMove = player::moveInQueue,
-                onClear = player::clearQueue,
-                maxHeight = 560.dp,
-            )
-        }
     }
 
     if (showDownloadDialog) {
@@ -1869,7 +1850,6 @@ private fun QueueView(
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
     onClose: (() -> Unit)? = null,
-    maxHeight: Dp? = null,
 ) {
     val pendingEntries = queue.mapIndexedNotNull { index, item ->
         if (item.isCompleted) null else index to item
@@ -1891,7 +1871,7 @@ private fun QueueView(
     val listState = rememberLazyListState()
     val dragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().then(if (maxHeight == null) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Cola", style = MaterialTheme.typography.titleLarge)
