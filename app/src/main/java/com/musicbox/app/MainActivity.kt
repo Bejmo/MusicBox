@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +20,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,7 +48,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
@@ -73,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URL
+import java.util.UUID
 
 private val AppBackground = Color(0xFF111112)
 private val AppSurface = Color(0xFF242426)
@@ -110,6 +118,7 @@ private enum class Destination { LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, P
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
     val tracks by repository.tracks.collectAsState(initial = emptyList())
     val playlists by repository.playlists.collectAsState(initial = emptyList())
+    val localPlaylists = playlists.filter { it.sourcePlaylistId == null }
     val favorites by repository.favorites.collectAsState(initial = emptyList())
     val playback by player.state.collectAsState()
     val context = LocalContext.current
@@ -133,9 +142,26 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var destination by remember { mutableStateOf(Destination.LIBRARY) }
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var playlistMenuTarget by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var playlistToRename by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var playlistToDelete by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var renamedPlaylist by remember { mutableStateOf("") }
     var youtubeUrl by remember { mutableStateOf("") }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var downloadMessage by remember { mutableStateOf("") }
     var downloading by remember { mutableStateOf(false) }
+    val deleteSelectedTracks: (List<MusicTrack>) -> Unit = { selected ->
+        scope.launch {
+            val ids = selected.map { it.id }.toSet()
+            player.forgetTracks(ids)
+            repository.deleteTracks(ids.toList())
+        }
+    }
+    val addSelectedTracksToPlaylist: (List<MusicTrack>, String) -> Unit = { selected, playlistId ->
+        scope.launch { repository.addTracksToPlaylist(playlistId, selected) }
+    }
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             runCatching { importer.import(uri) }
@@ -166,11 +192,42 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     destination == Destination.DOWNLOADS,
                 ) { destination = Destination.DOWNLOADS }
                 Spacer(Modifier.height(16.dp))
-                Text("PLAYLISTS", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = Color.LightGray)
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("PLAYLISTS", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
+                    Text("＋", color = AppAccent, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.clickable { newPlaylistName = ""; showCreatePlaylistDialog = true }.padding(horizontal = 8.dp))
+                }
                 playlists.forEach { playlist ->
-                    DrawerEntry(playlist.name, destination == Destination.PLAYLIST && selectedPlaylist?.id == playlist.id) {
-                        selectedPlaylist = playlist
-                        destination = Destination.PLAYLIST
+                    val marker = if (playlist.sourcePlaylistId == null) "♫" else "▶"
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        DrawerEntry(
+                            "$marker  ${playlist.name}",
+                            destination == Destination.PLAYLIST && selectedPlaylist?.id == playlist.id,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            selectedPlaylist = playlist
+                            destination = Destination.PLAYLIST
+                        }
+                        if (playlist.sourcePlaylistId == null) {
+                            Box {
+                                Text("⋮", color = Color.LightGray, style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp))
+                                DropdownMenu(
+                                    expanded = playlistMenuTarget?.id == playlist.id,
+                                    onDismissRequest = { playlistMenuTarget = null },
+                                ) {
+                                    DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
+                                        renamedPlaylist = playlist.name
+                                        playlistToRename = playlist
+                                        playlistMenuTarget = null
+                                    })
+                                    DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = {
+                                        playlistToDelete = playlist
+                                        playlistMenuTarget = null
+                                    })
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -211,18 +268,28 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     Destination.LIBRARY -> TrackList(
                         title = "${tracks.size} canciones",
                         tracks = tracks,
+                        localPlaylists = localPlaylists,
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
                         onPlayNext = { player.playNext(it, PlaybackSource.LIBRARY) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.LIBRARY) },
                         onFavorite = { track -> scope.launch { repository.setFavorite(track.id, !track.isFavorite) } },
+                        onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
+                        onEdit = { editingTrack = it },
+                        onDelete = deleteSelectedTracks,
+                        onAddToPlaylist = addSelectedTracksToPlaylist,
                     )
                     Destination.FAVORITES -> TrackList(
                         title = "${favorites.size} favoritas",
                         tracks = favorites,
+                        localPlaylists = localPlaylists,
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.FAVORITES) },
                         onFavorite = { track -> scope.launch { repository.setFavorite(track.id, false) } },
+                        onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
+                        onEdit = { editingTrack = it },
+                        onDelete = deleteSelectedTracks,
+                        onAddToPlaylist = addSelectedTracksToPlaylist,
                         emptyText = "Marca canciones con ♥ para verlas aquí",
                     )
                     Destination.PLAYLIST -> {
@@ -230,14 +297,27 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         if (playlist == null) EmptyState("Elige una playlist") else {
                             val playlistTracks by remember(playlist.id) { repository.tracksInPlaylist(playlist.id) }
                                 .collectAsState(initial = emptyList())
+                            key(playlist.id, playlist.lastSyncedAt) {
                             TrackList(
                                 title = "${playlistTracks.size} canciones",
                                 tracks = playlistTracks,
+                                localPlaylists = localPlaylists,
                                 onPlay = { player.playNow(it, PlaybackSource.PLAYLIST, playlist.id) },
                                 onPlayNext = { player.playNext(it, PlaybackSource.PLAYLIST, playlist.id) },
                                 onEnqueue = { player.enqueue(it, PlaybackSource.PLAYLIST, playlist.id) },
                                 onFavorite = { track -> scope.launch { repository.setFavorite(track.id, !track.isFavorite) } },
+                                onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
+                                onEdit = { editingTrack = it },
+                                onDelete = deleteSelectedTracks,
+                                onAddToPlaylist = addSelectedTracksToPlaylist,
+                                allowReorder = playlist.sourcePlaylistId == null,
+                                allowRemoveFromPlaylist = playlist.sourcePlaylistId == null,
+                                onRemoveFromPlaylist = { selected -> scope.launch {
+                                    repository.removeTracksFromPlaylist(playlist.id, selected.map { it.id })
+                                } },
+                                onMoveTrack = { track, offset -> scope.launch { repository.movePlaylistTrack(playlist.id, track.id, offset) } },
                             )
+                            }
                         }
                     }
                     Destination.PLAYER -> FullPlayer(
@@ -342,6 +422,85 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             dismissButton = { Button(onClick = { showDownloadDialog = false }) { Text("Cerrar") } },
         )
     }
+
+    if (showCreatePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            title = { Text("Crear playlist local") },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text("Nombre") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(enabled = newPlaylistName.isNotBlank(), onClick = {
+                    val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = newPlaylistName.trim())
+                    scope.launch {
+                        repository.savePlaylist(playlist)
+                        selectedPlaylist = playlist
+                        destination = Destination.PLAYLIST
+                    }
+                    showCreatePlaylistDialog = false
+                }) { Text("Crear") }
+            },
+            dismissButton = { Button(onClick = { showCreatePlaylistDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    playlistToRename?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { playlistToRename = null },
+            title = { Text("Renombrar playlist") },
+            text = {
+                OutlinedTextField(
+                    value = renamedPlaylist,
+                    onValueChange = { renamedPlaylist = it },
+                    label = { Text("Nombre") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(enabled = renamedPlaylist.isNotBlank(), onClick = {
+                    scope.launch { repository.savePlaylist(playlist.copy(name = renamedPlaylist.trim())) }
+                    playlistToRename = null
+                }) { Text("Guardar") }
+            },
+            dismissButton = { Button(onClick = { playlistToRename = null }) { Text("Cancelar") } },
+        )
+    }
+
+    playlistToDelete?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { playlistToDelete = null },
+            title = { Text("Eliminar playlist local") },
+            text = { Text("Se eliminará «${playlist.name}» y sus referencias. Las canciones seguirán en la biblioteca y en otras playlists.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch { repository.deleteLocalPlaylist(playlist.id) }
+                    if (selectedPlaylist?.id == playlist.id) {
+                        selectedPlaylist = null
+                        destination = Destination.LIBRARY
+                    }
+                    playlistToDelete = null
+                }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A3030))) { Text("Eliminar") }
+            },
+            dismissButton = { Button(onClick = { playlistToDelete = null }) { Text("Cancelar") } },
+        )
+    }
+
+    editingTrack?.let { track ->
+        TrackMetadataDialog(
+            track = track,
+            onDismiss = { editingTrack = null },
+            onSave = { updated ->
+                scope.launch { repository.saveTrack(updated) }
+                editingTrack = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -371,66 +530,323 @@ private fun DownloadsView(isDownloading: Boolean, message: String) {
 }
 
 @Composable
-private fun DrawerEntry(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TrackMetadataDialog(
+    track: MusicTrack,
+    onDismiss: () -> Unit,
+    onSave: (MusicTrack) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember(track.id) { mutableStateOf(track.title) }
+    var artist by remember(track.id) { mutableStateOf(track.artist) }
+    var album by remember(track.id) { mutableStateOf(track.album) }
+    var year by remember(track.id) { mutableStateOf(track.year?.toString().orEmpty()) }
+    var artworkUri by remember(track.id) { mutableStateOf(track.artworkUri.orEmpty()) }
+    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val directory = File(context.filesDir, "artwork").apply { mkdirs() }
+                    val target = File(directory, "${track.id}.artwork")
+                    context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
+                        ?: error("No se pudo leer la imagen")
+                    Uri.fromFile(target).toString()
+                }
+            }.onSuccess { artworkUri = it }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar canción") },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(title, { title = it }, label = { Text("Título") }, singleLine = true)
+                OutlinedTextField(artist, { artist = it }, label = { Text("Artista") }, singleLine = true)
+                OutlinedTextField(album, { album = it }, label = { Text("Álbum") }, singleLine = true)
+                OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Año") }, singleLine = true)
+                OutlinedTextField(artworkUri, { artworkUri = it }, label = { Text("URL de carátula") }, singleLine = true)
+                Button(onClick = { artworkPicker.launch(arrayOf("image/*")) }) { Text("Elegir imagen del dispositivo") }
+            }
+        },
+        confirmButton = {
+            Button(enabled = title.isNotBlank(), onClick = {
+                onSave(track.copy(
+                    title = title.trim(),
+                    artist = artist.trim(),
+                    album = album.trim(),
+                    year = year.toIntOrNull(),
+                    artworkUri = artworkUri.trim().takeIf { it.isNotBlank() },
+                ))
+            }) { Text("Guardar") }
+        },
+        dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun DrawerEntry(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         color = if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent,
         shape = RoundedCornerShape(28.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clickable(onClick = onClick),
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp), color = if (selected) AppAccent else Color.White)
     }
 }
 
+private enum class TrackSort { ORIGINAL, TITLE, ARTIST, ALBUM, YEAR, DURATION, RECENT }
+private enum class TrackGroup { NONE, ARTIST, ALBUM, YEAR }
+
 @Composable
 private fun TrackList(
     title: String,
     tracks: List<MusicTrack>,
+    localPlaylists: List<MusicPlaylist>,
     onPlay: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
     onEnqueue: (MusicTrack) -> Unit,
     onFavorite: (MusicTrack) -> Unit,
+    onSetFavorite: (MusicTrack) -> Unit,
+    onEdit: (MusicTrack) -> Unit,
+    onDelete: (List<MusicTrack>) -> Unit,
+    onAddToPlaylist: (List<MusicTrack>, String) -> Unit,
+    allowReorder: Boolean = false,
+    allowRemoveFromPlaylist: Boolean = false,
+    onMoveTrack: (MusicTrack, Int) -> Unit = { _, _ -> },
+    onRemoveFromPlaylist: (List<MusicTrack>) -> Unit = {},
     emptyText: String = "Tus canciones descargadas aparecerán aquí",
 ) {
+    var searchVisible by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(if (allowReorder) TrackSort.ORIGINAL else TrackSort.RECENT) }
+    var group by remember { mutableStateOf(TrackGroup.NONE) }
+    var selectionMode by remember { mutableStateOf(false) }
+    val selectedIds = remember { mutableStateListOf<String>() }
+    var sortMenu by remember { mutableStateOf(false) }
+    var groupMenu by remember { mutableStateOf(false) }
+    var playlistMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var actionMessage by remember { mutableStateOf("") }
+
+    val visibleTracks = tracks
+        .filter { track ->
+            val term = query.trim().lowercase()
+            term.isEmpty() || listOf(track.title, track.artist, track.album, track.year?.toString().orEmpty())
+                .any { it.lowercase().contains(term) }
+        }
+        .let { filtered ->
+            when (sort) {
+                TrackSort.ORIGINAL -> filtered
+                TrackSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+                TrackSort.ARTIST -> filtered.sortedWith(compareBy<MusicTrack> { it.artist.lowercase() }.thenBy { it.title.lowercase() })
+                TrackSort.ALBUM -> filtered.sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.title.lowercase() })
+                TrackSort.YEAR -> filtered.sortedWith(compareBy<MusicTrack> { it.year ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
+                TrackSort.DURATION -> filtered.sortedBy { it.durationMs }
+                TrackSort.RECENT -> filtered.sortedByDescending { it.addedAt }
+            }
+        }
+    val groupedTracks = when (group) {
+        TrackGroup.NONE -> listOf("" to visibleTracks)
+        TrackGroup.ARTIST -> visibleTracks.groupBy { it.artist.ifBlank { "Artista desconocido" } }.toList()
+        TrackGroup.ALBUM -> visibleTracks.groupBy { it.album.ifBlank { "Álbum desconocido" } }.toList()
+        TrackGroup.YEAR -> visibleTracks.groupBy { it.year?.toString() ?: "Año desconocido" }.toList()
+    }
+    val selectedVisibleTracks = visibleTracks.filter { it.id in selectedIds }
+    val selectedTracks = tracks.filter { it.id in selectedIds }
+
     if (tracks.isEmpty()) {
         EmptyState(emptyText)
         return
     }
     LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-        item {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 12.dp))
-        }
-        items(tracks, key = { it.id }) { track ->
-            var menuExpanded by remember(track.id) { mutableStateOf(false) }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                    .background(AppSurface).clickable { onPlay(track) }.padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Artwork(track, 56)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.album, style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        item(key = "list-controls") {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                    Text("$title · ${visibleTracks.size}", modifier = Modifier.weight(1f), color = Color.LightGray)
+                    Text("⌕", modifier = Modifier.clickable { searchVisible = !searchVisible }.padding(horizontal = 8.dp), color = AppAccent)
+                    Box {
+                        Text("A↕", modifier = Modifier.clickable { sortMenu = true }.padding(horizontal = 8.dp), color = AppAccent)
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            TrackSort.values().forEach { option ->
+                                DropdownMenuItem(text = { Text(sortLabel(option)) }, onClick = {
+                                    sort = option
+                                    if (option != TrackSort.ORIGINAL) group = TrackGroup.NONE
+                                    sortMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        Text("☷", modifier = Modifier.clickable { groupMenu = true }.padding(horizontal = 8.dp), color = AppAccent)
+                        DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                            TrackGroup.values().forEach { option ->
+                                DropdownMenuItem(text = { Text(groupLabel(option)) }, onClick = {
+                                    group = option
+                                    if (option != TrackGroup.NONE) sort = TrackSort.ORIGINAL
+                                    groupMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Text(if (selectionMode) "×" else "☑", modifier = Modifier.clickable {
+                        selectionMode = !selectionMode
+                        if (!selectionMode) selectedIds.clear()
+                    }.padding(horizontal = 8.dp), color = AppAccent)
                 }
-                Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
-                Text(
-                    if (track.isFavorite) "♥" else "♡",
-                    color = if (track.isFavorite) AppAccent else Color.LightGray,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.clickable { onFavorite(track) }.padding(start = 12.dp, end = 4.dp),
-                )
-                Box {
-                    Text("⋮", style = MaterialTheme.typography.titleLarge, color = Color.LightGray,
-                        modifier = Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp))
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = { menuExpanded = false; onPlay(track) })
-                        DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menuExpanded = false; onPlayNext(track) })
-                        DropdownMenuItem(text = { Text("Añadir al final de la cola") }, onClick = { menuExpanded = false; onEnqueue(track) })
+                if (searchVisible) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        label = { Text("Buscar título, artista, álbum o año") },
+                        singleLine = true,
+                    )
+                }
+                if (selectionMode) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${selectedIds.size} seleccionadas", color = Color.LightGray, modifier = Modifier.padding(horizontal = 8.dp))
+                        Text("Todo", color = AppAccent, modifier = Modifier.clickable {
+                            if (selectedVisibleTracks.size == visibleTracks.size) selectedIds.clear()
+                            else { selectedIds.clear(); selectedIds.addAll(visibleTracks.map { it.id }) }
+                        }.padding(horizontal = 8.dp))
+                        Text("Cola", color = AppAccent, modifier = Modifier.clickable {
+                            selectedTracks.forEach(onEnqueue)
+                            actionMessage = "Añadidas a la cola"
+                        }.padding(horizontal = 8.dp))
+                        Text("♥", color = AppAccent, modifier = Modifier.clickable {
+                            selectedTracks.forEach(onSetFavorite)
+                            actionMessage = "Marcadas como favoritas"
+                        }.padding(horizontal = 8.dp))
+                        Box {
+                            Text("＋Lista", color = AppAccent, modifier = Modifier.clickable { playlistMenu = true }.padding(horizontal = 8.dp))
+                            DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
+                                if (localPlaylists.isEmpty()) {
+                                    DropdownMenuItem(text = { Text("Crea una lista local con ＋ en el menú") }, enabled = false, onClick = {})
+                                }
+                                localPlaylists.forEach { playlist ->
+                                    DropdownMenuItem(text = { Text(playlist.name) }, onClick = {
+                                        onAddToPlaylist(selectedTracks, playlist.id)
+                                        actionMessage = "Añadidas a ${playlist.name}"
+                                        playlistMenu = false
+                                    })
+                                }
+                            }
+                        }
+                        if (allowRemoveFromPlaylist) Text("Quitar", color = Color(0xFFFFB36B), modifier = Modifier.clickable {
+                            onRemoveFromPlaylist(selectedTracks)
+                            actionMessage = "Quitadas de esta playlist"
+                            selectedIds.clear()
+                            selectionMode = false
+                        }.padding(horizontal = 8.dp))
+                        Text("Eliminar", color = Color(0xFFFF7777), modifier = Modifier.clickable { confirmDelete = true }.padding(horizontal = 8.dp))
+                    }
+                }
+                if (actionMessage.isNotBlank()) Text(actionMessage, color = Color.LightGray, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
+            }
+        }
+        if (visibleTracks.isEmpty()) {
+            item(key = "no-search-results") { Text("No hay coincidencias", color = Color.Gray, modifier = Modifier.padding(16.dp)) }
+        }
+        groupedTracks.forEach { (groupTitle, groupTracks) ->
+            if (groupTitle.isNotBlank()) {
+                item(key = "group-$groupTitle") {
+                    Text(groupTitle, style = MaterialTheme.typography.titleSmall, color = AppAccent, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
+                }
+            }
+            items(groupTracks, key = { it.id }) { track ->
+                var menuExpanded by remember(track.id) { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (track.id in selectedIds) AppAccent.copy(alpha = 0.30f) else AppSurface)
+                        .combinedClickable(
+                            onClick = { if (selectionMode) { if (track.id in selectedIds) selectedIds.remove(track.id) else selectedIds.add(track.id) } else onPlay(track) },
+                            onLongClick = { selectionMode = true; if (track.id !in selectedIds) selectedIds.add(track.id) },
+                        ).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectionMode) Text(if (track.id in selectedIds) "☑" else "○", color = AppAccent, modifier = Modifier.padding(end = 8.dp))
+                    Artwork(track, 56)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.album, style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
+                    if (allowReorder && sort == TrackSort.ORIGINAL && group == TrackGroup.NONE) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("⌃", color = AppAccent, modifier = Modifier.clickable {
+                                onMoveTrack(track, -1)
+                                sort = TrackSort.ORIGINAL
+                                group = TrackGroup.NONE
+                            }.padding(horizontal = 4.dp))
+                            Text("⌄", color = AppAccent, modifier = Modifier.clickable {
+                                onMoveTrack(track, 1)
+                                sort = TrackSort.ORIGINAL
+                                group = TrackGroup.NONE
+                            }.padding(horizontal = 4.dp))
+                        }
+                    }
+                    Text(
+                        if (track.isFavorite) "♥" else "♡",
+                        color = if (track.isFavorite) AppAccent else Color.LightGray,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.clickable { onFavorite(track) }.padding(start = 8.dp, end = 4.dp),
+                    )
+                    Box {
+                        Text("⋮", style = MaterialTheme.typography.titleLarge, color = Color.LightGray,
+                            modifier = Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp))
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = { menuExpanded = false; onPlay(track) })
+                            DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menuExpanded = false; onPlayNext(track) })
+                            DropdownMenuItem(text = { Text("Añadir al final de la cola") }, onClick = { menuExpanded = false; onEnqueue(track) })
+                            DropdownMenuItem(text = { Text("Editar metadatos") }, onClick = { menuExpanded = false; onEdit(track) })
+                            if (allowRemoveFromPlaylist) DropdownMenuItem(text = { Text("Quitar de esta playlist") }, onClick = {
+                                menuExpanded = false
+                                onRemoveFromPlaylist(listOf(track))
+                            })
+                            if (!selectionMode) DropdownMenuItem(text = { Text("Seleccionar") }, onClick = { menuExpanded = false; selectionMode = true; selectedIds.add(track.id) })
+                        }
                     }
                 }
             }
         }
     }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Eliminar canciones") },
+            text = { Text("Se eliminarán ${selectedTracks.size} canciones de la biblioteca y de las playlists locales. Las playlists de YouTube las recuperarán al sincronizarse.") },
+            confirmButton = {
+                Button(onClick = {
+                    onDelete(selectedTracks)
+                    selectedIds.clear()
+                    selectionMode = false
+                    confirmDelete = false
+                }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A3030))) { Text("Eliminar") }
+            },
+            dismissButton = { Button(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+private fun sortLabel(sort: TrackSort): String = when (sort) {
+    TrackSort.ORIGINAL -> "Orden actual"
+    TrackSort.TITLE -> "Título"
+    TrackSort.ARTIST -> "Artista"
+    TrackSort.ALBUM -> "Álbum"
+    TrackSort.YEAR -> "Año"
+    TrackSort.DURATION -> "Duración"
+    TrackSort.RECENT -> "Añadidas recientemente"
+}
+
+private fun groupLabel(group: TrackGroup): String = when (group) {
+    TrackGroup.NONE -> "Sin agrupar"
+    TrackGroup.ARTIST -> "Agrupar por artista"
+    TrackGroup.ALBUM -> "Agrupar por álbum"
+    TrackGroup.YEAR -> "Agrupar por año"
 }
 
 @Composable
@@ -537,6 +953,7 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
                             readTimeout = 5_000
                         }).getInputStream()
                     }
+                    uri?.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
                     uri != null -> context.contentResolver.openInputStream(uri)
                     track.id.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
                         (URL("https://i.ytimg.com/vi/${track.id}/hqdefault.jpg").openConnection().apply {

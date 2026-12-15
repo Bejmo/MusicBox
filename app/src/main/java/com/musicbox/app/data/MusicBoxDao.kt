@@ -37,6 +37,9 @@ interface MusicBoxDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun clearPlaylistTracks(playlistId: String)
 
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId IN (:trackIds)")
+    suspend fun removePlaylistTracks(playlistId: String, trackIds: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylistTracks(links: List<PlaylistTrack>)
 
@@ -54,6 +57,9 @@ interface MusicBoxDao {
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteTrack(trackId: String)
 
+    @Query("DELETE FROM tracks WHERE id IN (:trackIds)")
+    suspend fun deleteTracks(trackIds: List<String>)
+
     @Query("SELECT * FROM playback_queue ORDER BY position ASC")
     suspend fun getPlaybackQueue(): List<PlaybackQueueEntry>
 
@@ -65,6 +71,9 @@ interface MusicBoxDao {
 
     @Upsert
     suspend fun savePlaylist(playlist: MusicPlaylist)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId")
+    suspend fun deletePlaylist(playlistId: String)
 
     @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
     suspend fun setFavorite(trackId: String, isFavorite: Boolean)

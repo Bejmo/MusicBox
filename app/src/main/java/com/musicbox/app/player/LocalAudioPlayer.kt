@@ -165,6 +165,38 @@ class LocalAudioPlayer(
         persistCurrentState(persistQueue = true)
     }
 
+    fun forgetTracks(trackIds: Set<String>) {
+        if (trackIds.isEmpty()) return
+        val current = mutableState.value
+        val oldCursor = current.queueCursor
+        val queue = current.queue.filterNot { it.track.id in trackIds }
+        val oldCursorTrackId = current.queue.getOrNull(oldCursor)?.track?.id
+        val cursor = if (oldCursorTrackId != null && oldCursorTrackId !in trackIds) {
+            queue.indexOfFirst { it.track.id == oldCursorTrackId }
+        } else if (oldCursor < 0) {
+            -1
+        } else {
+            current.queue.take(oldCursor).count { it.track.id !in trackIds } - 1
+        }
+        val currentTrackDeleted = current.track?.id in trackIds
+        if (currentTrackDeleted) {
+            player.pause()
+            player.clearMediaItems()
+            autoAnchorTrackId = null
+        }
+        val tail = queue.lastOrNull()
+        mutableState.value = current.copy(
+            track = if (currentTrackDeleted) null else current.track,
+            isPlaying = if (currentTrackDeleted) false else current.isPlaying,
+            queue = queue,
+            queueCursor = cursor.coerceAtMost(queue.lastIndex),
+            autoSourceType = if (tail == null) current.currentSourceType else tail.sourceType,
+            autoSourcePlaylistId = if (tail == null) current.currentSourcePlaylistId else tail.sourcePlaylistId,
+        )
+        if (!currentTrackDeleted) autoAnchorTrackId = tail?.track?.id ?: current.track?.id
+        persistCurrentState(persistQueue = true)
+    }
+
     fun moveInQueue(trackId: String, offset: Int) {
         val current = mutableState.value
         val from = current.queue.indexOfFirst { it.track.id == trackId }

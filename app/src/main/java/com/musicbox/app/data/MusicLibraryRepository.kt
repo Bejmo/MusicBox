@@ -10,7 +10,16 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun saveTrack(track: MusicTrack) = dao.saveTrack(track)
 
+    suspend fun deleteTracks(trackIds: List<String>) {
+        val uniqueIds = trackIds.distinct()
+        val paths = uniqueIds.mapNotNull { dao.getTrack(it)?.filePath }
+        if (uniqueIds.isNotEmpty()) dao.deleteTracks(uniqueIds)
+        paths.forEach { path -> File(path).delete() }
+    }
+
     suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
+
+    suspend fun deleteLocalPlaylist(playlistId: String) = dao.deletePlaylist(playlistId)
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
 
@@ -26,6 +35,29 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
                 staleTrack?.let { File(it.filePath).delete() }
             }
         }
+    }
+
+    suspend fun movePlaylistTrack(playlistId: String, trackId: String, offset: Int) {
+        val links = dao.getPlaylistLinks(playlistId).toMutableList()
+        val from = links.indexOfFirst { it.trackId == trackId }
+        val to = from + offset
+        if (from < 0 || to !in links.indices) return
+        val moved = links.removeAt(from)
+        links.add(to, moved)
+        dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
+    }
+
+    suspend fun addTracksToPlaylist(playlistId: String, tracks: List<MusicTrack>) {
+        val links = dao.getPlaylistLinks(playlistId)
+        val existingIds = links.map { it.trackId }.toHashSet()
+        var position = (links.maxOfOrNull { it.position } ?: -1) + 1
+        tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.forEach { track ->
+            dao.addTrackToPlaylist(PlaylistTrack(playlistId, track.id, position++))
+        }
+    }
+
+    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isNotEmpty()) dao.removePlaylistTracks(playlistId, trackIds.distinct())
     }
 
     suspend fun setFavorite(trackId: String, isFavorite: Boolean) = dao.setFavorite(trackId, isFavorite)
