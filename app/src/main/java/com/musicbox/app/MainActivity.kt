@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -159,7 +160,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Destination { LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, PLAYLIST }
 private enum class TrackListMode { LIBRARY, FAVORITES, LOCAL_PLAYLIST, YOUTUBE_PLAYLIST }
-private data class BottomNavItem(val icon: String, val label: String, val selected: Boolean, val onClick: () -> Unit)
+private data class BottomNavItem(val icon: MusicBoxIcon, val label: String, val selected: Boolean, val onClick: () -> Unit)
 private data class DownloadQueueItem(
     val id: String,
     val title: String,
@@ -269,7 +270,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             ModalDrawerSheet(drawerContainerColor = AppSurface) {
                 Text("Playlists", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
                 if (favorites.isNotEmpty()) {
-                    DrawerEntry("♥  Favoritos · ${favorites.size}", destination == Destination.FAVORITES) {
+                    DrawerEntry("Favoritos · ${favorites.size}", destination == Destination.FAVORITES, leadingIcon = {
+                        MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (destination == Destination.FAVORITES) AppAccent else Color.LightGray, active = true)
+                    }) {
                         destination = Destination.FAVORITES
                         closeDrawer()
                     }
@@ -277,12 +280,13 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tus listas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
-                    Text("＋", color = AppAccent, style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.clickable {
+                    Box(Modifier.clickable {
                             newPlaylistName = ""
                             showCreatePlaylistDialog = true
                             closeDrawer()
-                        }.padding(horizontal = 8.dp))
+                        }.padding(8.dp)) {
+                        MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent)
+                    }
                 }
                 playlists.forEach { playlist ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -297,8 +301,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             closeDrawer()
                         }
                         Box {
-                            Text("⋮", color = Color.LightGray, style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp))
+                            Box(Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp)) {
+                                MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray)
+                            }
                             DropdownMenu(
                                 expanded = playlistMenuTarget?.id == playlist.id,
                                 onDismissRequest = { playlistMenuTarget = null },
@@ -330,7 +335,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Surface(shape = RoundedCornerShape(14.dp), color = AppSurface, modifier = Modifier.clickable {
                     scope.launch { drawerState.open() }
                 }) {
-                    Text("☰", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleLarge)
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { MusicBoxIcon(MusicBoxIcon.Menu) }
                 }
                 Text(
                     text = screenTitle(destination, selectedPlaylist),
@@ -343,8 +348,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     Surface(shape = RoundedCornerShape(12.dp), color = if (playback.sleepTimerMode == SleepTimerMode.OFF) AppSurface else AppAccent.copy(alpha = 0.3f), modifier = Modifier.clickable {
                         showSleepTimerDialog = true
                     }) {
-                        Text("⏱", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge,
-                            color = if (playback.sleepTimerMode == SleepTimerMode.OFF) Color.White else AppAccent)
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            MusicBoxIcon(MusicBoxIcon.Timer, tint = if (playback.sleepTimerMode == SleepTimerMode.OFF) Color.White else AppAccent)
+                        }
                     }
                     Spacer(Modifier.size(8.dp))
                 }
@@ -354,11 +360,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         downloadMessage = ""
                         showDownloadDialog = true
                     }) {
-                        Text("↓", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Downloads) }
                     }
                     Spacer(Modifier.size(8.dp))
                     Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable { importAudio.launch(arrayOf("audio/*")) }) {
-                        Text("＋", modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add) }
                     }
                 }
             }
@@ -385,6 +391,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         title = "${tracks.size} canciones",
                         mode = TrackListMode.LIBRARY,
                         tracks = tracks,
+                        currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
                         bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
@@ -402,6 +409,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         title = "${favorites.size} favoritas",
                         mode = TrackListMode.FAVORITES,
                         tracks = favorites,
+                        currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
                         bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
@@ -413,7 +421,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onEdit = { editingTrack = it },
                         onDelete = deleteSelectedTracks,
                         onAddToPlaylist = addSelectedTracksToPlaylist,
-                        emptyText = "Marca canciones con ♥ para verlas aquí",
+                        emptyText = "Guarda canciones con el icono de marcador para verlas aquí",
                     )
                     Destination.PLAYLIST -> {
                         val playlist = selectedPlaylist
@@ -425,6 +433,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 title = "${playlistTracks.size} canciones",
                                 mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
                                 tracks = playlistTracks,
+                                currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
                                 bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                                 onAddTracks = { showAddTracksDialog = true },
@@ -836,13 +845,22 @@ private fun TrackMetadataDialog(
 }
 
 @Composable
-private fun DrawerEntry(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun DrawerEntry(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Surface(
         color = if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent,
         shape = RoundedCornerShape(28.dp),
         modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clickable(onClick = onClick),
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp), color = if (selected) AppAccent else Color.White)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            leadingIcon?.invoke()
+            Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = if (leadingIcon == null) 0.dp else 12.dp), color = if (selected) AppAccent else Color.White)
+        }
     }
 }
 
@@ -854,6 +872,7 @@ private fun TrackList(
     title: String,
     mode: TrackListMode,
     tracks: List<MusicTrack>,
+    currentTrackId: String? = null,
     localPlaylists: List<MusicPlaylist>,
     bottomPlayer: @Composable () -> Unit,
     onImportAudio: () -> Unit = {},
@@ -950,17 +969,25 @@ private fun TrackList(
             }
             items(groupTracks, key = { it.id }) { track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
+                val isCurrentTrack = track.id == currentTrackId
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (track.id in selectedIds) AppAccent.copy(alpha = 0.30f) else AppSurface)
+                        .background(when {
+                            track.id in selectedIds -> AppAccent.copy(alpha = 0.32f)
+                            isCurrentTrack -> AppAccent.copy(alpha = 0.24f)
+                            else -> AppSurface
+                        })
+                        .then(if (isCurrentTrack) Modifier.border(1.dp, AppAccent, RoundedCornerShape(18.dp)) else Modifier)
                         .combinedClickable(
                             onClick = { if (selectionMode) { if (track.id in selectedIds) selectedIds.remove(track.id) else selectedIds.add(track.id) } else onPlay(track) },
                             onLongClick = { selectionMode = true; if (track.id !in selectedIds) selectedIds.add(track.id) },
                         ).padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (selectionMode) Text(if (track.id in selectedIds) "☑" else "○", color = AppAccent, modifier = Modifier.padding(end = 8.dp))
-                    Artwork(track, 56)
+                    if (selectionMode) {
+                        MusicBoxIcon(MusicBoxIcon.Selection, tint = if (track.id in selectedIds) AppAccent else Color.LightGray, active = track.id in selectedIds, modifier = Modifier.padding(end = 8.dp))
+                    }
+                    key(track.id) { Artwork(track, 56) }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -969,27 +996,23 @@ private fun TrackList(
                     Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
                     if (allowReorder && sort == TrackSort.ORIGINAL && group == TrackGroup.NONE) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("⌃", color = AppAccent, modifier = Modifier.clickable {
+                            Box(Modifier.clickable {
                                 onMoveTrack(track, -1)
                                 sort = TrackSort.ORIGINAL
                                 group = TrackGroup.NONE
-                            }.padding(horizontal = 4.dp))
-                            Text("⌄", color = AppAccent, modifier = Modifier.clickable {
+                            }.padding(4.dp)) { MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 20.dp) }
+                            Box(Modifier.clickable {
                                 onMoveTrack(track, 1)
                                 sort = TrackSort.ORIGINAL
                                 group = TrackGroup.NONE
-                            }.padding(horizontal = 4.dp))
+                            }.padding(4.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 20.dp) }
                         }
                     }
-                    Text(
-                        if (track.isFavorite) "♥" else "♡",
-                        color = if (track.isFavorite) AppAccent else Color.LightGray,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.clickable { onFavorite(track) }.padding(start = 8.dp, end = 4.dp),
-                    )
+                    Box(Modifier.clickable { onFavorite(track) }.padding(start = 8.dp, end = 4.dp)) {
+                        MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (track.isFavorite) AppAccent else Color.LightGray, active = track.isFavorite)
+                    }
                     Box {
-                        Text("⋮", style = MaterialTheme.typography.titleLarge, color = Color.LightGray,
-                            modifier = Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp))
+                        Box(Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray) }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = { menuExpanded = false; onPlay(track) })
                             DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menuExpanded = false; onPlayNext(track) })
@@ -1014,20 +1037,20 @@ private fun TrackList(
               verticalAlignment = Alignment.CenterVertically,
           ) {
               Text("${selectedIds.size}", color = Color.LightGray, modifier = Modifier.padding(horizontal = 8.dp))
-              Text("☑", color = AppAccent, modifier = Modifier.clickable {
+              Box(Modifier.clickable {
                   if (selectedVisibleTracks.size == visibleTracks.size) selectedIds.clear()
                   else { selectedIds.clear(); selectedIds.addAll(visibleTracks.map { it.id }) }
-              }.padding(horizontal = 8.dp))
+              }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.SelectAll, tint = AppAccent, active = selectedVisibleTracks.size == visibleTracks.size) }
               Text("Cola", color = AppAccent, modifier = Modifier.clickable {
                   selectedTracks.forEach(onEnqueue)
                   actionMessage = "Añadidas a la cola"
               }.padding(horizontal = 8.dp))
-              Text("♥", color = AppAccent, modifier = Modifier.clickable {
+              Box(Modifier.clickable {
                   selectedTracks.forEach(onSetFavorite)
                   actionMessage = "Marcadas como favoritas"
-              }.padding(horizontal = 8.dp))
+              }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Bookmark, tint = AppAccent, active = true) }
               Box {
-                  Text("＋", color = AppAccent, modifier = Modifier.clickable { playlistMenu = true }.padding(horizontal = 8.dp))
+              Box(Modifier.clickable { playlistMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent) }
                   DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
                       if (localPlaylists.isEmpty()) {
                           DropdownMenuItem(text = { Text("Crea una playlist local desde el menú lateral") }, enabled = false, onClick = {})
@@ -1048,7 +1071,7 @@ private fun TrackList(
                   selectionMode = false
               }.padding(horizontal = 8.dp))
               Text("Eliminar", color = Color(0xFFFF7777), modifier = Modifier.clickable { confirmDelete = true }.padding(horizontal = 8.dp))
-              Text("×", color = Color.LightGray, modifier = Modifier.clickable { selectionMode = false; selectedIds.clear() }.padding(horizontal = 8.dp))
+              Box(Modifier.clickable { selectionMode = false; selectedIds.clear() }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray) }
           }
       } else {
           Row(
@@ -1057,17 +1080,16 @@ private fun TrackList(
               verticalAlignment = Alignment.CenterVertically,
           ) {
               if (mode == TrackListMode.LIBRARY || mode == TrackListMode.LOCAL_PLAYLIST) {
-                  Text("＋", color = AppAccent, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clickable {
+                  Box(Modifier.clickable {
                       if (mode == TrackListMode.LIBRARY) onImportAudio() else onAddTracks()
-                  }.padding(horizontal = 8.dp))
+                  }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent, size = 27.dp) }
               }
-              Text("☑", color = AppAccent, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clickable {
+                  Box(Modifier.clickable {
                   selectionMode = true
                   selectedIds.clear()
-              }.padding(horizontal = 8.dp))
+                  }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Selection, tint = AppAccent) }
               Box {
-                  Text("A↕", color = AppAccent, style = MaterialTheme.typography.titleLarge,
-                      modifier = Modifier.clickable { sortMenu = true }.padding(horizontal = 8.dp))
+                  Box(Modifier.clickable { sortMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Sort, tint = AppAccent, size = 26.dp) }
                   DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                       TrackSort.values().forEach { option ->
                           DropdownMenuItem(text = { Text(sortLabel(option)) }, onClick = {
@@ -1079,8 +1101,7 @@ private fun TrackList(
                   }
               }
               Box {
-                  Text("☷", color = AppAccent, style = MaterialTheme.typography.titleLarge,
-                      modifier = Modifier.clickable { groupMenu = true }.padding(horizontal = 8.dp))
+                  Box(Modifier.clickable { groupMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Group, tint = AppAccent, size = 26.dp) }
                   DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
                       TrackGroup.values().forEach { option ->
                           DropdownMenuItem(text = { Text(groupLabel(option)) }, onClick = {
@@ -1091,13 +1112,12 @@ private fun TrackList(
                       }
                   }
               }
-              Text("⌕", color = AppAccent, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clickable {
+              Box(Modifier.clickable {
                   searchVisible = !searchVisible
                   if (!searchVisible) query = ""
-              }.padding(horizontal = 8.dp))
+              }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Search, tint = AppAccent, size = 26.dp) }
               Box {
-                  Text("⋮", color = AppAccent, style = MaterialTheme.typography.titleLarge,
-                      modifier = Modifier.clickable { moreMenu = true }.padding(horizontal = 8.dp))
+                  Box(Modifier.clickable { moreMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = AppAccent) }
                   DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                       DropdownMenuItem(text = { Text("Descargar de YouTube") }, onClick = { moreMenu = false; onDownloadFromYoutube() })
                       when (mode) {
@@ -1172,11 +1192,10 @@ private fun PlaylistTypeIcon(isYouTube: Boolean) {
     Surface(
         modifier = Modifier.padding(start = 16.dp, end = 8.dp).size(38.dp),
         shape = RoundedCornerShape(12.dp),
-        color = if (isYouTube) Color(0xFF3A3033) else AppAccent.copy(alpha = 0.2f),
+        color = AppAccent.copy(alpha = if (isYouTube) 0.18f else 0.12f),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(if (isYouTube) "▤" else "♫", color = if (isYouTube) Color(0xFFFF8585) else AppAccent,
-                style = MaterialTheme.typography.titleLarge)
+            MusicBoxIcon(if (isYouTube) MusicBoxIcon.YouTubePlaylist else MusicBoxIcon.Playlist, tint = AppAccent, size = 22.dp)
         }
     }
 }
@@ -1192,10 +1211,10 @@ private fun AppBottomNavigation(
     onDownloads: () -> Unit,
 ) {
     val items = listOf(
-        BottomNavItem("⌂", "Inicio", destination == Destination.PLAYER, onHome),
-        BottomNavItem("♫", "Mi música", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
-        BottomNavItem("☷", if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
-        BottomNavItem("↓", if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
+        BottomNavItem(MusicBoxIcon.Home, "Inicio", destination == Destination.PLAYER, onHome),
+        BottomNavItem(MusicBoxIcon.Library, "Mi música", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
+        BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
+        BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
     )
     Surface(color = AppSurface) {
         Row(
@@ -1214,7 +1233,7 @@ private fun AppBottomNavigation(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(icon, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.titleLarge)
+                    MusicBoxIcon(icon, tint = if (selected) AppAccent else Color.LightGray, size = 22.dp)
                     Text(label, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1343,16 +1362,16 @@ private fun MiniPlayer(
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(track, 48)
+            key(track.id) { Artwork(track, 48) }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            TransportButton("|◀", "Canción anterior", onPrevious)
+            TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
             Box(Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
-                Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
             }
-            TransportButton("▶|", "Siguiente canción", onNext)
+            TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))
@@ -1374,14 +1393,12 @@ private fun CollapsedPlayerStrip(
             .background(AppSurface).clickable(onClick = onRestore),
     ) {
         Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(track, 30)
+            key(track.id) { Artwork(track, 30) }
             Text(track.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-            Text("|◀", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp))
-            Text("▶|", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp))
-            Text("⌃", color = AppAccent, style = MaterialTheme.typography.titleMedium)
+            Box(Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp)) { MusicBoxIcon(MusicBoxIcon.Previous, tint = Color.LightGray, size = 18.dp) }
+            Box(Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp)) { MusicBoxIcon(MusicBoxIcon.Next, tint = Color.LightGray, size = 18.dp) }
+            MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 18.dp)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))
@@ -1430,7 +1447,7 @@ private fun FullPlayer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Artwork(track, 300)
+            key(track.id) { Artwork(track, 300) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(track.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
@@ -1458,22 +1475,22 @@ private fun FullPlayer(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlaybackModeButton(
-                icon = "⤨",
+                icon = MusicBoxIcon.Shuffle,
                 label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
                 active = shuffleEnabled,
                 onClick = onToggleShuffle,
             )
-            TransportButton("|◀", "Canción anterior", onPrevious)
+            TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
             Box(
                 Modifier.size(72.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
                     .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 32.dp)
             }
-            TransportButton("▶|", "Siguiente canción", onNext)
+            TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
             PlaybackModeButton(
-                icon = if (repeatMode == RepeatMode.ONE) "↻¹" else "↻",
+                icon = if (repeatMode == RepeatMode.ONE) MusicBoxIcon.RepeatOne else MusicBoxIcon.Repeat,
                 label = when (repeatMode) {
                     RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir playlist"
                     RepeatMode.ALL -> "Repetir playlist; cambiar a repetir canción"
@@ -1588,7 +1605,7 @@ private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = w
 }
 
 @Composable
-private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
+private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -1598,22 +1615,18 @@ private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onC
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            icon,
-            style = MaterialTheme.typography.titleLarge,
-            color = if (active) AppAccent else Color.LightGray,
-        )
+        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 22.dp, active = active)
     }
 }
 
 @Composable
-private fun TransportButton(icon: String, label: String, onClick: () -> Unit) {
+private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(50.dp).clip(CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        Text(icon, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        MusicBoxIcon(icon, tint = Color.White, size = 24.dp)
     }
 }
 
@@ -1654,11 +1667,10 @@ private fun QueueView(
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("×", style = MaterialTheme.typography.titleLarge, color = Color.LightGray,
-                        modifier = Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp))
+                    Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
                     Column {
-                        Text("⌃", color = AppAccent, modifier = Modifier.clickable { onMove(track.id, -1) }.padding(horizontal = 6.dp))
-                        Text("⌄", color = AppAccent, modifier = Modifier.clickable { onMove(track.id, 1) }.padding(horizontal = 6.dp))
+                        Box(Modifier.clickable { onMove(track.id, -1) }.padding(horizontal = 6.dp)) { MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 18.dp) }
+                        Box(Modifier.clickable { onMove(track.id, 1) }.padding(horizontal = 6.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 18.dp) }
                     }
                 }
             }
@@ -1674,7 +1686,7 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
     val sourceKey = artworkUri?.toString()
         ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
         else track.filePath
-    val cacheKey = "$sourceKey@$sizeBucket"
+    val cacheKey = "${track.id}:$sourceKey@$sizeBucket"
     val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
