@@ -2,7 +2,11 @@ package com.musicbox.app.player
 
 import android.content.Context
 import android.content.ComponentName
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
@@ -75,7 +79,7 @@ data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
-    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val repeatMode: RepeatMode = RepeatMode.ALL,
     val shuffleEnabled: Boolean = false,
     val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
     val sleepTimerDeadlineMs: Long? = null,
@@ -97,12 +101,48 @@ class LocalAudioPlayer private constructor(
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build(),
-            true,
+            false,
         )
         setHandleAudioBecomingNoisy(true)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var audioFocusHeld = false
+    private var resumeAfterAudioFocusGain = false
+    private var pausingForAudioFocus = false
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                audioFocusHeld = true
+                val shouldResume = resumeAfterAudioFocusGain
+                resumeAfterAudioFocusGain = false
+                if (shouldResume) player.play()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                resumeAfterAudioFocusGain = player.playWhenReady
+                audioFocusHeld = false
+                pauseForAudioFocus()
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeAfterAudioFocusGain = false
+                audioFocusHeld = false
+                pauseForAudioFocus()
+            }
+        }
+    }
+
+    private val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build(),
+        )
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener(audioFocusListener, Handler(Looper.getMainLooper()))
+        .build()
     private val restorationComplete = CompletableDeferred<Unit>()
     val state = mutableState.asStateFlow()
     private var serviceController: MediaController? = null
@@ -134,10 +174,20 @@ class LocalAudioPlayer private constructor(
                 val savedCursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
                 val activeQueueIndex = queue.indexOfFirst { it.track.id == track?.id }
                 val cursor = activeQueueIndex.takeIf { it >= 0 } ?: savedCursor
+                val preferences = context.getSharedPreferences("musicbox_player", Context.MODE_PRIVATE)
+                val repeatMode = if (preferences.getBoolean("repeat_all_default_v1", false)) {
+                    RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.ALL.storageValue)
+                } else {
+                    preferences.edit().putBoolean("repeat_all_default_v1", true).apply()
+                    RepeatMode.ALL
+                }
+                if (session != null && repeatMode != RepeatMode.fromStorage(session.repeatMode)) {
+                    repository.savePlaybackSession(session.copy(repeatMode = repeatMode.storageValue))
+                }
                 mutableState.value = PlaybackState(
                     track = track,
                     positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
-                    repeatMode = RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.OFF.storageValue),
+                    repeatMode = repeatMode,
                     shuffleEnabled = session?.shuffleEnabled ?: false,
                     sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
                     sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
@@ -297,6 +347,7 @@ class LocalAudioPlayer private constructor(
         val currentTrackDeleted = current.track?.id in trackIds
         if (currentTrackDeleted) {
             player.pause()
+            abandonAudioFocus()
             player.clearMediaItems()
             autoAnchorTrackId = null
         }
@@ -388,6 +439,12 @@ class LocalAudioPlayer private constructor(
         startTrackJob = scope.launch {
             ensurePlaybackServiceReady()
             if (mutableState.value.track?.id != track.id) return@launch
+            if (!requestAudioFocus()) {
+                player.pause()
+                mutableState.value = mutableState.value.copy(isPlaying = false)
+                persistCurrentState()
+                return@launch
+            }
             player.setMediaItem(mediaItem(track))
             player.prepare()
             player.playWhenReady = true
@@ -398,10 +455,11 @@ class LocalAudioPlayer private constructor(
     fun togglePlayback() {
         if (player.isPlaying) {
             player.pause()
+            abandonAudioFocus()
         } else if (player.currentMediaItem != null) {
             scope.launch {
                 ensurePlaybackServiceReady()
-                if (player.currentMediaItem != null) player.play()
+                if (player.currentMediaItem != null && requestAudioFocus()) player.play()
             }
         }
     }
@@ -625,6 +683,7 @@ class LocalAudioPlayer private constructor(
                     if (current.queue != original.queue) persistCurrentState(persistQueue = true)
                 } else {
                     player.pause()
+                    abandonAudioFocus()
                     player.seekTo(0L)
                     mutableState.value = mutableState.value.copy(positionMs = 0L, isPlaying = false)
                     persistCurrentState(positionMs = 0L, persistQueue = current.queue != original.queue)
@@ -638,6 +697,34 @@ class LocalAudioPlayer private constructor(
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         mutableState.value = mutableState.value.copy(isPlaying = isPlaying)
         persistCurrentState(player.currentPosition)
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, @Player.PlayWhenReadyChangeReason reason: Int) {
+        if (playWhenReady && !requestAudioFocus()) {
+            player.pause()
+        } else if (!playWhenReady && !pausingForAudioFocus) {
+            abandonAudioFocus()
+        }
+    }
+
+    private fun pauseForAudioFocus() {
+        pausingForAudioFocus = true
+        player.pause()
+        pausingForAudioFocus = false
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        if (audioFocusHeld) return true
+        val result = audioManager.requestAudioFocus(audioFocusRequest)
+        audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        resumeAfterAudioFocusGain = false
+        return audioFocusHeld
+    }
+
+    private fun abandonAudioFocus() {
+        resumeAfterAudioFocusGain = false
+        if (audioFocusHeld) audioManager.abandonAudioFocusRequest(audioFocusRequest)
+        audioFocusHeld = false
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -690,6 +777,7 @@ class LocalAudioPlayer private constructor(
 
     private fun stopForSleepTimer() {
         player.pause()
+        abandonAudioFocus()
         val position = player.currentPosition.coerceAtLeast(0L)
         mutableState.value = mutableState.value.copy(
             isPlaying = false,
