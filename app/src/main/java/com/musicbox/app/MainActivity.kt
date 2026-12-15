@@ -474,6 +474,107 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
 }
 
 
+@Composable
+private fun SleepTimerDialog(
+    activeMode: SleepTimerMode,
+    onDismiss: () -> Unit,
+    onSetTimer: (SleepTimerMode, Long?) -> Unit,
+    onCancelTimer: () -> Unit,
+) {
+    var durationMinutes by remember { mutableStateOf("30") }
+    var hour by remember { mutableStateOf("23") }
+    var minute by remember { mutableStateOf("00") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Temporizador") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (activeMode != SleepTimerMode.OFF) {
+                    Text("Activo: ${sleepTimerLabel(activeMode, null)}", color = AppAccent)
+                }
+                Text("Después de un tiempo", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = durationMinutes,
+                        onValueChange = { durationMinutes = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Minutos") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(onClick = {
+                        val minutes = durationMinutes.toLongOrNull()?.coerceIn(1L, 1440L) ?: return@Button
+                        onSetTimer(SleepTimerMode.AFTER_DURATION, System.currentTimeMillis() + minutes * 60_000L)
+                    }) { Text("Iniciar") }
+                }
+                Text("A una hora concreta", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = hour,
+                        onValueChange = { hour = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Hora") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(":")
+                    OutlinedTextField(
+                        value = minute,
+                        onValueChange = { minute = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Minuto") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(onClick = {
+                        val targetHour = hour.toIntOrNull()?.takeIf { it in 0..23 } ?: return@Button
+                        val targetMinute = minute.toIntOrNull()?.takeIf { it in 0..59 } ?: return@Button
+                        val now = Calendar.getInstance()
+                        val target = now.clone() as Calendar
+                        target.set(Calendar.HOUR_OF_DAY, targetHour)
+                        target.set(Calendar.MINUTE, targetMinute)
+                        target.set(Calendar.SECOND, 0)
+                        target.set(Calendar.MILLISECOND, 0)
+                        if (target.timeInMillis <= now.timeInMillis) target.add(Calendar.DAY_OF_YEAR, 1)
+                        onSetTimer(SleepTimerMode.AT_TIME, target.timeInMillis)
+                    }) { Text("Fijar") }
+                }
+                Text("Al terminar", style = MaterialTheme.typography.titleSmall)
+                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_TRACK, null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("La canción actual")
+                }
+                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_SOURCE, null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("La playlist actual")
+                }
+                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_QUEUE, null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("La cola manual")
+                }
+            }
+        },
+        confirmButton = {
+            if (activeMode != SleepTimerMode.OFF) {
+                TextButton(onClick = onCancelTimer) { Text("Cancelar temporizador") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = when (mode) {
+    SleepTimerMode.OFF -> "Temporizador"
+    SleepTimerMode.AFTER_DURATION -> deadlineMs?.let {
+        val minutes = ((it - System.currentTimeMillis()).coerceAtLeast(0L) / 60_000L)
+        "Se detiene en ${minutes} min"
+    } ?: "Detención programada"
+    SleepTimerMode.AT_TIME -> deadlineMs?.let {
+        val time = Calendar.getInstance().apply { timeInMillis = it }
+        "Se detiene a las %02d:%02d".format(time.get(Calendar.HOUR_OF_DAY), time.get(Calendar.MINUTE))
+    } ?: "Hora programada"
+    SleepTimerMode.END_OF_TRACK -> "Al terminar la canción"
+    SleepTimerMode.END_OF_SOURCE -> "Al terminar la playlist"
+    SleepTimerMode.END_OF_QUEUE -> "Al terminar la cola"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1986,106 +2087,7 @@ private fun FullPlayer(
     }
 }
 
-@Composable
-private fun SleepTimerDialog(
-    activeMode: SleepTimerMode,
-    onDismiss: () -> Unit,
-    onSetTimer: (SleepTimerMode, Long?) -> Unit,
-    onCancelTimer: () -> Unit,
-) {
-    var durationMinutes by remember { mutableStateOf("30") }
-    var hour by remember { mutableStateOf("23") }
-    var minute by remember { mutableStateOf("00") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Temporizador") },
-        text = {
-            Column(
-                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (activeMode != SleepTimerMode.OFF) {
-                    Text("Activo: ${sleepTimerLabel(activeMode, null)}", color = AppAccent)
-                }
-                Text("Después de un tiempo", style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = durationMinutes,
-                        onValueChange = { durationMinutes = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Minutos") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = {
-                        val minutes = durationMinutes.toLongOrNull()?.coerceIn(1L, 1440L) ?: return@Button
-                        onSetTimer(SleepTimerMode.AFTER_DURATION, System.currentTimeMillis() + minutes * 60_000L)
-                    }) { Text("Iniciar") }
-                }
-                Text("A una hora concreta", style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = hour,
-                        onValueChange = { hour = it.filter(Char::isDigit).take(2) },
-                        label = { Text("Hora") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(":")
-                    OutlinedTextField(
-                        value = minute,
-                        onValueChange = { minute = it.filter(Char::isDigit).take(2) },
-                        label = { Text("Minuto") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = {
-                        val targetHour = hour.toIntOrNull()?.takeIf { it in 0..23 } ?: return@Button
-                        val targetMinute = minute.toIntOrNull()?.takeIf { it in 0..59 } ?: return@Button
-                        val now = Calendar.getInstance()
-                        val target = now.clone() as Calendar
-                        target.set(Calendar.HOUR_OF_DAY, targetHour)
-                        target.set(Calendar.MINUTE, targetMinute)
-                        target.set(Calendar.SECOND, 0)
-                        target.set(Calendar.MILLISECOND, 0)
-                        if (target.timeInMillis <= now.timeInMillis) target.add(Calendar.DAY_OF_YEAR, 1)
-                        onSetTimer(SleepTimerMode.AT_TIME, target.timeInMillis)
-                    }) { Text("Fijar") }
-                }
-                Text("Al terminar", style = MaterialTheme.typography.titleSmall)
-                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_TRACK, null) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("La canción actual")
-                }
-                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_SOURCE, null) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("La playlist actual")
-                }
-                Button(onClick = { onSetTimer(SleepTimerMode.END_OF_QUEUE, null) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("La cola manual")
-                }
-            }
-        },
-        confirmButton = {
-            if (activeMode != SleepTimerMode.OFF) {
-                TextButton(onClick = onCancelTimer) { Text("Cancelar temporizador") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
-    )
-}
 
-private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = when (mode) {
-    SleepTimerMode.OFF -> "Temporizador"
-    SleepTimerMode.AFTER_DURATION -> deadlineMs?.let {
-        val minutes = ((it - System.currentTimeMillis()).coerceAtLeast(0L) / 60_000L)
-        "Se detiene en ${minutes} min"
-    } ?: "Detención programada"
-    SleepTimerMode.AT_TIME -> deadlineMs?.let {
-        val time = Calendar.getInstance().apply { timeInMillis = it }
-        "Se detiene a las %02d:%02d".format(time.get(Calendar.HOUR_OF_DAY), time.get(Calendar.MINUTE))
-    } ?: "Hora programada"
-    SleepTimerMode.END_OF_TRACK -> "Al terminar la canción"
-    SleepTimerMode.END_OF_SOURCE -> "Al terminar la playlist"
-    SleepTimerMode.END_OF_QUEUE -> "Al terminar la cola"
-}
 
 @Composable
 private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
