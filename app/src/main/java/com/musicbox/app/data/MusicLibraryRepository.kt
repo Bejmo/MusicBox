@@ -19,7 +19,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
 
-    suspend fun deleteLocalPlaylist(playlistId: String) {
+    suspend fun deletePlaylistAndPruneOrphans(playlistId: String) {
         dao.deletePlaylistAndGetTrackIds(playlistId).forEach { trackId ->
             pruneTrackIfUnreferenced(trackId)
         }

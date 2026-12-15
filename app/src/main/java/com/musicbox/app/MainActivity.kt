@@ -257,26 +257,25 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             destination = Destination.PLAYLIST
                             closeDrawer()
                         }
-                        if (playlist.sourcePlaylistId == null) {
-                            Box {
-                                Text("⋮", color = Color.LightGray, style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp))
-                                DropdownMenu(
-                                    expanded = playlistMenuTarget?.id == playlist.id,
-                                    onDismissRequest = { playlistMenuTarget = null },
-                                ) {
+                        Box {
+                            Text("⋮", color = Color.LightGray, style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp))
+                            DropdownMenu(
+                                expanded = playlistMenuTarget?.id == playlist.id,
+                                onDismissRequest = { playlistMenuTarget = null },
+                            ) {
+                                if (playlist.sourcePlaylistId == null) {
                                     DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
                                         renamedPlaylist = playlist.name
-                                        playlistToRename = playlist
-                                        playlistMenuTarget = null
-                                        closeDrawer()
-                                    })
-                                    DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = {
-                                        playlistToDelete = playlist
                                         playlistMenuTarget = null
                                         closeDrawer()
                                     })
                                 }
+                                DropdownMenuItem(text = { Text("Quitar de MusicBox") }, onClick = {
+                                    playlistToDelete = playlist
+                                    playlistMenuTarget = null
+                                    closeDrawer()
+                                })
                             }
                         }
                     }
@@ -638,13 +637,14 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     playlistToDelete?.let { playlist ->
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
-            title = { Text("Eliminar playlist local") },
+            title = { Text("Quitar playlist de MusicBox") },
             text = {
-                Text("Se eliminará «${playlist.name}». También se borrarán los archivos de las canciones que no estén en otra playlist, Favoritos, la cola o en reproducción.")
+                val youtubeNote = if (playlist.sourcePlaylistId != null) "La playlist original de YouTube no se modificará. " else ""
+                Text("${youtubeNote}Se quitará «${playlist.name}» de MusicBox. También se borrarán los archivos de las canciones que no estén en otra playlist, Favoritos, la cola o en reproducción.")
             },
             confirmButton = {
                 Button(onClick = {
-                    scope.launch { repository.deleteLocalPlaylist(playlist.id) }
+                    scope.launch { repository.deletePlaylistAndPruneOrphans(playlist.id) }
                     if (selectedPlaylist?.id == playlist.id) {
                         selectedPlaylist = null
                         destination = Destination.LIBRARY
@@ -1019,7 +1019,10 @@ private fun TrackList(
                               DropdownMenuItem(text = { Text("Renombrar playlist") }, onClick = { moreMenu = false; onRenamePlaylist() })
                               DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = { moreMenu = false; onDeletePlaylist() })
                           }
-                          TrackListMode.YOUTUBE_PLAYLIST -> DropdownMenuItem(text = { Text("Actualizar contenido") }, onClick = { moreMenu = false; onRefreshPlaylist() })
+                          TrackListMode.YOUTUBE_PLAYLIST -> {
+                              DropdownMenuItem(text = { Text("Actualizar contenido") }, onClick = { moreMenu = false; onRefreshPlaylist() })
+                              DropdownMenuItem(text = { Text("Quitar playlist de MusicBox") }, onClick = { moreMenu = false; onDeletePlaylist() })
+                          }
                       }
                   }
               }
