@@ -218,6 +218,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var destination by remember { mutableStateOf(Destination.LIBRARY) }
     var destinationBeforePlayer by remember { mutableStateOf(Destination.LIBRARY) }
     var miniPlayerCollapsed by remember { mutableStateOf(false) }
+    var playerQueueVisible by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var reorderingPlaylists by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
@@ -340,13 +341,15 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     }
     fun openFullPlayer() {
         if (destination != Destination.PLAYER) destinationBeforePlayer = destination
+        playerQueueVisible = false
         destination = Destination.PLAYER
     }
     fun collapseFullPlayer() {
+        playerQueueVisible = false
         destination = destinationBeforePlayer.takeIf { it != Destination.PLAYER } ?: Destination.LIBRARY
     }
     BackHandler(enabled = destination == Destination.PLAYER) {
-        collapseFullPlayer()
+        if (playerQueueVisible) playerQueueVisible = false else collapseFullPlayer()
     }
     LaunchedEffect(
         playback.track?.id,
@@ -535,7 +538,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
                         onPlayNext = { player.playNext(it, PlaybackSource.LIBRARY) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.LIBRARY) },
-                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, !track.isFavorite) } },
+                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, favorites.none { it.id == track.id }) } },
                         onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
                         onEdit = { editingTrack = it },
                         onDelete = deleteSelectedTracks,
@@ -617,7 +620,17 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         player::toggleShuffle,
                         player::cycleRepeatMode,
                         ::collapseFullPlayer,
-                        onShowQueue = { showQueueSheet = true },
+                        isFavorite = favorites.any { it.id == playback.track?.id },
+                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, favorites.none { it.id == track.id }) } },
+                        queue = playback.queue,
+                        currentQueueIndex = playback.queueCursor,
+                        onPlayQueueItem = { id -> player.playQueueItem(id); playerQueueVisible = false },
+                        onRemoveQueueItem = player::removeFromQueue,
+                        onMoveQueueItem = player::moveInQueue,
+                        onClearQueue = player::clearQueue,
+                        queueVisible = playerQueueVisible,
+                        onShowQueue = { playerQueueVisible = true },
+                        onHideQueue = { playerQueueVisible = false },
                     )
                     Destination.QUEUE -> QueueView(
                         playback.queue,
@@ -1088,8 +1101,8 @@ private fun TrackList(
             items(groupTracks, key = { it.id }, contentType = { "track" }) { track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
                 val isCurrentTrack = track.id == currentTrackId
-                val enqueueThresholdPx = with(LocalDensity.current) { 76.dp.toPx() }
-                val maxSwipePx = with(LocalDensity.current) { 144.dp.toPx() }
+                val enqueueThresholdPx = with(LocalDensity.current) { 132.dp.toPx() }
+                val maxSwipePx = with(LocalDensity.current) { 240.dp.toPx() }
                 var dragOffsetPx by remember(track.id) { mutableFloatStateOf(0f) }
                 var isDragging by remember(track.id) { mutableStateOf(false) }
                 val visualOffsetPx by animateFloatAsState(
@@ -1100,13 +1113,13 @@ private fun TrackList(
                 Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     if (visualOffsetPx < -with(LocalDensity.current) { 8.dp.toPx() }) {
                         Row(
-                            Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                            Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.32f)).padding(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Añadir a cola", color = AppAccent, style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.size(10.dp))
-                            MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
+                            Text("Añadir a la cola", color = AppAccent, style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.size(14.dp))
+                            MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent, size = 32.dp)
                         }
                     }
                 Row(
@@ -1168,15 +1181,13 @@ private fun TrackList(
                             }.padding(4.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 20.dp) }
                         }
                     }
-                    Box(Modifier.clickable { onFavorite(track) }.padding(start = 8.dp, end = 4.dp)) {
-                        MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (track.isFavorite) AppAccent else Color.LightGray, active = track.isFavorite)
-                    }
                     Box {
                         Box(Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray) }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = { menuExpanded = false; onPlay(track) })
                             DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menuExpanded = false; onPlayNext(track) })
                             DropdownMenuItem(text = { Text("Añadir al final de la cola") }, onClick = { menuExpanded = false; onEnqueue(track) })
+                            DropdownMenuItem(text = { Text(if (track.isFavorite) "Quitar de favoritos" else "Añadir a favoritos") }, onClick = { menuExpanded = false; onFavorite(track) })
                             DropdownMenuItem(text = { Text("Editar metadatos") }, onClick = { menuExpanded = false; onEdit(track) })
                             if (allowRemoveFromPlaylist) DropdownMenuItem(text = { Text("Quitar de esta playlist") }, onClick = {
                                 menuExpanded = false
@@ -1585,7 +1596,17 @@ private fun FullPlayer(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onCollapse: () -> Unit,
+    isFavorite: Boolean,
+    onFavorite: (MusicTrack) -> Unit,
+    queue: List<QueuedTrack>,
+    currentQueueIndex: Int,
+    onPlayQueueItem: (String) -> Unit,
+    onRemoveQueueItem: (String) -> Unit,
+    onMoveQueueItem: (String, Int) -> Unit,
+    onClearQueue: () -> Unit,
+    queueVisible: Boolean,
     onShowQueue: () -> Unit,
+    onHideQueue: () -> Unit,
 ) {
     if (track == null) {
         EmptyState("Reproduce una canción para abrir el reproductor")
@@ -1598,7 +1619,33 @@ private fun FullPlayer(
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
     val sliderPosition = if (seeking) previewPosition else positionMs.toFloat().coerceIn(0f, duration.toFloat())
-    Column(
+    AnimatedContent(
+        targetState = queueVisible,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(160)) + slideInVertically { it }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically { -it / 4 })
+            } else {
+                (fadeIn(tween(160)) + slideInVertically { -it / 4 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically { it })
+            }
+        },
+        label = "player-queue-content",
+    ) { showingQueue ->
+      if (showingQueue) {
+          QueueView(
+              queue = queue,
+              currentTrackId = track.id,
+              currentQueueIndex = currentQueueIndex,
+              onPlay = onPlayQueueItem,
+              onRemove = onRemoveQueueItem,
+              onMove = onMoveQueueItem,
+              onClear = onClearQueue,
+              onClose = onHideQueue,
+          )
+      } else {
+      Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)
             .pointerInput(dragThreshold) {
                 var dragDistance = 0f
@@ -1616,13 +1663,24 @@ private fun FullPlayer(
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
+      ) {
         key(track.id) { Artwork(track, 340) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
             Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), textAlign = TextAlign.Center)
             track.year?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+            Row(
+                Modifier.padding(top = 12.dp).clip(CircleShape)
+                    .background(if (isFavorite) AppAccent.copy(alpha = 0.22f) else AppSurface)
+                    .clickable { onFavorite(track) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (isFavorite) AppAccent else Color.LightGray, active = isFavorite, size = 22.dp)
+                Text(if (isFavorite) "En favoritos" else "Añadir a favoritos", color = if (isFavorite) AppAccent else Color.LightGray)
+            }
         }
         Column(Modifier.fillMaxWidth()) {
             Slider(
@@ -1670,6 +1728,7 @@ private fun FullPlayer(
                 onClick = onCycleRepeat,
             )
         }
+      }
     }
 }
 
@@ -1809,13 +1868,24 @@ private fun QueueView(
     onRemove: (String) -> Unit,
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
+    onClose: (() -> Unit)? = null,
     maxHeight: Dp? = null,
 ) {
     val pendingEntries = queue.mapIndexedNotNull { index, item ->
         if (item.isCompleted) null else index to item
     }
     if (pendingEntries.isEmpty()) {
-        EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
+        if (onClose == null) {
+            EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cola", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Box(Modifier.clickable(onClick = onClose).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
+                }
+                EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
+            }
+        }
         return
     }
     val listState = rememberLazyListState()
@@ -1826,6 +1896,9 @@ private fun QueueView(
             Column(Modifier.weight(1f)) {
                 Text("Cola", style = MaterialTheme.typography.titleLarge)
                 Text("${pendingEntries.size} pendientes", color = Color.LightGray)
+            }
+            onClose?.let { close ->
+                Box(Modifier.clickable(onClick = close).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
             }
             Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
         }
