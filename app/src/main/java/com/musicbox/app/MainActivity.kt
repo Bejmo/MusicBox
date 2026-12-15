@@ -186,6 +186,15 @@ private data class DownloadQueueItem(
     val error: String? = null,
 )
 
+private fun screenTitle(destination: Destination, playlist: MusicPlaylist?): String = when (destination) {
+    Destination.LIBRARY -> "Mi música"
+    Destination.FAVORITES -> "Favoritos"
+    Destination.QUEUE -> "Cola"
+    Destination.DOWNLOADS -> "Descargas"
+    Destination.PLAYER -> "Reproduciendo"
+    Destination.PLAYLIST -> playlist?.name ?: "Playlist"
+}
+
 private fun artworkCacheKey(track: MusicTrack, sizeBucket: Int): String {
     val artworkUri = track.artworkUri?.let(Uri::parse)
     val sourceKey = artworkUri?.toString()
@@ -450,10 +459,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         playerQueueVisible = false
         destination = Destination.PLAYER
     }
-    fun openQueueInPlayer() {
-        openFullPlayer()
-        playerQueueVisible = true
-    }
     fun collapseFullPlayer() {
         playerQueueVisible = false
         destination = destinationBeforePlayer.takeIf { it != Destination.PLAYER } ?: Destination.LIBRARY
@@ -644,14 +649,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
                         onPlayNext = { player.playNext(it, PlaybackSource.LIBRARY) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.LIBRARY) },
-                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, favorites.none { it.id == track.id }) } },
-                        onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
                         onEdit = { editingTrack = it },
                         onDelete = deleteSelectedTracks,
                         onAddToPlaylist = addSelectedTracksToPlaylist,
@@ -662,13 +665,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.FAVORITES) },
-                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, false) } },
-                        onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
                         onEdit = { editingTrack = it },
                         onDelete = deleteSelectedTracks,
                         onAddToPlaylist = addSelectedTracksToPlaylist,
@@ -686,7 +687,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openQueueInPlayer) },
+                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
                                 onAddTracks = { showAddTracksDialog = true },
                                 onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                                 onRefreshPlaylist = { youtubeUrl = playlist.sourceUrl.orEmpty(); downloadMessage = ""; showDownloadDialog = true },
@@ -695,8 +696,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 onPlay = { player.playNow(it, PlaybackSource.PLAYLIST, playlist.id) },
                                 onPlayNext = { player.playNext(it, PlaybackSource.PLAYLIST, playlist.id) },
                                 onEnqueue = { player.enqueue(it, PlaybackSource.PLAYLIST, playlist.id) },
-                                onFavorite = { track -> scope.launch { repository.setFavorite(track.id, !track.isFavorite) } },
-                                onSetFavorite = { track -> scope.launch { repository.setFavorite(track.id, true) } },
                                 onEdit = { editingTrack = it },
                                 onDelete = deleteSelectedTracks,
                                 onAddToPlaylist = addSelectedTracksToPlaylist,
@@ -795,7 +794,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             onToggle = player::togglePlayback,
                             onPrevious = player::skipToPrevious,
                             onNext = player::skipToNext,
-                            onShowQueue = ::openQueueInPlayer,
+                            onShowQueue = ::openFullPlayer,
                         )
                     }
                 }
@@ -1102,8 +1101,6 @@ private fun TrackList(
     onPlay: (MusicTrack) -> Unit,
     onPlayNext: (MusicTrack) -> Unit,
     onEnqueue: (MusicTrack) -> Unit,
-    onFavorite: (MusicTrack) -> Unit,
-    onSetFavorite: (MusicTrack) -> Unit,
     onEdit: (MusicTrack) -> Unit,
     onDelete: (List<MusicTrack>) -> Unit,
     onAddToPlaylist: (List<MusicTrack>, String) -> Unit,
@@ -1280,7 +1277,6 @@ private fun TrackList(
                             DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = { menuExpanded = false; onPlay(track) })
                             DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = { menuExpanded = false; onPlayNext(track) })
                             DropdownMenuItem(text = { Text("Añadir al final de la cola") }, onClick = { menuExpanded = false; onEnqueue(track) })
-                            DropdownMenuItem(text = { Text(if (track.isFavorite) "Quitar de favoritos" else "Añadir a favoritos") }, onClick = { menuExpanded = false; onFavorite(track) })
                             DropdownMenuItem(text = { Text("Editar metadatos") }, onClick = { menuExpanded = false; onEdit(track) })
                             if (allowRemoveFromPlaylist) DropdownMenuItem(text = { Text("Quitar de esta playlist") }, onClick = {
                                 menuExpanded = false
@@ -1310,10 +1306,6 @@ private fun TrackList(
                   selectedTracks.forEach(onEnqueue)
                   actionMessage = "Añadidas a la cola"
               }.padding(horizontal = 8.dp))
-              Box(Modifier.clickable {
-                  selectedTracks.forEach(onSetFavorite)
-                  actionMessage = "Marcadas como favoritas"
-              }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Bookmark, tint = AppAccent, active = true) }
               Box {
               Box(Modifier.clickable { playlistMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent) }
                   DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
@@ -2118,15 +2110,6 @@ private fun EmptyState(message: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(message, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
     }
-}
-
-private fun screenTitle(destination: Destination, playlist: MusicPlaylist?): String = when (destination) {
-    Destination.LIBRARY -> "Mi música"
-    Destination.FAVORITES -> "Favoritos"
-    Destination.QUEUE -> "Cola"
-    Destination.DOWNLOADS -> "Descargas"
-    Destination.PLAYER -> "Reproduciendo"
-    Destination.PLAYLIST -> playlist?.name ?: "Playlist"
 }
 
 private fun formatDuration(durationMs: Long): String {
