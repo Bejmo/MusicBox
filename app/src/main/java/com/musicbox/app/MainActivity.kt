@@ -188,6 +188,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     fun collapseFullPlayer() {
         destination = destinationBeforePlayer.takeIf { it != Destination.PLAYER } ?: Destination.LIBRARY
     }
+    fun closeDrawer() {
+        scope.launch { drawerState.close() }
+    }
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             runCatching { importer.import(uri) }
@@ -203,25 +206,38 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Text("MusicBox", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
                 DrawerEntry("Inicio", destination == Destination.PLAYER) {
                     if (playback.track == null) destination = Destination.LIBRARY else openFullPlayer()
+                    closeDrawer()
                 }
                 DrawerEntry("Mi música · ${tracks.size}", destination == Destination.LIBRARY) {
                     destination = Destination.LIBRARY
+                    closeDrawer()
                 }
                 if (favorites.isNotEmpty()) {
                     DrawerEntry("♥  Favoritos · ${favorites.size}", destination == Destination.FAVORITES) {
                         destination = Destination.FAVORITES
+                        closeDrawer()
                     }
                 }
-                DrawerEntry("☷  Cola", destination == Destination.QUEUE) { destination = Destination.QUEUE }
+                DrawerEntry("☷  Cola", destination == Destination.QUEUE) {
+                    destination = Destination.QUEUE
+                    closeDrawer()
+                }
                 DrawerEntry(
                     if (downloading) "↓  Descargas · En curso" else "↓  Descargas",
                     destination == Destination.DOWNLOADS,
-                ) { destination = Destination.DOWNLOADS }
+                ) {
+                    destination = Destination.DOWNLOADS
+                    closeDrawer()
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("PLAYLISTS", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
                     Text("＋", color = AppAccent, style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.clickable { newPlaylistName = ""; showCreatePlaylistDialog = true }.padding(horizontal = 8.dp))
+                        modifier = Modifier.clickable {
+                            newPlaylistName = ""
+                            showCreatePlaylistDialog = true
+                            closeDrawer()
+                        }.padding(horizontal = 8.dp))
                 }
                 playlists.forEach { playlist ->
                     val marker = if (playlist.sourcePlaylistId == null) "♫" else "▶"
@@ -233,6 +249,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         ) {
                             selectedPlaylist = playlist
                             destination = Destination.PLAYLIST
+                            closeDrawer()
                         }
                         if (playlist.sourcePlaylistId == null) {
                             Box {
@@ -246,10 +263,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                         renamedPlaylist = playlist.name
                                         playlistToRename = playlist
                                         playlistMenuTarget = null
+                                        closeDrawer()
                                     })
                                     DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = {
                                         playlistToDelete = playlist
                                         playlistMenuTarget = null
+                                        closeDrawer()
                                     })
                                 }
                             }
