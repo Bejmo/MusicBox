@@ -14,7 +14,11 @@ class DirectAudioDownloader {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
-    suspend fun download(audio: ResolvedYouTubeAudio, directory: File): File = withContext(Dispatchers.IO) {
+    suspend fun download(
+        audio: ResolvedYouTubeAudio,
+        directory: File,
+        onProgress: (downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _ -> },
+    ): File = withContext(Dispatchers.IO) {
         directory.mkdirs()
         val target = File(directory, "${audio.videoId}.m4a")
         val partial = File(directory, "${audio.videoId}.m4a.part")
@@ -37,6 +41,7 @@ class DirectAudioDownloader {
                 videoOutputPath = File(directory, "${audio.videoId}.video-unused").absolutePath,
                 audioOutputPath = partial.absolutePath,
                 audioOnly = true,
+                onProgress = onProgress,
                 )
             } catch (error: Exception) {
                 partial.delete()
@@ -52,7 +57,20 @@ class DirectAudioDownloader {
         val response = client.newCall(request).execute()
         try {
             check(response.isSuccessful) { "No se pudo descargar el audio (HTTP ${response.code})" }
-            response.body.byteStream().use { input -> partial.outputStream().use(input::copyTo) }
+            val totalBytes = response.body.contentLength().takeIf { it > 0L } ?: 0L
+            response.body.byteStream().use { input ->
+                partial.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var downloaded = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        downloaded += count
+                        onProgress(downloaded, totalBytes)
+                    }
+                }
+            }
             check(partial.length() > 0) { "YouTube devolvió un archivo vacío" }
             check(partial.renameTo(target)) { "No se pudo guardar el audio" }
             target

@@ -50,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -98,6 +99,9 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.YouTubeAudioResolver
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import com.musicbox.app.download.YouTubePlaylistService
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
@@ -156,6 +160,14 @@ class MainActivity : ComponentActivity() {
 private enum class Destination { LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, PLAYLIST }
 private enum class TrackListMode { LIBRARY, FAVORITES, LOCAL_PLAYLIST, YOUTUBE_PLAYLIST }
 private data class BottomNavItem(val icon: String, val label: String, val selected: Boolean, val onClick: () -> Unit)
+private data class DownloadQueueItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val status: String = "En espera",
+    val progress: Float? = null,
+    val error: String? = null,
+)
 
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -199,6 +211,30 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var downloadMessage by remember { mutableStateOf("") }
     var downloading by remember { mutableStateOf(false) }
+    val downloadQueueState = remember { MutableStateFlow<List<DownloadQueueItem>>(emptyList()) }
+    val downloadQueue by downloadQueueState.collectAsState()
+    val lastProgressUpdates = remember { ConcurrentHashMap<String, Long>() }
+    fun queueDownload(id: String, title: String, artist: String) {
+        downloadQueueState.update { current ->
+            if (current.any { it.id == id }) current else current + DownloadQueueItem(id, title, artist)
+        }
+    }
+    fun updateDownload(id: String, transform: (DownloadQueueItem) -> DownloadQueueItem) {
+        downloadQueueState.update { current -> current.map { if (it.id == id) transform(it) else it } }
+    }
+    fun reportDownloadProgress(id: String, downloaded: Long, total: Long) {
+        val now = System.currentTimeMillis()
+        val previous = lastProgressUpdates[id] ?: 0L
+        if (now - previous < 120 && downloaded < total) return
+        lastProgressUpdates[id] = now
+        updateDownload(id) {
+            it.copy(status = "Descargando…", progress = total.takeIf { it > 0L }?.let { size -> (downloaded.toFloat() / size).coerceIn(0f, 1f) })
+        }
+    }
+    fun completeDownload(id: String) {
+        downloadQueueState.update { current -> current.filterNot { it.id == id } }
+        lastProgressUpdates.remove(id)
+    }
     val deleteSelectedTracks: (List<MusicTrack>) -> Unit = { selected ->
         scope.launch {
             val ids = selected.map { it.id }.toSet()
@@ -446,7 +482,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onMove = player::moveInQueue,
                         onClear = player::clearQueue,
                     )
-                    Destination.DOWNLOADS -> DownloadsView(downloading, downloadMessage)
+                    Destination.DOWNLOADS -> DownloadsView(downloadQueue, downloading, downloadMessage)
                 }
                 }
             }
@@ -536,23 +572,44 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 Button(enabled = !downloading && youtubeUrl.isNotBlank(), onClick = {
                     scope.launch {
                         downloading = true
+                        var activeDownloadId: String? = null
                         try {
                             val playlistId = youtubePlaylistService.extractPlaylistId(youtubeUrl)
                             if (playlistId != null) {
-                                val playlist = playlistSynchronizer.sync(youtubeUrl) { downloadMessage = it }
+                                val playlist = playlistSynchronizer.sync(
+                                    sourceUrl = youtubeUrl,
+                                    onProgress = { downloadMessage = it },
+                                    onTrackQueued = ::queueDownload,
+                                    onTrackStatus = { id, status -> updateDownload(id) { it.copy(status = status) } },
+                                    onTrackProgress = ::reportDownloadProgress,
+                                    onTrackCompleted = ::completeDownload,
+                                    onTrackFailed = { id, message -> updateDownload(id) { it.copy(status = "Error", error = message) } },
+                                )
                                 selectedPlaylist = playlist
                                 destination = Destination.PLAYLIST
                             } else {
+                                val requestedId = youtubeUrl.substringAfterLast("v=").substringBefore('&').ifBlank { youtubeUrl }
+                                activeDownloadId = requestedId
+                                queueDownload(requestedId, "Preparando canción…", "")
+                                updateDownload(requestedId) { it.copy(status = "Resolviendo audio…") }
                                 downloadMessage = "Resolviendo audio con YouTube…"
                                 var resolved = youtubeResolver.resolve(youtubeUrl)
+                                updateDownload(requestedId) { it.copy(id = resolved.videoId, title = resolved.title, artist = resolved.artist, status = "Preparando audio…") }
+                                val downloadId = resolved.videoId
+                                activeDownloadId = downloadId
                                 val musicDirectory = File(context.filesDir, "music")
                                 val file = try {
-                                    audioDownloader.download(resolved, musicDirectory)
+                                    updateDownload(downloadId) { it.copy(status = "Descargando…") }
+                                    audioDownloader.download(resolved, musicDirectory) { bytes, total ->
+                                        reportDownloadProgress(downloadId, bytes, total)
+                                    }
                                 } catch (error: Exception) {
                                     if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
                                     downloadMessage = "Reintentando con una identidad nueva…"
                                     resolved = youtubeResolver.resolve(youtubeUrl, freshAttestation = true)
-                                    audioDownloader.download(resolved, musicDirectory)
+                                    audioDownloader.download(resolved, musicDirectory) { bytes, total ->
+                                        reportDownloadProgress(resolved.videoId, bytes, total)
+                                    }
                                 }
                                 repository.saveTrack(
                                     MusicTrack(
@@ -566,10 +623,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                         mimeType = resolved.mimeType,
                                     ),
                                 )
+                                completeDownload(downloadId)
                                 downloadMessage = "Descargada: ${resolved.title}"
                             }
                         } catch (error: Exception) {
                             downloadMessage = error.message ?: "No se pudo descargar el audio"
+                            activeDownloadId?.let { id -> updateDownload(id) { it.copy(status = "Error", error = downloadMessage) } }
                         } finally {
                             downloading = false
                         }
@@ -672,27 +731,52 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
 }
 
 @Composable
-private fun DownloadsView(isDownloading: Boolean, message: String) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (isDownloading) {
-            CircularProgressIndicator(color = AppAccent)
-            Text("Descarga en curso", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 20.dp))
+private fun DownloadsView(items: List<DownloadQueueItem>, isDownloading: Boolean, message: String) {
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            if (isDownloading) "Descargas · ${items.size} pendientes" else "Descargas",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        )
+        if (items.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(if (isDownloading) "Preparando la lista…" else "No hay canciones pendientes", style = MaterialTheme.typography.titleLarge)
+                if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
+            }
         } else {
-            Text(if (message.isBlank()) "No hay descargas activas" else "Estado de la última descarga",
-                style = MaterialTheme.typography.titleLarge)
-        }
-        if (message.isNotBlank()) {
-            Text(message, color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
-        }
-        if (isDownloading) {
-            Text("Puedes cerrar el cuadro de descarga; la tarea seguirá en esta pantalla.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
-                modifier = Modifier.padding(top = 16.dp))
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(items, key = { it.id }) { item ->
+                    Surface(color = AppSurface, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (item.artist.isNotBlank()) Text(item.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.error ?: item.status, color = if (item.error != null) MaterialTheme.colorScheme.error else Color.LightGray,
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                item.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodySmall) }
+                            }
+                            val progress = item.progress
+                            if (progress == null) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
+                            } else {
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
+                            }
+                        }
+                    }
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            if (isDownloading) Text("Las canciones completadas desaparecen de esta lista automáticamente.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
     }
 }
