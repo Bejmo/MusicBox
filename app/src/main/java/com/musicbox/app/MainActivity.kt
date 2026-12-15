@@ -316,7 +316,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         mode = TrackListMode.LIBRARY,
                         tracks = tracks,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
@@ -333,7 +333,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         mode = TrackListMode.FAVORITES,
                         tracks = favorites,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
@@ -356,7 +356,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
                                 tracks = playlistTracks,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback) },
+                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
                                 onAddTracks = { showAddTracksDialog = true },
                                 onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                                 onRefreshPlaylist = { youtubeUrl = playlist.sourceUrl.orEmpty(); downloadMessage = ""; showDownloadDialog = true },
@@ -426,6 +426,8 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         track = playback.track!!,
                         positionMs = playback.positionMs,
                         onRestore = { miniPlayerCollapsed = false },
+                        onPrevious = player::skipToPrevious,
+                        onNext = player::skipToNext,
                     )
                 } else {
                     MiniPlayer(
@@ -982,10 +984,12 @@ private fun ListPlayerFooter(
     onCollapse: () -> Unit,
     onRestore: () -> Unit,
     onToggle: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val track = playback.track ?: return
     if (isCollapsed) {
-        CollapsedPlayerStrip(track, playback.positionMs, onRestore)
+        CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
     } else {
         MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle)
     }
@@ -1123,7 +1127,13 @@ private fun MiniPlayer(
 }
 
 @Composable
-private fun CollapsedPlayerStrip(track: MusicTrack, positionMs: Long, onRestore: () -> Unit) {
+private fun CollapsedPlayerStrip(
+    track: MusicTrack,
+    positionMs: Long,
+    onRestore: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
     val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
@@ -1133,6 +1143,10 @@ private fun CollapsedPlayerStrip(track: MusicTrack, positionMs: Long, onRestore:
             Artwork(track, 30)
             Text(track.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            Text("|◀", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp))
+            Text("▶|", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp))
             Text("⌃", color = AppAccent, style = MaterialTheme.typography.titleMedium)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
