@@ -44,6 +44,7 @@ data class PlaybackQueueEntry(
     val trackId: String,
     val sourcePlaylistId: String?,
     @ColumnInfo(defaultValue = "'LIBRARY'") val sourceType: String = PlaybackSource.LIBRARY,
+    @ColumnInfo(defaultValue = "0") val isCompleted: Boolean = false,
 )
 
 @Entity(tableName = "playback_session")

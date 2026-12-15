@@ -87,6 +87,7 @@ import com.musicbox.app.download.YouTubeAudioResolver
 import com.musicbox.app.download.YouTubePlaylistService
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
+import com.musicbox.app.player.QueuedTrack
 import com.musicbox.app.player.RepeatMode
 import com.musicbox.app.player.SleepTimerMode
 import kotlinx.coroutines.launch
@@ -409,7 +410,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         ::collapseFullPlayer,
                     )
                     Destination.QUEUE -> QueueView(
-                        playback.queue.map { it.track },
+                        playback.queue,
                         currentTrackId = playback.track?.id,
                         currentQueueIndex = playback.queueCursor,
                         onPlay = player::playQueueItem,
@@ -1393,7 +1394,7 @@ private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onC
 
 @Composable
 private fun QueueView(
-    tracks: List<MusicTrack>,
+    queue: List<QueuedTrack>,
     currentTrackId: String?,
     currentQueueIndex: Int,
     onPlay: (String) -> Unit,
@@ -1401,20 +1402,25 @@ private fun QueueView(
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
 ) {
-    if (tracks.isEmpty()) {
-        EmptyState("La cola está vacía. Añade canciones desde el menú de una canción.")
+    val pendingEntries = queue.mapIndexedNotNull { index, item ->
+        if (item.isCompleted) null else index to item
+    }
+    if (pendingEntries.isEmpty()) {
+        EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
         return
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${tracks.size} canciones", modifier = Modifier.weight(1f), color = Color.LightGray)
+            Text("${pendingEntries.size} pendientes", modifier = Modifier.weight(1f), color = Color.LightGray)
             Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
         }
         LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }) { _, entry ->
+                val (queueIndex, queuedTrack) = entry
+                val track = queuedTrack.track
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (track.id == currentTrackId && index == currentQueueIndex) AppAccent.copy(alpha = 0.35f) else AppSurface)
+                        .background(if (track.id == currentTrackId && queueIndex == currentQueueIndex) AppAccent.copy(alpha = 0.35f) else AppSurface)
                         .clickable { onPlay(track.id) }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

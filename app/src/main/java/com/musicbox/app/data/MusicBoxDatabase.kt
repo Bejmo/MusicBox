@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {
@@ -59,6 +59,18 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                 }
             }
 
+        private val MIGRATION_5_6 =
+            object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE playback_queue ADD COLUMN isCompleted INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL(
+                        "UPDATE playback_queue SET isCompleted = 1 WHERE position < COALESCE(" +
+                            "(SELECT position FROM playback_queue WHERE trackId = (SELECT currentTrackId FROM playback_session WHERE id = 1)), " +
+                            "(SELECT manualQueueCursor + 1 FROM playback_session WHERE id = 1), 0)",
+                    )
+                }
+            }
+
         @Volatile
         private var instance: MusicBoxDatabase? = null
 
@@ -68,7 +80,7 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicBoxDatabase::class.java,
                     "musicbox.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
     }
 }
