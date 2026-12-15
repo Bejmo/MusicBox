@@ -16,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedContent
@@ -52,25 +55,36 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
@@ -91,6 +105,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
@@ -170,6 +185,7 @@ private data class DownloadQueueItem(
     val error: String? = null,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
     val tracks by repository.tracks.collectAsState(initial = emptyList())
@@ -201,6 +217,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var reorderingPlaylists by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
@@ -472,10 +489,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     }) {
                         Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Downloads) }
                     }
-                    Spacer(Modifier.size(8.dp))
-                    Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable { importAudio.launch(arrayOf("audio/*")) }) {
-                        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add) }
-                    }
                 }
             }
 
@@ -503,7 +516,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
@@ -521,7 +534,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
                         onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
@@ -545,7 +558,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext) },
+                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, { showQueueSheet = true }) },
                                 onAddTracks = { showAddTracksDialog = true },
                                 onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                                 onRefreshPlaylist = { youtubeUrl = playlist.sourceUrl.orEmpty(); downloadMessage = ""; showDownloadDialog = true },
@@ -638,6 +651,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             onToggle = player::togglePlayback,
                             onPrevious = player::skipToPrevious,
                             onNext = player::skipToNext,
+                            onShowQueue = { showQueueSheet = true },
                         )
                     }
                 }
@@ -665,6 +679,25 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             onSetTimer = { mode, deadline -> player.setSleepTimer(mode, deadline); showSleepTimerDialog = false },
             onCancelTimer = { player.cancelSleepTimer(); showSleepTimerDialog = false },
         )
+    }
+
+    if (showQueueSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQueueSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+            containerColor = AppSurface,
+        ) {
+            QueueView(
+                queue = playback.queue,
+                currentTrackId = playback.track?.id,
+                currentQueueIndex = playback.queueCursor,
+                onPlay = { trackId -> player.playQueueItem(trackId); showQueueSheet = false },
+                onRemove = player::removeFromQueue,
+                onMove = player::moveInQueue,
+                onClear = player::clearQueue,
+                maxHeight = 560.dp,
+            )
+        }
     }
 
     if (showDownloadDialog) {
@@ -914,6 +947,7 @@ private fun DrawerEntry(
 private enum class TrackSort { ORIGINAL, TITLE, ARTIST, ALBUM, YEAR, DURATION, RECENT }
 private enum class TrackGroup { NONE, ARTIST, ALBUM, YEAR }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackList(
     title: String,
@@ -954,14 +988,16 @@ private fun TrackList(
     var moreMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var actionMessage by remember { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
-    val visibleTracks = tracks
-        .filter { track ->
+    val visibleTracks = remember(tracks, query, sort) {
+        tracks.filter { track ->
             val term = query.trim().lowercase()
             term.isEmpty() || listOf(track.title, track.artist, track.album, track.year?.toString().orEmpty())
                 .any { it.lowercase().contains(term) }
-        }
-        .let { filtered ->
+        }.let { filtered ->
             when (sort) {
                 TrackSort.ORIGINAL -> filtered
                 TrackSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
@@ -972,14 +1008,18 @@ private fun TrackList(
                 TrackSort.RECENT -> filtered.sortedByDescending { it.addedAt }
             }
         }
-    val groupedTracks = when (group) {
-        TrackGroup.NONE -> listOf("" to visibleTracks)
-        TrackGroup.ARTIST -> visibleTracks.groupBy { it.artist.ifBlank { "Artista desconocido" } }.toList()
-        TrackGroup.ALBUM -> visibleTracks.groupBy { it.album.ifBlank { "Álbum desconocido" } }.toList()
-        TrackGroup.YEAR -> visibleTracks.groupBy { it.year?.toString() ?: "Año desconocido" }.toList()
     }
-    val selectedVisibleTracks = visibleTracks.filter { it.id in selectedIds }
-    val selectedTracks = tracks.filter { it.id in selectedIds }
+    val groupedTracks = remember(visibleTracks, group) {
+        when (group) {
+            TrackGroup.NONE -> listOf("" to visibleTracks)
+            TrackGroup.ARTIST -> visibleTracks.groupBy { it.artist.ifBlank { "Artista desconocido" } }.toList()
+            TrackGroup.ALBUM -> visibleTracks.groupBy { it.album.ifBlank { "Álbum desconocido" } }.toList()
+            TrackGroup.YEAR -> visibleTracks.groupBy { it.year?.toString() ?: "Año desconocido" }.toList()
+        }
+    }
+    val selectedIdsSnapshot = selectedIds.toSet()
+    val selectedVisibleTracks = remember(visibleTracks, selectedIdsSnapshot) { visibleTracks.filter { it.id in selectedIdsSnapshot } }
+    val selectedTracks = remember(tracks, selectedIdsSnapshot) { tracks.filter { it.id in selectedIdsSnapshot } }
 
     Column(Modifier.fillMaxSize()) {
       if (tracks.isEmpty()) {
@@ -987,8 +1027,8 @@ private fun TrackList(
             Text(emptyText, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
         }
       } else {
-      LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-        item(key = "list-controls") {
+      LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+        item(key = "list-controls", contentType = "controls") {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
                     Text("$title · ${visibleTracks.size}", modifier = Modifier.weight(1f), color = Color.LightGray)
@@ -1006,19 +1046,46 @@ private fun TrackList(
             }
       }
         if (visibleTracks.isEmpty()) {
-            item(key = "no-search-results") { Text("No hay coincidencias", color = Color.Gray, modifier = Modifier.padding(16.dp)) }
+            item(key = "no-search-results", contentType = "empty") { Text("No hay coincidencias", color = Color.Gray, modifier = Modifier.padding(16.dp)) }
         }
         groupedTracks.forEach { (groupTitle, groupTracks) ->
             if (groupTitle.isNotBlank()) {
-                item(key = "group-$groupTitle") {
+                item(key = "group-$groupTitle", contentType = "group") {
                     Text(groupTitle, style = MaterialTheme.typography.titleSmall, color = AppAccent, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
                 }
             }
-            items(groupTracks, key = { it.id }) { track ->
+            items(groupTracks, key = { it.id }, contentType = { "track" }) { track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
                 val isCurrentTrack = track.id == currentTrackId
+                val swipeState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value == SwipeToDismissBoxValue.EndToStart) {
+                            onEnqueue(track)
+                            scope.launch { snackbarHostState.showSnackbar("Añadida a la cola") }
+                        }
+                        false
+                    },
+                )
+                SwipeToDismissBox(
+                    state = swipeState,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    enableDismissFromStartToEnd = false,
+                    backgroundContent = { direction ->
+                        if (direction == SwipeToDismissBoxValue.EndToStart) {
+                            Row(
+                                Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Añadir a cola", color = AppAccent, style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.size(10.dp))
+                                MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
+                            }
+                        }
+                    },
+                ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(when {
                             track.id in selectedIds -> AppAccent.copy(alpha = 0.32f)
                             isCurrentTrack -> AppAccent.copy(alpha = 0.24f)
@@ -1072,6 +1139,7 @@ private fun TrackList(
                             if (!selectionMode) DropdownMenuItem(text = { Text("Seleccionar") }, onClick = { menuExpanded = false; selectionMode = true; selectedIds.add(track.id) })
                         }
                     }
+                }
                 }
             }
         }
@@ -1182,6 +1250,7 @@ private fun TrackList(
               }
           }
       }
+      SnackbarHost(hostState = snackbarHostState, modifier = Modifier.fillMaxWidth())
     }
     if (confirmDelete) {
         AlertDialog(
@@ -1211,6 +1280,7 @@ private fun ListPlayerFooter(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onShowQueue: () -> Unit,
 ) {
     val track = playback.track ?: return
     AnimatedContent(
@@ -1229,7 +1299,7 @@ private fun ListPlayerFooter(
         if (collapsed) {
             CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
         } else {
-            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext)
+            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext, onShowQueue)
         }
     }
 }
@@ -1381,9 +1451,10 @@ private fun MiniPlayer(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onShowQueue: () -> Unit = onOpen,
 ) {
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnShowQueue by rememberUpdatedState(onShowQueue)
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
     Column(
@@ -1398,7 +1469,7 @@ private fun MiniPlayer(
                         onVerticalDrag = { _, amount -> dragDistance += amount },
                         onDragEnd = {
                             when {
-                                dragDistance <= -dragThreshold -> currentOnOpen()
+                                dragDistance <= -dragThreshold -> currentOnShowQueue()
                                 dragDistance >= dragThreshold -> currentOnCollapse()
                             }
                             dragDistance = 0f
@@ -1495,7 +1566,7 @@ private fun FullPlayer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-            key(track.id) { Artwork(track, 300) }
+        key(track.id) { Artwork(track, 340) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(track.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.padding(top = 8.dp))
@@ -1687,6 +1758,7 @@ private fun QueueView(
     onRemove: (String) -> Unit,
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
+    maxHeight: Dp? = null,
 ) {
     val pendingEntries = queue.mapIndexedNotNull { index, item ->
         if (item.isCompleted) null else index to item
@@ -1695,18 +1767,34 @@ private fun QueueView(
         EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
         return
     }
-    Column(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    val dragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().then(if (maxHeight == null) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${pendingEntries.size} pendientes", modifier = Modifier.weight(1f), color = Color.LightGray)
+            Column(Modifier.weight(1f)) {
+                Text("Cola", style = MaterialTheme.typography.titleLarge)
+                Text("${pendingEntries.size} pendientes", color = Color.LightGray)
+            }
             Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
         }
-        LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }) { _, entry ->
+        LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
                 val (queueIndex, queuedTrack) = entry
                 val track = queuedTrack.track
+                var dragDistance by remember(track.id) { mutableFloatStateOf(0f) }
+                var dragIndex by remember(track.id) { mutableIntStateOf(pendingIndex) }
+                var isDragging by remember(track.id) { mutableStateOf(false) }
+                LaunchedEffect(pendingIndex, isDragging) {
+                    if (!isDragging) dragIndex = pendingIndex
+                }
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (track.id == currentTrackId && queueIndex == currentQueueIndex) AppAccent.copy(alpha = 0.35f) else AppSurface)
+                    Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
+                        .background(when {
+                            isDragging -> AppAccent.copy(alpha = 0.3f)
+                            track.id == currentTrackId && queueIndex == currentQueueIndex -> AppAccent.copy(alpha = 0.35f)
+                            else -> AppSurface
+                        })
                         .clickable { onPlay(track.id) }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1716,9 +1804,52 @@ private fun QueueView(
                         Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
-                    Column {
-                        Box(Modifier.clickable { onMove(track.id, -1) }.padding(horizontal = 6.dp)) { MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 18.dp) }
-                        Box(Modifier.clickable { onMove(track.id, 1) }.padding(horizontal = 6.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 18.dp) }
+                    Box(
+                        Modifier.size(42.dp)
+                            .pointerInput(track.id, pendingEntries.size, dragThresholdPx) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        isDragging = true
+                                        dragIndex = pendingIndex
+                                        dragDistance = 0f
+                                    },
+                                    onDragEnd = {
+                                        isDragging = false
+                                        dragDistance = 0f
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        dragDistance = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragDistance += amount.y
+                                        while (dragDistance >= dragThresholdPx && dragIndex < pendingEntries.lastIndex) {
+                                            onMove(track.id, 1)
+                                            dragIndex++
+                                            dragDistance -= dragThresholdPx
+                                        }
+                                        while (dragDistance <= -dragThresholdPx && dragIndex > 0) {
+                                            onMove(track.id, -1)
+                                            dragIndex--
+                                            dragDistance += dragThresholdPx
+                                        }
+                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == track.id }
+                                        when {
+                                            itemInfo != null && itemInfo.offset < listState.layoutInfo.viewportStartOffset + dragThresholdPx -> {
+                                                scope.launch { listState.scrollBy(-dragThresholdPx) }
+                                            }
+                                            itemInfo != null && itemInfo.offset + itemInfo.size > listState.layoutInfo.viewportEndOffset - dragThresholdPx -> {
+                                                scope.launch { listState.scrollBy(dragThresholdPx) }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            .semantics { contentDescription = "Mantén pulsado y arrastra para reordenar"; role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (isDragging) AppAccent else Color.LightGray, size = 24.dp)
                     }
                 }
             }
