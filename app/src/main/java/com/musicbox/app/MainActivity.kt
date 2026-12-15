@@ -1096,17 +1096,15 @@ private fun TrackList(
                     state = swipeState,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     enableDismissFromStartToEnd = false,
-                    backgroundContent = { direction ->
-                        if (direction == SwipeToDismissBoxValue.EndToStart) {
-                            Row(
-                                Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Añadir a cola", color = AppAccent, style = MaterialTheme.typography.labelLarge)
-                                Spacer(Modifier.size(10.dp))
-                                MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
-                            }
+                    backgroundContent = {
+                        Row(
+                            Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Añadir a cola", color = AppAccent, style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.size(10.dp))
+                            MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
                         }
                     },
                 ) {
