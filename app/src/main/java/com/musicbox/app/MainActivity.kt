@@ -437,6 +437,8 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onOpen = ::openFullPlayer,
                         onCollapse = { miniPlayerCollapsed = true },
                         onToggle = player::togglePlayback,
+                        onPrevious = player::skipToPrevious,
+                        onNext = player::skipToNext,
                     )
                 }
             }
@@ -991,7 +993,7 @@ private fun ListPlayerFooter(
     if (isCollapsed) {
         CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
     } else {
-        MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle)
+        MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext)
     }
 }
 
@@ -1084,6 +1086,8 @@ private fun MiniPlayer(
     onOpen: () -> Unit,
     onCollapse: () -> Unit,
     onToggle: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val currentOnOpen by rememberUpdatedState(onOpen)
@@ -1118,7 +1122,11 @@ private fun MiniPlayer(
                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Text("|◀", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp))
             Button(onClick = onToggle, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) { Text(if (isPlaying) "Ⅱ" else "▶") }
+            Text("▶|", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp))
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))

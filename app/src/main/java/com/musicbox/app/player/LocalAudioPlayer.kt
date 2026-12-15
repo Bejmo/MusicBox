@@ -336,7 +336,6 @@ class LocalAudioPlayer private constructor(
         autoSourcePlaylistId: String?,
         autoAnchorTrackId: String?,
     ) {
-        ensurePlaybackServiceStarted()
         this.autoAnchorTrackId = autoAnchorTrackId
         mutableState.value = mutableState.value.copy(
             track = track,
@@ -350,6 +349,7 @@ class LocalAudioPlayer private constructor(
         player.setMediaItem(mediaItem(track))
         player.prepare()
         player.playWhenReady = true
+        ensurePlaybackServiceStarted()
         persistCurrentState(positionMs = 0L)
     }
 
@@ -357,8 +357,8 @@ class LocalAudioPlayer private constructor(
         if (player.isPlaying) {
             player.pause()
         } else if (player.currentMediaItem != null) {
-            ensurePlaybackServiceStarted()
             player.play()
+            ensurePlaybackServiceStarted()
         }
     }
 
