@@ -30,12 +30,12 @@ class MusicPlaybackService : MediaSessionService() {
         val previousButton = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
             .setDisplayName("Anterior")
             .setSessionCommand(previousCommand)
-            .setSlots(intArrayOf(CommandButton.SLOT_BACK))
+            .setSlots(CommandButton.SLOT_BACK)
             .build()
         val nextButton = CommandButton.Builder(CommandButton.ICON_NEXT)
             .setDisplayName("Siguiente")
             .setSessionCommand(nextCommand)
-            .setSlots(intArrayOf(CommandButton.SLOT_FORWARD))
+            .setSlots(CommandButton.SLOT_FORWARD)
             .build()
         val openApp = PendingIntent.getActivity(
             this,
