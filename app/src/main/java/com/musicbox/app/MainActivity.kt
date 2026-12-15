@@ -186,6 +186,13 @@ private data class DownloadQueueItem(
     val error: String? = null,
 )
 
+@Composable
+private fun EmptyState(message: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(message, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
+    }
+}
+
 private fun screenTitle(destination: Destination, playlist: MusicPlaylist?): String = when (destination) {
     Destination.LIBRARY -> "Mi música"
     Destination.FAVORITES -> "Favoritos"
@@ -2102,13 +2109,6 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
                 Text("♫", style = if (sizeDp > 100) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium, color = AppAccent)
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyState(message: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
     }
 }
 
