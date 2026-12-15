@@ -617,6 +617,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         player::toggleShuffle,
                         player::cycleRepeatMode,
                         ::collapseFullPlayer,
+                        onShowQueue = { showQueueSheet = true },
                     )
                     Destination.QUEUE -> QueueView(
                         playback.queue,
@@ -720,6 +721,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
 
     if (showDownloadDialog) {
         AlertDialog(
+            modifier = Modifier.fillMaxWidth(),
             onDismissRequest = { showDownloadDialog = false },
             title = { Text("Descargar de YouTube") },
             text = {
@@ -727,6 +729,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     OutlinedTextField(
                         value = youtubeUrl,
                         onValueChange = { youtubeUrl = it },
+                        modifier = Modifier.fillMaxWidth(),
                         label = { Text("Enlace de vídeo o playlist") },
                         singleLine = true,
                     )
@@ -1582,6 +1585,7 @@ private fun FullPlayer(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onCollapse: () -> Unit,
+    onShowQueue: () -> Unit,
 ) {
     if (track == null) {
         EmptyState("Reproduce una canción para abrir el reproductor")
@@ -1589,6 +1593,7 @@ private fun FullPlayer(
     }
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentOnShowQueue by rememberUpdatedState(onShowQueue)
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
@@ -1600,7 +1605,10 @@ private fun FullPlayer(
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, amount -> dragDistance += amount },
                     onDragEnd = {
-                        if (dragDistance >= dragThreshold) currentOnCollapse()
+                        when {
+                            dragDistance >= dragThreshold -> currentOnCollapse()
+                            dragDistance <= -dragThreshold -> currentOnShowQueue()
+                        }
                         dragDistance = 0f
                     },
                     onDragCancel = { dragDistance = 0f },
@@ -1995,7 +2003,54 @@ private fun loadArtworkBitmap(context: android.content.Context, track: MusicTrac
         sampleSize *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val isYouTubeArtwork = uri?.host?.endsWith("ytimg.com") == true ||
+        (uri == null && track.id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    return if (isYouTubeArtwork) cropYouTubeArtwork(decoded) else decoded
+}
+
+private fun cropYouTubeArtwork(bitmap: Bitmap): Bitmap {
+    var left = 0
+    var top = 0
+    var right = bitmap.width
+    var bottom = bitmap.height
+    val maxTrimX = (bitmap.width * 0.24f).toInt()
+    val maxTrimY = (bitmap.height * 0.24f).toInt()
+
+    fun nearlyUniformEdge(isRow: Boolean, edge: Int, start: Int, end: Int): Boolean {
+        val length = end - start
+        if (length <= 0) return false
+        val reference = if (isRow) bitmap.getPixel(start, edge) else bitmap.getPixel(edge, start)
+        val step = (length / 72).coerceAtLeast(1)
+        var matches = 0
+        var samples = 0
+        var position = start
+        while (position < end) {
+            val color = if (isRow) bitmap.getPixel(position, edge) else bitmap.getPixel(edge, position)
+            val difference = maxOf(
+                kotlin.math.abs(android.graphics.Color.red(color) - android.graphics.Color.red(reference)),
+                kotlin.math.abs(android.graphics.Color.green(color) - android.graphics.Color.green(reference)),
+                kotlin.math.abs(android.graphics.Color.blue(color) - android.graphics.Color.blue(reference)),
+            )
+            if (difference <= 18) matches++
+            samples++
+            position += step
+        }
+        return samples > 0 && matches.toFloat() / samples >= 0.94f
+    }
+
+    while (top < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, top, left, right)) top++
+    while (bitmap.height - bottom < maxTrimY && bottom - top > bitmap.height * 0.52f && nearlyUniformEdge(true, bottom - 1, left, right)) bottom--
+    while (left < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, left, top, bottom)) left++
+    while (bitmap.width - right < maxTrimX && right - left > bitmap.width * 0.52f && nearlyUniformEdge(false, right - 1, top, bottom)) right--
+
+    val contentWidth = right - left
+    val contentHeight = bottom - top
+    val side = minOf(contentWidth, contentHeight)
+    if (side <= 0) return bitmap
+    val cropLeft = left + (contentWidth - side) / 2
+    val cropTop = top + (contentHeight - side) / 2
+    return Bitmap.createBitmap(bitmap, cropLeft, cropTop, side, side)
 }
 
 @Composable

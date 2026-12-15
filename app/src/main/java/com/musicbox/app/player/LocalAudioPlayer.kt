@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -89,7 +91,16 @@ class LocalAudioPlayer private constructor(
     private val context: Context,
     private val repository: MusicLibraryRepository,
 ) : Player.Listener {
-    private val player = ExoPlayer.Builder(context.applicationContext).build()
+    private val player = ExoPlayer.Builder(context.applicationContext).build().apply {
+        setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true,
+        )
+        setHandleAudioBecomingNoisy(true)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
     private val restorationComplete = CompletableDeferred<Unit>()
