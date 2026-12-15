@@ -369,10 +369,18 @@ class LocalAudioPlayer(
         scope.launch {
             val source = repository.sourceTracks(current.currentSourceType, current.currentSourcePlaylistId)
             val currentIndex = source.indexOfFirst { it.id == current.track?.id }
-            val previous = source.getOrNull(currentIndex - 1)
+            val previous = when {
+                currentIndex > 0 -> source.getOrNull(currentIndex - 1)
+                currentIndex == 0 && current.repeatMode == RepeatMode.ALL -> source.lastOrNull()
+                else -> null
+            }
             if (previous != null) {
+                val nextAnchor = if (
+                    current.currentSourceType == current.autoSourceType &&
+                    current.currentSourcePlaylistId == current.autoSourcePlaylistId
+                ) previous.id else autoAnchorTrackId
                 startTrack(previous, current.currentSourceType, current.currentSourcePlaylistId,
-                    current.autoSourceType, current.autoSourcePlaylistId, autoAnchorTrackId)
+                    current.autoSourceType, current.autoSourcePlaylistId, nextAnchor)
             } else {
                 seekTo(0L)
             }
