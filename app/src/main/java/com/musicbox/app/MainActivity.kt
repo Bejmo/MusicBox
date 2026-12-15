@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +69,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.LocalAudioImporter
@@ -81,6 +86,7 @@ import com.musicbox.app.download.YouTubeAudioResolver
 import com.musicbox.app.download.YouTubePlaylistService
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
+import com.musicbox.app.player.RepeatMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -366,10 +372,14 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         playback.track,
                         playback.isPlaying,
                         playback.positionMs,
+                        playback.repeatMode,
+                        playback.shuffleEnabled,
                         player::togglePlayback,
                         player::skipToPrevious,
                         player::skipToNext,
                         player::seekTo,
+                        player::toggleShuffle,
+                        player::cycleRepeatMode,
                         ::collapseFullPlayer,
                     )
                     Destination.QUEUE -> QueueView(
@@ -1111,10 +1121,14 @@ private fun FullPlayer(
     track: MusicTrack?,
     isPlaying: Boolean,
     positionMs: Long,
+    repeatMode: RepeatMode,
+    shuffleEnabled: Boolean,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onCollapse: () -> Unit,
 ) {
     if (track == null) {
@@ -1169,15 +1183,48 @@ private fun FullPlayer(
                 Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-            Text("⤨", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            PlaybackModeButton(
+                icon = "⤨",
+                label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
+                active = shuffleEnabled,
+                onClick = onToggleShuffle,
+            )
             Text("|◀", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray, modifier = Modifier.clickable(onClick = onPrevious))
             Button(onClick = onToggle, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), shape = RoundedCornerShape(50)) {
                 Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             }
             Text("▶|", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray, modifier = Modifier.clickable(onClick = onNext))
-            Text("↻", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray)
+            PlaybackModeButton(
+                icon = if (repeatMode == RepeatMode.ONE) "↻¹" else "↻",
+                label = when (repeatMode) {
+                    RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir canción"
+                    RepeatMode.ONE -> "Repetir canción; cambiar a repetir playlist"
+                    RepeatMode.ALL -> "Repetir playlist; desactivar repetición"
+                },
+                active = repeatMode != RepeatMode.OFF,
+                onClick = onCycleRepeat,
+            )
         }
+    }
+}
+
+@Composable
+private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            icon,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (active) AppAccent else Color.LightGray,
+        )
     }
 }
 
