@@ -363,7 +363,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         playback.repeatMode,
     ) {
         val neighbors = player.artworkNeighborTracks()
-        neighbors.lastOrNull()?.let { preloadArtworkBitmap(context, it, 640) }
+        if (neighbors.isNotEmpty()) {
+            preloadArtworkBitmap(context, neighbors.last(), 640)
+        }
         neighbors.dropLast(1).forEach { preloadArtworkBitmap(context, it, 640) }
     }
     fun closeDrawer() {
