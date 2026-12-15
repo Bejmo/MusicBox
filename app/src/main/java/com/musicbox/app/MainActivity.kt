@@ -33,6 +33,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -145,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Destination { LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, PLAYLIST }
 private enum class TrackListMode { LIBRARY, FAVORITES, LOCAL_PLAYLIST, YOUTUBE_PLAYLIST }
+private data class BottomNavItem(val icon: String, val label: String, val selected: Boolean, val onClick: () -> Unit)
 
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -176,6 +184,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var miniPlayerCollapsed by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
     var playlistMenuTarget by remember { mutableStateOf<MusicPlaylist?>(null) }
@@ -219,38 +228,16 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = AppSurface) {
-                Text("MusicBox", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
-                DrawerEntry("Inicio", destination == Destination.PLAYER) {
-                    if (playback.track == null) destination = Destination.LIBRARY else openFullPlayer()
-                    closeDrawer()
-                }
-                DrawerEntry("Mi música · ${tracks.size}", destination == Destination.LIBRARY) {
-                    destination = Destination.LIBRARY
-                    closeDrawer()
-                }
+                Text("Playlists", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
                 if (favorites.isNotEmpty()) {
                     DrawerEntry("♥  Favoritos · ${favorites.size}", destination == Destination.FAVORITES) {
                         destination = Destination.FAVORITES
                         closeDrawer()
                     }
                 }
-                DrawerEntry(
-                    "☷  Cola · ${playback.queue.count { !it.isCompleted }}",
-                    destination == Destination.QUEUE,
-                ) {
-                    destination = Destination.QUEUE
-                    closeDrawer()
-                }
-                DrawerEntry(
-                    if (downloading) "↓  Descargas · En curso" else "↓  Descargas",
-                    destination == Destination.DOWNLOADS,
-                ) {
-                    destination = Destination.DOWNLOADS
-                    closeDrawer()
-                }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PLAYLISTS", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
+                    Text("Tus listas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
                     Text("＋", color = AppAccent, style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.clickable {
                             newPlaylistName = ""
@@ -259,10 +246,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         }.padding(horizontal = 8.dp))
                 }
                 playlists.forEach { playlist ->
-                    val marker = if (playlist.sourcePlaylistId == null) "♫" else "▶"
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PlaylistTypeIcon(isYouTube = playlist.sourcePlaylistId != null)
                         DrawerEntry(
-                            "$marker  ${playlist.name}",
+                            playlist.name,
                             destination == Destination.PLAYLIST && selectedPlaylist?.id == playlist.id,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -314,6 +301,15 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (playback.track != null) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = if (playback.sleepTimerMode == SleepTimerMode.OFF) AppSurface else AppAccent.copy(alpha = 0.3f), modifier = Modifier.clickable {
+                        showSleepTimerDialog = true
+                    }) {
+                        Text("⏱", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge,
+                            color = if (playback.sleepTimerMode == SleepTimerMode.OFF) Color.White else AppAccent)
+                    }
+                    Spacer(Modifier.size(8.dp))
+                }
                 if (destination !in setOf(Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
                     Surface(shape = RoundedCornerShape(12.dp), color = AppSurface, modifier = Modifier.clickable {
                         youtubeUrl = selectedPlaylist?.sourceUrl.orEmpty()
@@ -330,7 +326,23 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (destination) {
+                AnimatedContent(
+                    targetState = destination,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        when {
+                            targetState == Destination.PLAYER ->
+                                (fadeIn(tween(220)) + slideInVertically(tween(260)) { it }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 5 })
+                            initialState == Destination.PLAYER ->
+                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 5 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(260)) { it })
+                            else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        }
+                    },
+                    label = "screen-transition",
+                ) { screen ->
+                when (screen) {
                     Destination.LIBRARY -> TrackList(
                         title = "${tracks.size} canciones",
                         mode = TrackListMode.LIBRARY,
@@ -415,16 +427,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         playback.positionMs,
                         playback.repeatMode,
                         playback.shuffleEnabled,
-                        playback.sleepTimerMode,
-                        playback.sleepTimerDeadlineMs,
                         player::togglePlayback,
                         player::skipToPrevious,
                         player::skipToNext,
                         player::seekTo,
                         player::toggleShuffle,
                         player::cycleRepeatMode,
-                        player::setSleepTimer,
-                        player::cancelSleepTimer,
                         ::collapseFullPlayer,
                     )
                     Destination.QUEUE -> QueueView(
@@ -438,31 +446,67 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     )
                     Destination.DOWNLOADS -> DownloadsView(downloading, downloadMessage)
                 }
+                }
             }
 
             if (playback.track != null && destination !in setOf(Destination.PLAYER, Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
-                if (miniPlayerCollapsed) {
-                    CollapsedPlayerStrip(
-                        track = playback.track!!,
-                        positionMs = playback.positionMs,
-                        onRestore = { miniPlayerCollapsed = false },
-                        onPrevious = player::skipToPrevious,
-                        onNext = player::skipToNext,
-                    )
-                } else {
-                    MiniPlayer(
-                        track = playback.track!!,
-                        isPlaying = playback.isPlaying,
-                        positionMs = playback.positionMs,
-                        onOpen = ::openFullPlayer,
-                        onCollapse = { miniPlayerCollapsed = true },
-                        onToggle = player::togglePlayback,
-                        onPrevious = player::skipToPrevious,
-                        onNext = player::skipToNext,
-                    )
+                AnimatedContent(
+                    targetState = miniPlayerCollapsed,
+                    transitionSpec = {
+                        if (targetState) {
+                            (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 3 })
+                        } else {
+                            (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 3 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically(tween(180)) { it / 2 })
+                        }
+                    },
+                    label = "bottom-player-fold",
+                ) { collapsed ->
+                    if (collapsed) {
+                        CollapsedPlayerStrip(
+                            track = playback.track!!,
+                            positionMs = playback.positionMs,
+                            onRestore = { miniPlayerCollapsed = false },
+                            onPrevious = player::skipToPrevious,
+                            onNext = player::skipToNext,
+                        )
+                    } else {
+                        MiniPlayer(
+                            track = playback.track!!,
+                            isPlaying = playback.isPlaying,
+                            positionMs = playback.positionMs,
+                            onOpen = ::openFullPlayer,
+                            onCollapse = { miniPlayerCollapsed = true },
+                            onToggle = player::togglePlayback,
+                            onPrevious = player::skipToPrevious,
+                            onNext = player::skipToNext,
+                        )
+                    }
                 }
             }
+
+            if (destination != Destination.PLAYER) {
+                AppBottomNavigation(
+                    destination = destination,
+                    queueCount = playback.queue.count { !it.isCompleted },
+                    downloadsActive = downloading,
+                    onHome = { if (playback.track == null) destination = Destination.LIBRARY else openFullPlayer() },
+                    onLibrary = { destination = Destination.LIBRARY },
+                    onQueue = { destination = Destination.QUEUE },
+                    onDownloads = { destination = Destination.DOWNLOADS },
+                )
+            }
         }
+    }
+
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            activeMode = playback.sleepTimerMode,
+            onDismiss = { showSleepTimerDialog = false },
+            onSetTimer = { mode, deadline -> player.setSleepTimer(mode, deadline); showSleepTimerDialog = false },
+            onCancelTimer = { player.cancelSleepTimer(); showSleepTimerDialog = false },
+        )
     }
 
     if (showDownloadDialog) {
@@ -1010,10 +1054,80 @@ private fun ListPlayerFooter(
     onNext: () -> Unit,
 ) {
     val track = playback.track ?: return
-    if (isCollapsed) {
-        CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
-    } else {
-        MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext)
+    AnimatedContent(
+        targetState = isCollapsed,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 3 })
+            } else {
+                (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 3 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { it / 2 })
+            }
+        },
+        label = "mini-player-fold",
+    ) { collapsed ->
+        if (collapsed) {
+            CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
+        } else {
+            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext)
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTypeIcon(isYouTube: Boolean) {
+    Surface(
+        modifier = Modifier.padding(start = 16.dp, end = 8.dp).size(38.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = if (isYouTube) Color(0xFF3A3033) else AppAccent.copy(alpha = 0.2f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(if (isYouTube) "▤" else "♫", color = if (isYouTube) Color(0xFFFF8585) else AppAccent,
+                style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun AppBottomNavigation(
+    destination: Destination,
+    queueCount: Int,
+    downloadsActive: Boolean,
+    onHome: () -> Unit,
+    onLibrary: () -> Unit,
+    onQueue: () -> Unit,
+    onDownloads: () -> Unit,
+) {
+    val items = listOf(
+        BottomNavItem("⌂", "Inicio", destination == Destination.PLAYER, onHome),
+        BottomNavItem("♫", "Mi música", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
+        BottomNavItem("☷", if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
+        BottomNavItem("↓", if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
+    )
+    Surface(color = AppSurface) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (icon, label, selected, onClick) ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable(onClick = onClick)
+                        .heightIn(min = 58.dp)
+                        .padding(vertical = 5.dp)
+                        .semantics { contentDescription = label; role = Role.Tab },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(icon, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.titleLarge)
+                    Text(label, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
@@ -1142,11 +1256,11 @@ private fun MiniPlayer(
                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text("|◀", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp))
-            Button(onClick = onToggle, colors = ButtonDefaults.buttonColors(containerColor = AppAccent)) { Text(if (isPlaying) "Ⅱ" else "▶") }
-            Text("▶|", color = Color.LightGray, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp))
+            TransportButton("|◀", "Canción anterior", onPrevious)
+            Box(Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
+                Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            }
+            TransportButton("▶|", "Siguiente canción", onNext)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))
@@ -1190,16 +1304,12 @@ private fun FullPlayer(
     positionMs: Long,
     repeatMode: RepeatMode,
     shuffleEnabled: Boolean,
-    sleepTimerMode: SleepTimerMode,
-    sleepTimerDeadlineMs: Long?,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onSetSleepTimer: (SleepTimerMode, Long?) -> Unit,
-    onCancelSleepTimer: () -> Unit,
     onCollapse: () -> Unit,
 ) {
     if (track == null) {
@@ -1210,11 +1320,10 @@ private fun FullPlayer(
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
-    var showSleepTimer by remember { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
     val sliderPosition = if (seeking) previewPosition else positionMs.toFloat().coerceIn(0f, duration.toFloat())
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)
             .pointerInput(dragThreshold) {
                 var dragDistance = 0f
                 detectVerticalDragGestures(
@@ -1229,23 +1338,6 @@ private fun FullPlayer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            if (sleepTimerMode != SleepTimerMode.OFF) {
-                Text(
-                    sleepTimerLabel(sleepTimerMode, sleepTimerDeadlineMs),
-                    color = AppAccent,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            }
-            PlaybackModeButton(
-                icon = "⏱",
-                label = "Temporizador de apagado",
-                active = sleepTimerMode != SleepTimerMode.OFF,
-                onClick = { showSleepTimer = true },
-            )
-        }
         Artwork(track, 300)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(track.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1272,18 +1364,22 @@ private fun FullPlayer(
                 Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlaybackModeButton(
                 icon = "⤨",
                 label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
                 active = shuffleEnabled,
                 onClick = onToggleShuffle,
             )
-            Text("|◀", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray, modifier = Modifier.clickable(onClick = onPrevious))
-            Button(onClick = onToggle, colors = ButtonDefaults.buttonColors(containerColor = AppAccent), shape = RoundedCornerShape(50)) {
-                Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            TransportButton("|◀", "Canción anterior", onPrevious)
+            Box(
+                Modifier.size(72.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
+                    .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (isPlaying) "Ⅱ" else "▶", style = MaterialTheme.typography.headlineLarge, color = Color.White)
             }
-            Text("▶|", style = MaterialTheme.typography.headlineSmall, color = Color.LightGray, modifier = Modifier.clickable(onClick = onNext))
+            TransportButton("▶|", "Siguiente canción", onNext)
             PlaybackModeButton(
                 icon = if (repeatMode == RepeatMode.ONE) "↻¹" else "↻",
                 label = when (repeatMode) {
@@ -1295,20 +1391,6 @@ private fun FullPlayer(
                 onClick = onCycleRepeat,
             )
         }
-    }
-    if (showSleepTimer) {
-        SleepTimerDialog(
-            activeMode = sleepTimerMode,
-            onDismiss = { showSleepTimer = false },
-            onSetTimer = { mode, deadline ->
-                onSetSleepTimer(mode, deadline)
-                showSleepTimer = false
-            },
-            onCancelTimer = {
-                onCancelSleepTimer()
-                showSleepTimer = false
-            },
-        )
     }
 }
 
@@ -1417,7 +1499,7 @@ private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = w
 private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
             .clickable(onClick = onClick)
@@ -1429,6 +1511,17 @@ private fun PlaybackModeButton(icon: String, label: String, active: Boolean, onC
             style = MaterialTheme.typography.titleLarge,
             color = if (active) AppAccent else Color.LightGray,
         )
+    }
+}
+
+@Composable
+private fun TransportButton(icon: String, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(50.dp).clip(CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(icon, style = MaterialTheme.typography.headlineSmall, color = Color.White)
     }
 }
 
