@@ -75,6 +75,13 @@ interface MusicBoxDao {
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: String)
 
+    @Transaction
+    suspend fun deletePlaylistAndGetTrackIds(playlistId: String): List<String> {
+        val trackIds = getPlaylistLinks(playlistId).map { it.trackId }
+        deletePlaylist(playlistId)
+        return trackIds
+    }
+
     @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
     suspend fun setFavorite(trackId: String, isFavorite: Boolean)
 

@@ -639,7 +639,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
             title = { Text("Eliminar playlist local") },
-            text = { Text("Se eliminará «${playlist.name}» y sus referencias. Las canciones seguirán en la biblioteca y en otras playlists.") },
+            text = {
+                Text("Se eliminará «${playlist.name}». También se borrarán los archivos de las canciones que no estén en otra playlist, Favoritos, la cola o en reproducción.")
+            },
             confirmButton = {
                 Button(onClick = {
                     scope.launch { repository.deleteLocalPlaylist(playlist.id) }

@@ -19,7 +19,11 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
 
-    suspend fun deleteLocalPlaylist(playlistId: String) = dao.deletePlaylist(playlistId)
+    suspend fun deleteLocalPlaylist(playlistId: String) {
+        dao.deletePlaylistAndGetTrackIds(playlistId).forEach { trackId ->
+            pruneTrackIfUnreferenced(trackId)
+        }
+    }
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
 
@@ -28,13 +32,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
             playlistId,
             tracks.mapIndexed { index, track -> PlaylistTrack(playlistId, track.id, index) },
         )
-        removedTrackIds.forEach { trackId ->
-            if (dao.canPruneTrack(trackId)) {
-                val staleTrack = dao.getTrack(trackId)
-                dao.deleteTrack(trackId)
-                staleTrack?.let { File(it.filePath).delete() }
-            }
-        }
+        removedTrackIds.forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
     }
 
     suspend fun movePlaylistTrack(playlistId: String, trackId: String, offset: Int) {
@@ -86,4 +84,11 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String, position: Int) =
         dao.addTrackToPlaylist(PlaylistTrack(playlistId, trackId, position))
+
+    private suspend fun pruneTrackIfUnreferenced(trackId: String) {
+        if (!dao.canPruneTrack(trackId)) return
+        val orphan = dao.getTrack(trackId) ?: return
+        dao.deleteTrack(trackId)
+        File(orphan.filePath).delete()
+    }
 }
