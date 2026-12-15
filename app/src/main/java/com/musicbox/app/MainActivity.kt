@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +50,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -66,14 +69,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +97,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1084,20 +1085,17 @@ private fun TrackList(
             items(groupTracks, key = { it.id }, contentType = { "track" }) { track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
                 val isCurrentTrack = track.id == currentTrackId
-                val swipeState = rememberSwipeToDismissBoxState(
-                    confirmValueChange = { value ->
-                        if (value == SwipeToDismissBoxValue.EndToStart) {
-                            onEnqueue(track)
-                            scope.launch { snackbarHostState.showSnackbar("Añadida a la cola") }
-                        }
-                        false
-                    },
+                val enqueueThresholdPx = with(LocalDensity.current) { 76.dp.toPx() }
+                val maxSwipePx = with(LocalDensity.current) { 144.dp.toPx() }
+                var dragOffsetPx by remember(track.id) { mutableFloatStateOf(0f) }
+                var isDragging by remember(track.id) { mutableStateOf(false) }
+                val visualOffsetPx by animateFloatAsState(
+                    targetValue = if (isDragging) dragOffsetPx else 0f,
+                    animationSpec = if (isDragging) snap() else spring(stiffness = 520f, dampingRatio = 0.86f),
+                    label = "enqueue-swipe-${track.id}",
                 )
-                SwipeToDismissBox(
-                    state = swipeState,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                    enableDismissFromStartToEnd = false,
-                    backgroundContent = {
+                Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    if (visualOffsetPx < -with(LocalDensity.current) { 8.dp.toPx() }) {
                         Row(
                             Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.End,
@@ -1107,16 +1105,36 @@ private fun TrackList(
                             Spacer(Modifier.size(10.dp))
                             MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
                         }
-                    },
-                ) {
+                    }
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = visualOffsetPx }.clip(RoundedCornerShape(18.dp))
                         .background(when {
                             track.id in selectedIds -> AppAccent.copy(alpha = 0.32f)
                             isCurrentTrack -> AppAccent.copy(alpha = 0.24f)
                             else -> AppSurface
                         })
                         .then(if (isCurrentTrack) Modifier.border(1.dp, AppAccent, RoundedCornerShape(18.dp)) else Modifier)
+                        .pointerInput(track.id, enqueueThresholdPx, maxSwipePx) {
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    dragOffsetPx = 0f
+                                    isDragging = true
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-maxSwipePx, 0f)
+                                },
+                                onDragEnd = {
+                                    val shouldEnqueue = dragOffsetPx <= -enqueueThresholdPx
+                                    isDragging = false
+                                    if (shouldEnqueue) {
+                                        onEnqueue(track)
+                                        scope.launch { snackbarHostState.showSnackbar("Añadida a la cola") }
+                                    }
+                                },
+                                onDragCancel = { isDragging = false },
+                            )
+                        }
                         .combinedClickable(
                             onClick = { if (selectionMode) { if (track.id in selectedIds) selectedIds.remove(track.id) else selectedIds.add(track.id) } else onPlay(track) },
                             onLongClick = { selectionMode = true; if (track.id !in selectedIds) selectedIds.add(track.id) },
