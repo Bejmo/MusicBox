@@ -568,6 +568,7 @@ class LocalAudioPlayer private constructor(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         mutableState.value = mutableState.value.copy(isPlaying = isPlaying)
+        persistCurrentState(player.currentPosition)
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -578,10 +579,14 @@ class LocalAudioPlayer private constructor(
         persistJob?.cancel()
         persistJob = scope.launch {
             while (true) {
-                delay(5_000)
+                delay(1_000)
                 persistCurrentState(player.currentPosition)
             }
         }
+    }
+
+    fun checkpointPlaybackState() {
+        persistCurrentState(player.currentPosition, persistQueue = true)
     }
 
     private fun startPositionUpdates() {

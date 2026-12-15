@@ -102,6 +102,11 @@ private val AppSurface = Color(0xFF242426)
 private val AppAccent = Color(0xFF9690D8)
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        LocalAudioPlayer.activeInstance()?.checkpointPlaybackState()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = MusicLibraryRepository(MusicBoxDatabase.getInstance(this).musicBoxDao())
