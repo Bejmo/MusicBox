@@ -13,8 +13,20 @@ interface MusicBoxDao {
     @Query("SELECT * FROM tracks ORDER BY addedAt DESC")
     fun observeTracks(): Flow<List<MusicTrack>>
 
-    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    @Query("SELECT * FROM playlists ORDER BY sortOrder ASC, createdAt ASC")
     fun observePlaylists(): Flow<List<MusicPlaylist>>
+
+    @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
+    suspend fun getPlaylist(playlistId: String): MusicPlaylist?
+
+    @Query("SELECT * FROM playlists ORDER BY sortOrder ASC, createdAt ASC")
+    suspend fun playlistsInOrder(): List<MusicPlaylist>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM playlists")
+    suspend fun maxPlaylistOrder(): Int
+
+    @Query("UPDATE playlists SET sortOrder = :sortOrder WHERE id = :playlistId")
+    suspend fun updatePlaylistOrder(playlistId: String, sortOrder: Int)
 
     @Query("SELECT * FROM playlists WHERE sourcePlaylistId = :sourcePlaylistId LIMIT 1")
     suspend fun getPlaylistBySourceId(sourcePlaylistId: String): MusicPlaylist?

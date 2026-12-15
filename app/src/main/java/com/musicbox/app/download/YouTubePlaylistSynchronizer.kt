@@ -20,11 +20,25 @@ class YouTubePlaylistSynchronizer(
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
         onTrackCompleted: (videoId: String) -> Unit = {},
         onTrackFailed: (videoId: String, message: String) -> Unit = { _, _ -> },
+        onPlaylistReady: (MusicPlaylist) -> Unit = {},
     ): MusicPlaylist {
         onProgress("Leyendo playlist de YouTube…")
         val (title, items) = playlistService.fetchAll(sourceUrl)
         val playlistSourceId = playlistService.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
+        val previous = repository.playlistBySourceId(playlistSourceId)
+        val playlist = repository.savePlaylist(
+            previous?.copy(name = title, sourceUrl = sourceUrl)
+                ?: MusicPlaylist(
+                    id = "youtube:$playlistSourceId",
+                    name = title,
+                    sourcePlaylistId = playlistSourceId,
+                    sourceUrl = sourceUrl,
+                ),
+        )
+        val previousTrackIds = repository.playlistTrackIds(playlist.id)
+        repository.clearPlaylistContentsForStaging(playlist.id)
+        onPlaylistReady(playlist)
         val resolvedTracks = ArrayList<MusicTrack>(items.size)
 
         // Publish the full pending list immediately so the Downloads screen can show what remains.
@@ -83,21 +97,14 @@ class YouTubePlaylistSynchronizer(
             }
             repository.saveTrack(track)
             resolvedTracks += track
+            repository.stagePlaylistTrack(playlist.id, track.id, resolvedTracks.lastIndex)
             onTrackCompleted(item.videoId)
         }
 
-        val previous = repository.playlistBySourceId(playlistSourceId)
-        val playlist = previous?.copy(name = title, sourceUrl = sourceUrl, lastSyncedAt = System.currentTimeMillis())
-            ?: MusicPlaylist(
-                id = "youtube:$playlistSourceId",
-                name = title,
-                sourcePlaylistId = playlistSourceId,
-                sourceUrl = sourceUrl,
-                lastSyncedAt = System.currentTimeMillis(),
-            )
-        repository.savePlaylist(playlist)
-        repository.syncPlaylistContents(playlist.id, resolvedTracks)
+        val syncedPlaylist = repository.savePlaylist(playlist.copy(lastSyncedAt = System.currentTimeMillis()))
+        repository.syncPlaylistContents(syncedPlaylist.id, resolvedTracks, previousTrackIds)
+        onPlaylistReady(syncedPlaylist)
         onProgress("Playlist sincronizada: ${resolvedTracks.size} canciones")
-        return playlist
+        return syncedPlaylist
     }
 }

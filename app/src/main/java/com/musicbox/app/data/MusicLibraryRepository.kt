@@ -17,7 +17,16 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         paths.forEach { path -> File(path).delete() }
     }
 
-    suspend fun savePlaylist(playlist: MusicPlaylist) = dao.savePlaylist(playlist)
+    suspend fun savePlaylist(playlist: MusicPlaylist): MusicPlaylist {
+        val existing = dao.getPlaylist(playlist.id)
+        val ordered = if (existing == null) {
+            playlist.copy(sortOrder = dao.maxPlaylistOrder() + 1)
+        } else {
+            playlist.copy(sortOrder = existing.sortOrder)
+        }
+        dao.savePlaylist(ordered)
+        return ordered
+    }
 
     suspend fun deletePlaylistAndPruneOrphans(playlistId: String) {
         dao.deletePlaylistAndGetTrackIds(playlistId).forEach { trackId ->
@@ -27,12 +36,25 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
 
-    suspend fun syncPlaylistContents(playlistId: String, tracks: List<MusicTrack>) {
+    suspend fun playlistTrackIds(playlistId: String): List<String> = dao.getPlaylistLinks(playlistId).map { it.trackId }
+
+    suspend fun clearPlaylistContentsForStaging(playlistId: String) = dao.clearPlaylistTracks(playlistId)
+
+    suspend fun stagePlaylistTrack(playlistId: String, trackId: String, position: Int) =
+        dao.addTrackToPlaylist(PlaylistTrack(playlistId, trackId, position))
+
+    suspend fun syncPlaylistContents(
+        playlistId: String,
+        tracks: List<MusicTrack>,
+        previousTrackIds: List<String> = emptyList(),
+    ) {
         val removedTrackIds = dao.replacePlaylistTracks(
             playlistId,
             tracks.mapIndexed { index, track -> PlaylistTrack(playlistId, track.id, index) },
         )
-        removedTrackIds.forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
+        (removedTrackIds + (previousTrackIds - tracks.map { it.id }.toSet())).distinct().forEach { trackId ->
+            pruneTrackIfUnreferenced(trackId)
+        }
     }
 
     suspend fun movePlaylistTrack(playlistId: String, trackId: String, offset: Int) {
@@ -43,6 +65,16 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         val moved = links.removeAt(from)
         links.add(to, moved)
         dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
+    }
+
+    suspend fun movePlaylist(playlistId: String, offset: Int) {
+        val ordered = dao.playlistsInOrder().toMutableList()
+        val from = ordered.indexOfFirst { it.id == playlistId }
+        val to = from + offset
+        if (from < 0 || to !in ordered.indices) return
+        val moved = ordered.removeAt(from)
+        ordered.add(to, moved)
+        ordered.forEachIndexed { index, playlist -> dao.updatePlaylistOrder(playlist.id, index) }
     }
 
     suspend fun addTracksToPlaylist(playlistId: String, tracks: List<MusicTrack>) {
