@@ -1,8 +1,10 @@
 package com.musicbox.app
 
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +42,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -331,11 +334,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     transitionSpec = {
                         when {
                             targetState == Destination.PLAYER ->
-                                (fadeIn(tween(220)) + slideInVertically(tween(260)) { it }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 5 })
+                                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { it }) togetherWith
+                                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { -it / 5 })
                             initialState == Destination.PLAYER ->
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 5 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(260)) { it })
+                                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { -it / 5 }) togetherWith
+                                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { it })
                             else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
                         }
                     },
@@ -453,11 +456,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     targetState = miniPlayerCollapsed,
                     transitionSpec = {
                         if (targetState) {
-                            (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
-                                (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 3 })
+                            (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 }) togetherWith
+                                (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 })
                         } else {
-                            (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 3 }) togetherWith
-                                (fadeOut(tween(120)) + slideOutVertically(tween(180)) { it / 2 })
+                            (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 }) togetherWith
+                                (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 })
                         }
                     },
                     label = "bottom-player-fold",
@@ -1063,11 +1066,11 @@ private fun ListPlayerFooter(
         targetState = isCollapsed,
         transitionSpec = {
             if (targetState) {
-                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 3 })
+                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 }) togetherWith
+                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 })
             } else {
-                (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 3 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { it / 2 })
+                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 }) togetherWith
+                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 })
             }
         },
         label = "mini-player-fold",
@@ -1582,40 +1585,30 @@ private fun QueueView(
 @Composable
 private fun Artwork(track: MusicTrack, sizeDp: Int) {
     val context = LocalContext.current
-    val artwork by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, track.artworkUri, track.id) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val uri = track.artworkUri?.let(Uri::parse)
-                val stream = when {
-                    uri != null && uri.scheme in setOf("http", "https") -> {
-                        (URL(uri.toString()).openConnection().apply {
-                            connectTimeout = 5_000
-                            readTimeout = 5_000
-                        }).getInputStream()
-                    }
-                    uri?.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
-                    uri != null -> context.contentResolver.openInputStream(uri)
-                    track.id.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
-                        (URL("https://i.ytimg.com/vi/${track.id}/hqdefault.jpg").openConnection().apply {
-                            connectTimeout = 5_000
-                            readTimeout = 5_000
-                        }).getInputStream()
-                    }
-                    else -> null
-                }
-                stream?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-            }.getOrNull()
+    val sizeBucket = if (sizeDp > 100) 640 else 192
+    val artworkUri = track.artworkUri?.let(Uri::parse)
+    val sourceKey = artworkUri?.toString()
+        ?: if (track.id.matches(Regex("[A-Za-z0-9_-]{11}"))) "https://i.ytimg.com/vi/${track.id}/hqdefault.jpg"
+        else track.filePath
+    val cacheKey = "$sourceKey@$sizeBucket"
+    val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                ArtworkBitmapCache.get(cacheKey) ?: loadArtworkBitmap(context, track, artworkUri, sizeBucket)
+                    ?.also { ArtworkBitmapCache.put(cacheKey, it) }
+            }
         }
     }
+    val artworkImage = remember(artwork) { artwork?.asImageBitmap() }
     Surface(
         modifier = Modifier.size(sizeDp.dp),
         color = Color(0xFF34343A),
         shape = RoundedCornerShape(if (sizeDp > 100) 28.dp else 12.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            if (artwork != null) {
+            if (artworkImage != null) {
                 Image(
-                    bitmap = artwork!!,
+                    bitmap = artworkImage,
                     contentDescription = "Carátula de ${track.title}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1625,6 +1618,48 @@ private fun Artwork(track: MusicTrack, sizeDp: Int) {
             }
         }
     }
+}
+
+private object ArtworkBitmapCache {
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
+        override fun sizeOf(key: String, bitmap: Bitmap): Int = (bitmap.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
+private fun loadArtworkBitmap(context: android.content.Context, track: MusicTrack, uri: Uri?, sizeBucket: Int): Bitmap? {
+    val stream = when {
+        uri != null && uri.scheme in setOf("http", "https") -> {
+            URL(uri.toString()).openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }.getInputStream()
+        }
+        uri?.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
+        uri != null -> context.contentResolver.openInputStream(uri)
+        track.id.matches(Regex("[A-Za-z0-9_-]{11}")) -> {
+            URL("https://i.ytimg.com/vi/${track.id}/hqdefault.jpg").openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }.getInputStream()
+        }
+        else -> null
+    } ?: return null
+    val bytes = stream.use { it.readBytes() }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val targetPixels = (sizeBucket * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > targetPixels * 2 || bounds.outHeight / sampleSize > targetPixels * 2) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
 @Composable
