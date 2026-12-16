@@ -978,21 +978,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 }
             }
 
+            val backgroundDestination = if (destination == Destination.PLAYER) destinationBeforePlayer else destination
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
-                    targetState = destination,
+                    targetState = backgroundDestination,
                     modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        when {
-                            targetState == Destination.PLAYER ->
-                                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { it }) togetherWith
-                                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { -it / 5 })
-                            initialState == Destination.PLAYER ->
-                                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { -it / 5 }) togetherWith
-                                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 420f, dampingRatio = 0.9f)) { it })
-                            else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                        }
-                    },
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(120)) },
                     label = "screen-transition",
                 ) { screen ->
                 val saveableScreenKey = if (screen == Destination.PLAYLIST) {
@@ -1077,7 +1068,27 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             }
                         }
                     }
-                    Destination.PLAYER -> FullPlayer(
+                    Destination.PLAYER -> Unit
+                    Destination.QUEUE -> QueueView(
+                        playback.queue,
+                        currentTrackId = playback.track?.id,
+                        currentQueueIndex = playback.queueCursor,
+                        onPlay = player::playQueueItem,
+                        onRemove = player::removeFromQueue,
+                        onMove = player::moveInQueue,
+                        onClear = player::clearQueue,
+                    )
+                    Destination.DOWNLOADS -> DownloadsView(
+                        downloadQueue,
+                        downloading,
+                        downloadMessage,
+                        onDownload = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
+                    )
+                }
+                }
+                }
+                if (destination == Destination.PLAYER) {
+                    FullPlayer(
                         playback.track,
                         playback.isPlaying,
                         playback.positionMs,
@@ -1102,23 +1113,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onShowQueue = { playerQueueVisible = true },
                         onHideQueue = { playerQueueVisible = false },
                     )
-                    Destination.QUEUE -> QueueView(
-                        playback.queue,
-                        currentTrackId = playback.track?.id,
-                        currentQueueIndex = playback.queueCursor,
-                        onPlay = player::playQueueItem,
-                        onRemove = player::removeFromQueue,
-                        onMove = player::moveInQueue,
-                        onClear = player::clearQueue,
-                    )
-                    Destination.DOWNLOADS -> DownloadsView(
-                        downloadQueue,
-                        downloading,
-                        downloadMessage,
-                        onDownload = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
-                    )
-                }
-                }
                 }
             }
 
@@ -1599,7 +1593,11 @@ private fun MiniPlayer(
                     animate(
                         initialValue = dragOffsetY,
                         targetValue = target,
-                        animationSpec = if (target == 0f) spring(stiffness = 280f, dampingRatio = 0.88f) else tween(240),
+                        animationSpec = when {
+                            target == 0f -> spring(stiffness = 280f, dampingRatio = 0.88f)
+                            target > 0f -> tween(150)
+                            else -> tween(190)
+                        },
                     ) { value, _ -> dragOffsetY = value }
                     when {
                         collapse -> currentOnCollapse()
@@ -1700,6 +1698,8 @@ private fun FullPlayer(
     val dragState = rememberDraggableState { delta ->
         dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
     }
+    val revealProgress = (dragOffsetY / (dragThreshold * 2f)).coerceIn(0f, 1f)
+    val playerBackgroundAlpha = 0.94f - 0.54f * revealProgress
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
@@ -1719,16 +1719,18 @@ private fun FullPlayer(
         label = "player-queue-content",
     ) { showingQueue ->
       if (showingQueue) {
-          QueueView(
-              queue = queue,
-              currentTrackId = track.id,
-              currentQueueIndex = currentQueueIndex,
-              onPlay = onPlayQueueItem,
-              onRemove = onRemoveQueueItem,
-              onMove = onMoveQueueItem,
-              onClear = onClearQueue,
-              onClose = onHideQueue,
-          )
+          Box(Modifier.fillMaxSize().background(AppBackground)) {
+              QueueView(
+                  queue = queue,
+                  currentTrackId = track.id,
+                  currentQueueIndex = currentQueueIndex,
+                  onPlay = onPlayQueueItem,
+                  onRemove = onRemoveQueueItem,
+                  onMove = onMoveQueueItem,
+                  onClear = onClearQueue,
+                  onClose = onHideQueue,
+              )
+          }
       } else {
       Column(
          modifier = Modifier.fillMaxSize()
@@ -1747,7 +1749,11 @@ private fun FullPlayer(
                      animate(
                          initialValue = dragOffsetY,
                          targetValue = target,
-                         animationSpec = if (target == 0f) spring(stiffness = 280f, dampingRatio = 0.88f) else tween(260),
+                         animationSpec = when {
+                             target == 0f -> spring(stiffness = 280f, dampingRatio = 0.88f)
+                             target > 0f -> tween(140)
+                             else -> tween(190)
+                         },
                      ) { value, _ -> dragOffsetY = value }
                      when {
                          collapse -> currentOnCollapse()
@@ -1755,6 +1761,7 @@ private fun FullPlayer(
                      }
                  },
              )
+             .background(AppBackground.copy(alpha = playerBackgroundAlpha))
              .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
