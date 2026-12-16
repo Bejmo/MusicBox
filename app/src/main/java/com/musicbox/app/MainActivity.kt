@@ -638,6 +638,68 @@ private fun PlaylistTypeIcon(isYouTube: Boolean) {
     }
 }
 
+@Composable
+private fun DownloadsView(
+    items: List<DownloadQueueItem>,
+    isDownloading: Boolean,
+    message: String,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxSize()) {
+        Text(
+            if (isDownloading) "Descargas · ${items.size} pendientes" else "Descargas",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        )
+        Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
+            Spacer(Modifier.size(8.dp))
+            Text("Descargar de YouTube")
+        }
+        if (items.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(if (isDownloading) "Preparando la lista…" else "No hay canciones pendientes", style = MaterialTheme.typography.titleLarge)
+                if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(items, key = { it.id }) { item ->
+                    Surface(color = AppSurface, shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (item.artist.isNotBlank()) Text(item.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.error ?: item.status, color = if (item.error != null) MaterialTheme.colorScheme.error else Color.LightGray,
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                item.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodySmall) }
+                            }
+                            val progress = item.progress
+                            if (progress == null) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
+                            } else {
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
+                            }
+                        }
+                    }
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            if (isDownloading) Text("Las canciones completadas desaparecen de esta lista automáticamente.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1341,68 +1403,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 editingTrack = null
             },
         )
-    }
-}
-
-@Composable
-private fun DownloadsView(
-    items: List<DownloadQueueItem>,
-    isDownloading: Boolean,
-    message: String,
-    onDownload: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxSize()) {
-        Text(
-            if (isDownloading) "Descargas · ${items.size} pendientes" else "Descargas",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
-        )
-        Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
-            Spacer(Modifier.size(8.dp))
-            Text("Descargar de YouTube")
-        }
-        if (items.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(if (isDownloading) "Preparando la lista…" else "No hay canciones pendientes", style = MaterialTheme.typography.titleLarge)
-                if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(items, key = { it.id }) { item ->
-                    Surface(color = AppSurface, shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (item.artist.isNotBlank()) Text(item.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.error ?: item.status, color = if (item.error != null) MaterialTheme.colorScheme.error else Color.LightGray,
-                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                item.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodySmall) }
-                            }
-                            val progress = item.progress
-                            if (progress == null) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
-                            } else {
-                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
-                            }
-                        }
-                    }
-                }
-            }
-            if (message.isNotBlank()) Text(message, color = Color.LightGray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            if (isDownloading) Text("Las canciones completadas desaparecen de esta lista automáticamente.",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        }
     }
 }
 
