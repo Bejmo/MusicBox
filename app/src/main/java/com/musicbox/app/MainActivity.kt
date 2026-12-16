@@ -1368,6 +1368,37 @@ private fun DrawerEntry(
 }
 
 @Composable
+private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 26.dp, active = active)
+    }
+}
+
+@Composable
+private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
+    }
+}
+
+internal fun formatDuration(durationMs: Long): String {
+    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
+    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+}
+
+@Composable
 private fun ListPlayerFooter(
     playback: com.musicbox.app.player.PlaybackState,
     isCollapsed: Boolean,
@@ -1689,37 +1720,4 @@ private fun FullPlayer(
         }
       }
     }
-}
-
-
-
-@Composable
-private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = label; role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 26.dp, active = active)
-    }
-}
-
-@Composable
-private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
-            .semantics { contentDescription = label; role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
-    }
-}
-
-internal fun formatDuration(durationMs: Long): String {
-    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
-    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
 }
