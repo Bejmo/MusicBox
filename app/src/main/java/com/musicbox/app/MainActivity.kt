@@ -744,6 +744,382 @@ private fun AppBottomNavigation(
     }
 }
 
+@Composable
+private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 26.dp, active = active)
+    }
+}
+
+@Composable
+private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
+    }
+}
+
+internal fun formatDuration(durationMs: Long): String {
+    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
+    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+}
+
+@Composable
+private fun NowPlayingOverlay(
+    track: MusicTrack,
+    isPlaying: Boolean,
+    positionMs: Long,
+    repeatMode: RepeatMode,
+    shuffleEnabled: Boolean,
+    transition: PlayerTransition,
+    stageHeight: Dp,
+    navigationHeight: Dp,
+    onOpen: (Float) -> Unit,
+    onCollapse: (Float) -> Unit,
+    onToggle: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    isFavorite: Boolean,
+    onFavorite: (MusicTrack) -> Unit,
+    queue: List<QueuedTrack>,
+    currentQueueIndex: Int,
+    onPlayQueueItem: (String) -> Unit,
+    onRemoveQueueItem: (String) -> Unit,
+    onMoveQueueItem: (String, Int) -> Unit,
+    onClearQueue: () -> Unit,
+    queueVisible: Boolean,
+    onShowQueue: () -> Unit,
+    onHideQueue: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val miniHeightPx = with(density) { PlayerMiniHeight.toPx() }
+    val stageHeightPx = with(density) { stageHeight.toPx() }
+    val navHeightPx = with(density) { (navigationHeight.takeIf { it > 0.dp } ?: 70.dp).toPx() }
+    val travelPx = (stageHeightPx - navHeightPx - miniHeightPx).coerceAtLeast(1f)
+    val progress = transition.progress
+    val panelTopPx = travelPx * (1f - progress)
+    val panelHeight = PlayerMiniHeight + (stageHeight - PlayerMiniHeight) * progress
+    val miniAlpha = (1f - progress / 0.24f).coerceIn(0f, 1f)
+    val fullAlpha = ((progress - 0.14f) / 0.58f).coerceIn(0f, 1f)
+    val duration = track.durationMs.coerceAtLeast(0L)
+    var seeking by remember(track.id) { mutableStateOf(false) }
+    var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
+    val sliderPosition = if (seeking) previewPosition else positionMs.toFloat().coerceIn(0f, duration.toFloat())
+    var overlayCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var miniArtworkCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var fullArtworkCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var expandedContentCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var queuePullPx by remember(track.id) { mutableFloatStateOf(0f) }
+    var queuePanelDragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    val playerVelocityTracker = remember { VelocityTracker() }
+    val queuePullLimitPx = with(density) { 220.dp.toPx() }
+    val queuePullThresholdPx = with(density) { 72.dp.toPx() }
+    val queuePanelDragLimit = with(density) { 180.dp.toPx() }
+    val queuePanelDismissThreshold = with(density) { 64.dp.toPx() }
+
+    LaunchedEffect(queueVisible) { queuePanelDragOffsetY = 0f }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().onGloballyPositioned { overlayCoordinates = it },
+    ) {
+        val expandedArtworkSizeTarget = ((maxHeight * if (queueVisible) 0.68f else 1f) * 0.40f)
+            .coerceAtMost(340.dp)
+            .coerceAtLeast(140.dp)
+        val expandedArtworkSize by animateDpAsState(
+            targetValue = expandedArtworkSizeTarget,
+            animationSpec = tween(220),
+            label = "shared-player-artwork-size",
+        )
+        val queuePanelDragState = rememberDraggableState { delta ->
+            queuePanelDragOffsetY = (queuePanelDragOffsetY + delta).coerceIn(0f, queuePanelDragLimit)
+        }
+        val miniGlobalY = (stageHeightPx - navHeightPx - miniHeightPx).coerceAtLeast(0f)
+        val miniLocalY = (miniGlobalY - panelTopPx).coerceAtLeast(0f)
+        val miniArtworkPosition = runCatching {
+            val host = overlayCoordinates
+            val artwork = miniArtworkCoordinates
+            if (host != null && artwork != null && host.isAttached && artwork.isAttached) {
+                host.localPositionOf(artwork, Offset.Zero)
+            } else null
+        }.getOrNull()
+        val fullArtworkPosition = runCatching {
+            val content = expandedContentCoordinates
+            val artwork = fullArtworkCoordinates
+            if (content != null && artwork != null && content.isAttached && artwork.isAttached) {
+                content.localPositionOf(artwork, Offset.Zero)
+            } else null
+        }.getOrNull()
+        val miniArtFallbackX = with(density) { 18.dp.toPx() }
+        val miniArtFallbackY = miniGlobalY + with(density) { 17.dp.toPx() }
+        val startArt = miniArtworkPosition ?: Offset(miniArtFallbackX, miniArtFallbackY)
+        val endArt = fullArtworkPosition?.let {
+            Offset(it.x + (with(density) { maxWidth.toPx() } - with(density) { expandedArtworkSize.toPx() }) / 2f, it.y)
+        } ?: startArt
+        val artX = startArt.x + (endArt.x - startArt.x) * progress
+        val artY = startArt.y + (endArt.y - startArt.y) * progress
+        val artSizePx = miniHeightPx * (48f / 82f) + (with(density) { expandedArtworkSize.toPx() } - miniHeightPx * (48f / 82f)) * progress
+        val artSizeDp = with(density) { artSizePx.coerceAtLeast(1f).toDp() }
+
+        Box(
+            Modifier.fillMaxWidth()
+                .height(panelHeight)
+                .offset { IntOffset(0, panelTopPx.toInt()) }
+                .clip(RoundedCornerShape(20.dp * (1f - progress)))
+                .background(AppBackground.copy(alpha = (progress * 2.5f).coerceIn(0f, 1f)))
+                .pointerInput(queueVisible, travelPx, queuePullLimitPx, queuePullThresholdPx) {
+                    if (!queueVisible) {
+                        detectVerticalDragGestures(
+                            onVerticalDragStart = {
+                                transition.cancelAnimation()
+                                queuePullPx = 0f
+                                playerVelocityTracker.resetTracking()
+                            },
+                            onVerticalDragEnd = {
+                                val velocityY = playerVelocityTracker.calculateVelocity().y
+                                playerVelocityTracker.resetTracking()
+                                if (queuePullPx >= queuePullThresholdPx || (transition.progress >= 0.995f && velocityY <= -1_000f)) {
+                                    queuePullPx = 0f
+                                    onShowQueue()
+                                } else {
+                                    val target = when {
+                                        velocityY <= -1_000f -> 1f
+                                        velocityY >= 1_000f -> 0f
+                                        else -> if (transition.progress >= 0.5f) 1f else 0f
+                                    }
+                                    val normalizedVelocity = -velocityY / travelPx
+                                    if (target == 0f) onCollapse(normalizedVelocity) else transition.settleTo(1f, normalizedVelocity)
+                                }
+                            },
+                            onVerticalDragCancel = {
+                                queuePullPx = 0f
+                                playerVelocityTracker.resetTracking()
+                                val target = if (transition.progress >= 0.5f) 1f else 0f
+                                if (target == 0f) onCollapse(0f) else transition.settleTo(1f)
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                playerVelocityTracker.addPosition(change.uptimeMillis, change.position)
+                                if (transition.progress >= 0.995f && dragAmount < 0f) {
+                                    queuePullPx = (queuePullPx - dragAmount).coerceIn(0f, queuePullLimitPx)
+                                } else if (queuePullPx > 0f && dragAmount > 0f) {
+                                    queuePullPx = (queuePullPx - dragAmount).coerceAtLeast(0f)
+                                } else {
+                                    queuePullPx = 0f
+                                    transition.dragBy(-dragAmount / travelPx)
+                                }
+                            },
+                        )
+                    }
+                },
+        ) {
+            Box(Modifier.fillMaxWidth().requiredHeight(stageHeight)) {
+                Box(
+                    Modifier.fillMaxWidth().requiredHeight(stageHeight)
+                        .onGloballyPositioned { expandedContentCoordinates = it },
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .fillMaxHeight(if (queueVisible) 0.68f else 1f)
+                            .graphicsLayer { alpha = fullAlpha; translationY = -queuePullPx * 0.42f }
+                            .padding(horizontal = 16.dp, vertical = if (queueVisible) 4.dp else 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(expandedArtworkSize)
+                                .onGloballyPositioned { fullArtworkCoordinates = it },
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                track.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray,
+                                modifier = Modifier.fillMaxWidth().padding(top = 14.dp), textAlign = TextAlign.Center,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            track.year?.let {
+                                Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray,
+                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                            }
+                            Row(
+                                Modifier.padding(top = 10.dp).clip(CircleShape)
+                                    .background(if (isFavorite) AppAccent.copy(alpha = 0.22f) else AppSurface)
+                                    .clickable { onFavorite(track) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (isFavorite) AppAccent else Color.LightGray, active = isFavorite, size = 22.dp)
+                                Text(if (isFavorite) "En favoritos" else "Añadir a favoritos", color = if (isFavorite) AppAccent else Color.LightGray)
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            Slider(
+                                value = sliderPosition,
+                                onValueChange = { seeking = true; previewPosition = it },
+                                onValueChangeFinished = {
+                                    if (seeking) onSeek(previewPosition.toLong())
+                                    seeking = false
+                                },
+                                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                                enabled = duration > 0L,
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatDuration(sliderPosition.toLong()), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                                Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            PlaybackModeButton(
+                                icon = MusicBoxIcon.Shuffle,
+                                label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
+                                active = shuffleEnabled,
+                                onClick = onToggleShuffle,
+                            )
+                            TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
+                            Box(
+                                Modifier.size(84.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
+                                    .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 38.dp)
+                            }
+                            TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
+                            PlaybackModeButton(
+                                icon = if (repeatMode == RepeatMode.ONE) MusicBoxIcon.RepeatOne else MusicBoxIcon.Repeat,
+                                label = when (repeatMode) {
+                                    RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir playlist"
+                                    RepeatMode.ALL -> "Repetir playlist; cambiar a repetir canción"
+                                    RepeatMode.ONE -> "Repetir canción; desactivar repetición"
+                                },
+                                active = repeatMode != RepeatMode.OFF,
+                                onClick = onCycleRepeat,
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = queueVisible,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(stageHeight * 0.32f)
+                            .graphicsLayer { translationY = queuePanelDragOffsetY },
+                        enter = slideInVertically(animationSpec = tween(190)) { it } + fadeIn(tween(130)),
+                        exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(100)),
+                    ) {
+                        Column(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(AppSurface)) {
+                            Box(
+                                Modifier.fillMaxWidth().height(22.dp)
+                                    .draggable(
+                                        state = queuePanelDragState,
+                                        orientation = Orientation.Vertical,
+                                        onDragStopped = { velocity ->
+                                            if (queuePanelDragOffsetY >= queuePanelDismissThreshold || velocity >= 1_000f) {
+                                                onHideQueue()
+                                            } else {
+                                                animate(
+                                                    initialValue = queuePanelDragOffsetY,
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(stiffness = 300f, dampingRatio = 0.86f),
+                                                ) { value, _ -> queuePanelDragOffsetY = value }
+                                            }
+                                        },
+                                    )
+                                    .semantics { contentDescription = "Desliza hacia abajo para cerrar la cola"; role = Role.Button },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
+                            }
+                            QueueView(
+                                queue = queue,
+                                currentTrackId = track.id,
+                                currentQueueIndex = currentQueueIndex,
+                                onPlay = onPlayQueueItem,
+                                onRemove = onRemoveQueueItem,
+                                onMove = onMoveQueueItem,
+                                onClear = onClearQueue,
+                                onClose = onHideQueue,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                val miniCardY = miniLocalY
+                Row(
+                    Modifier.offset { IntOffset(0, miniCardY.toInt()) }
+                        .fillMaxWidth()
+                        .height(PlayerMiniHeight)
+                        .graphicsLayer { alpha = miniAlpha }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(AppSurface)
+                        .clickable(enabled = progress < 0.12f) { onOpen(0f) }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).onGloballyPositioned { miniArtworkCoordinates = it },
+                    )
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
+                            .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
+                    }
+                    TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
+                }
+                Box(
+                    Modifier.offset { IntOffset(0, (miniGlobalY + miniHeightPx - with(density) { 2.dp.toPx() } - panelTopPx).toInt()) }
+                        .fillMaxWidth().height(2.dp).graphicsLayer { alpha = miniAlpha }
+                        .background(Color(0xFF414145)),
+                ) {
+                    val playProgress = if (duration > 0L) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                    Box(Modifier.fillMaxWidth(playProgress).fillMaxSize().background(AppAccent))
+                }
+            }
+        }
+
+        Box(
+            Modifier.offset { IntOffset(artX.toInt(), artY.toInt()) }
+                .size(artSizeDp)
+                .graphicsLayer { alpha = 1f },
+        ) {
+            key(track.id) { Artwork(track, artSizeDp.value.toInt().coerceAtLeast(1)) }
+        }
+    }
+}
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1502,379 +1878,4 @@ private fun TrackMetadataDialog(
         },
         dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
     )
-}
-
-@Composable
-private fun PlaybackModeButton(icon: MusicBoxIcon, label: String, active: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(if (active) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = label; role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        MusicBoxIcon(icon, tint = if (active) AppAccent else Color.LightGray, size = 26.dp, active = active)
-    }
-}
-
-@Composable
-private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
-            .semantics { contentDescription = label; role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
-    }
-}
-
-internal fun formatDuration(durationMs: Long): String {
-    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
-    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
-}
-
-@Composable
-private fun NowPlayingOverlay(
-    track: MusicTrack,
-    isPlaying: Boolean,
-    positionMs: Long,
-    repeatMode: RepeatMode,
-    shuffleEnabled: Boolean,
-    transition: PlayerTransition,
-    stageHeight: Dp,
-    navigationHeight: Dp,
-    onOpen: (Float) -> Unit,
-    onCollapse: (Float) -> Unit,
-    onToggle: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
-    isFavorite: Boolean,
-    onFavorite: (MusicTrack) -> Unit,
-    queue: List<QueuedTrack>,
-    currentQueueIndex: Int,
-    onPlayQueueItem: (String) -> Unit,
-    onRemoveQueueItem: (String) -> Unit,
-    onMoveQueueItem: (String, Int) -> Unit,
-    onClearQueue: () -> Unit,
-    queueVisible: Boolean,
-    onShowQueue: () -> Unit,
-    onHideQueue: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val miniHeightPx = with(density) { PlayerMiniHeight.toPx() }
-    val stageHeightPx = with(density) { stageHeight.toPx() }
-    val navHeightPx = with(density) { (navigationHeight.takeIf { it > 0.dp } ?: 70.dp).toPx() }
-    val travelPx = (stageHeightPx - navHeightPx - miniHeightPx).coerceAtLeast(1f)
-    val progress = transition.progress
-    val panelTopPx = travelPx * (1f - progress)
-    val panelHeight = PlayerMiniHeight + (stageHeight - PlayerMiniHeight) * progress
-    val miniAlpha = (1f - progress / 0.24f).coerceIn(0f, 1f)
-    val fullAlpha = ((progress - 0.14f) / 0.58f).coerceIn(0f, 1f)
-    val duration = track.durationMs.coerceAtLeast(0L)
-    var seeking by remember(track.id) { mutableStateOf(false) }
-    var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
-    val sliderPosition = if (seeking) previewPosition else positionMs.toFloat().coerceIn(0f, duration.toFloat())
-    var overlayCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var miniArtworkCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var fullArtworkCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var expandedContentCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var queuePullPx by remember(track.id) { mutableFloatStateOf(0f) }
-    var queuePanelDragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
-    val playerVelocityTracker = remember { VelocityTracker() }
-    val queuePullLimitPx = with(density) { 220.dp.toPx() }
-    val queuePullThresholdPx = with(density) { 72.dp.toPx() }
-    val queuePanelDragLimit = with(density) { 180.dp.toPx() }
-    val queuePanelDismissThreshold = with(density) { 64.dp.toPx() }
-
-    LaunchedEffect(queueVisible) { queuePanelDragOffsetY = 0f }
-
-    BoxWithConstraints(
-        Modifier.fillMaxSize().onGloballyPositioned { overlayCoordinates = it },
-    ) {
-        val expandedArtworkSizeTarget = ((maxHeight * if (queueVisible) 0.68f else 1f) * 0.40f)
-            .coerceAtMost(340.dp)
-            .coerceAtLeast(140.dp)
-        val expandedArtworkSize by animateDpAsState(
-            targetValue = expandedArtworkSizeTarget,
-            animationSpec = tween(220),
-            label = "shared-player-artwork-size",
-        )
-        val queuePanelDragState = rememberDraggableState { delta ->
-            queuePanelDragOffsetY = (queuePanelDragOffsetY + delta).coerceIn(0f, queuePanelDragLimit)
-        }
-        val miniGlobalY = (stageHeightPx - navHeightPx - miniHeightPx).coerceAtLeast(0f)
-        val miniLocalY = (miniGlobalY - panelTopPx).coerceAtLeast(0f)
-        val miniArtworkPosition = runCatching {
-            val host = overlayCoordinates
-            val artwork = miniArtworkCoordinates
-            if (host != null && artwork != null && host.isAttached && artwork.isAttached) {
-                host.localPositionOf(artwork, Offset.Zero)
-            } else null
-        }.getOrNull()
-        val fullArtworkPosition = runCatching {
-            val content = expandedContentCoordinates
-            val artwork = fullArtworkCoordinates
-            if (content != null && artwork != null && content.isAttached && artwork.isAttached) {
-                content.localPositionOf(artwork, Offset.Zero)
-            } else null
-        }.getOrNull()
-        val miniArtFallbackX = with(density) { 18.dp.toPx() }
-        val miniArtFallbackY = miniGlobalY + with(density) { 17.dp.toPx() }
-        val startArt = miniArtworkPosition ?: Offset(miniArtFallbackX, miniArtFallbackY)
-        val endArt = fullArtworkPosition?.let {
-            Offset(it.x + (with(density) { maxWidth.toPx() } - with(density) { expandedArtworkSize.toPx() }) / 2f, it.y)
-        } ?: startArt
-        val artX = startArt.x + (endArt.x - startArt.x) * progress
-        val artY = startArt.y + (endArt.y - startArt.y) * progress
-        val artSizePx = miniHeightPx * (48f / 82f) + (with(density) { expandedArtworkSize.toPx() } - miniHeightPx * (48f / 82f)) * progress
-        val artSizeDp = with(density) { artSizePx.coerceAtLeast(1f).toDp() }
-
-        Box(
-            Modifier.fillMaxWidth()
-                .height(panelHeight)
-                .offset { IntOffset(0, panelTopPx.toInt()) }
-                .clip(RoundedCornerShape(20.dp * (1f - progress)))
-                .background(AppBackground.copy(alpha = (progress * 2.5f).coerceIn(0f, 1f)))
-                .pointerInput(queueVisible, travelPx, queuePullLimitPx, queuePullThresholdPx) {
-                    if (!queueVisible) {
-                        detectVerticalDragGestures(
-                            onVerticalDragStart = {
-                                transition.cancelAnimation()
-                                queuePullPx = 0f
-                                playerVelocityTracker.resetTracking()
-                            },
-                            onVerticalDragEnd = {
-                                val velocityY = playerVelocityTracker.calculateVelocity().y
-                                playerVelocityTracker.resetTracking()
-                                if (queuePullPx >= queuePullThresholdPx || (transition.progress >= 0.995f && velocityY <= -1_000f)) {
-                                    queuePullPx = 0f
-                                    onShowQueue()
-                                } else {
-                                    val target = when {
-                                        velocityY <= -1_000f -> 1f
-                                        velocityY >= 1_000f -> 0f
-                                        else -> if (transition.progress >= 0.5f) 1f else 0f
-                                    }
-                                    val normalizedVelocity = -velocityY / travelPx
-                                    if (target == 0f) onCollapse(normalizedVelocity) else transition.settleTo(1f, normalizedVelocity)
-                                }
-                            },
-                            onVerticalDragCancel = {
-                                queuePullPx = 0f
-                                playerVelocityTracker.resetTracking()
-                                val target = if (transition.progress >= 0.5f) 1f else 0f
-                                if (target == 0f) onCollapse(0f) else transition.settleTo(1f)
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                playerVelocityTracker.addPosition(change.uptimeMillis, change.position)
-                                if (transition.progress >= 0.995f && dragAmount < 0f) {
-                                    queuePullPx = (queuePullPx - dragAmount).coerceIn(0f, queuePullLimitPx)
-                                } else if (queuePullPx > 0f && dragAmount > 0f) {
-                                    queuePullPx = (queuePullPx - dragAmount).coerceAtLeast(0f)
-                                } else {
-                                    queuePullPx = 0f
-                                    transition.dragBy(-dragAmount / travelPx)
-                                }
-                            },
-                        )
-                    }
-                },
-        ) {
-            Box(Modifier.fillMaxWidth().requiredHeight(stageHeight)) {
-                Box(
-                    Modifier.fillMaxWidth().requiredHeight(stageHeight)
-                        .onGloballyPositioned { expandedContentCoordinates = it },
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .fillMaxHeight(if (queueVisible) 0.68f else 1f)
-                            .graphicsLayer { alpha = fullAlpha; translationY = -queuePullPx * 0.42f }
-                            .padding(horizontal = 16.dp, vertical = if (queueVisible) 4.dp else 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .height(expandedArtworkSize)
-                                .onGloballyPositioned { fullArtworkCoordinates = it },
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                track.title,
-                                style = MaterialTheme.typography.headlineSmall,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray,
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray,
-                                modifier = Modifier.fillMaxWidth().padding(top = 14.dp), textAlign = TextAlign.Center,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            track.year?.let {
-                                Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray,
-                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                            }
-                            Row(
-                                Modifier.padding(top = 10.dp).clip(CircleShape)
-                                    .background(if (isFavorite) AppAccent.copy(alpha = 0.22f) else AppSurface)
-                                    .clickable { onFavorite(track) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (isFavorite) AppAccent else Color.LightGray, active = isFavorite, size = 22.dp)
-                                Text(if (isFavorite) "En favoritos" else "Añadir a favoritos", color = if (isFavorite) AppAccent else Color.LightGray)
-                            }
-                        }
-                        Column(Modifier.fillMaxWidth()) {
-                            Slider(
-                                value = sliderPosition,
-                                onValueChange = { seeking = true; previewPosition = it },
-                                onValueChangeFinished = {
-                                    if (seeking) onSeek(previewPosition.toLong())
-                                    seeking = false
-                                },
-                                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                                enabled = duration > 0L,
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(formatDuration(sliderPosition.toLong()), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
-                                Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            PlaybackModeButton(
-                                icon = MusicBoxIcon.Shuffle,
-                                label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
-                                active = shuffleEnabled,
-                                onClick = onToggleShuffle,
-                            )
-                            TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
-                            Box(
-                                Modifier.size(84.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
-                                    .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 38.dp)
-                            }
-                            TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
-                            PlaybackModeButton(
-                                icon = if (repeatMode == RepeatMode.ONE) MusicBoxIcon.RepeatOne else MusicBoxIcon.Repeat,
-                                label = when (repeatMode) {
-                                    RepeatMode.OFF -> "Repetición desactivada; cambiar a repetir playlist"
-                                    RepeatMode.ALL -> "Repetir playlist; cambiar a repetir canción"
-                                    RepeatMode.ONE -> "Repetir canción; desactivar repetición"
-                                },
-                                active = repeatMode != RepeatMode.OFF,
-                                onClick = onCycleRepeat,
-                            )
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = queueVisible,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(stageHeight * 0.32f)
-                            .graphicsLayer { translationY = queuePanelDragOffsetY },
-                        enter = slideInVertically(animationSpec = tween(190)) { it } + fadeIn(tween(130)),
-                        exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(100)),
-                    ) {
-                        Column(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(AppSurface)) {
-                            Box(
-                                Modifier.fillMaxWidth().height(22.dp)
-                                    .draggable(
-                                        state = queuePanelDragState,
-                                        orientation = Orientation.Vertical,
-                                        onDragStopped = { velocity ->
-                                            if (queuePanelDragOffsetY >= queuePanelDismissThreshold || velocity >= 1_000f) {
-                                                onHideQueue()
-                                            } else {
-                                                animate(
-                                                    initialValue = queuePanelDragOffsetY,
-                                                    targetValue = 0f,
-                                                    animationSpec = spring(stiffness = 300f, dampingRatio = 0.86f),
-                                                ) { value, _ -> queuePanelDragOffsetY = value }
-                                            }
-                                        },
-                                    )
-                                    .semantics { contentDescription = "Desliza hacia abajo para cerrar la cola"; role = Role.Button },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
-                            }
-                            QueueView(
-                                queue = queue,
-                                currentTrackId = track.id,
-                                currentQueueIndex = currentQueueIndex,
-                                onPlay = onPlayQueueItem,
-                                onRemove = onRemoveQueueItem,
-                                onMove = onMoveQueueItem,
-                                onClear = onClearQueue,
-                                onClose = onHideQueue,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-
-                val miniCardY = miniLocalY
-                Row(
-                    Modifier.offset { IntOffset(0, miniCardY.toInt()) }
-                        .fillMaxWidth()
-                        .height(PlayerMiniHeight)
-                        .graphicsLayer { alpha = miniAlpha }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(AppSurface)
-                        .clickable(enabled = progress < 0.12f) { onOpen(0f) }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(48.dp).onGloballyPositioned { miniArtworkCoordinates = it },
-                    )
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TransportButton(MusicBoxIcon.Previous, "Canción anterior", onPrevious)
-                    Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
-                            .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
-                    }
-                    TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
-                }
-                Box(
-                    Modifier.offset { IntOffset(0, (miniGlobalY + miniHeightPx - with(density) { 2.dp.toPx() } - panelTopPx).toInt()) }
-                        .fillMaxWidth().height(2.dp).graphicsLayer { alpha = miniAlpha }
-                        .background(Color(0xFF414145)),
-                ) {
-                    val playProgress = if (duration > 0L) (positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
-                    Box(Modifier.fillMaxWidth(playProgress).fillMaxSize().background(AppAccent))
-                }
-            }
-        }
-
-        Box(
-            Modifier.offset { IntOffset(artX.toInt(), artY.toInt()) }
-                .size(artSizeDp)
-                .graphicsLayer { alpha = 1f },
-        ) {
-            key(track.id) { Artwork(track, artSizeDp.value.toInt().coerceAtLeast(1)) }
-        }
-    }
 }
