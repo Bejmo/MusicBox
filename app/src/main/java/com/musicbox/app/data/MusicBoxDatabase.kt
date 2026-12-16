@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {
@@ -83,6 +83,14 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                 }
             }
 
+        private val MIGRATION_7_8 =
+            object : Migration(7, 8) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("DROP INDEX IF EXISTS index_playback_queue_trackId")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_playback_queue_trackId ON playback_queue(trackId)")
+                }
+            }
+
         @Volatile
         private var instance: MusicBoxDatabase? = null
 
@@ -92,7 +100,7 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicBoxDatabase::class.java,
                     "musicbox.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
             }
     }
 }

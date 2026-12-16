@@ -38,7 +38,7 @@ data class PlaylistTrack(
     foreignKeys = [
         ForeignKey(entity = MusicTrack::class, parentColumns = ["id"], childColumns = ["trackId"], onDelete = ForeignKey.CASCADE),
     ],
-    indices = [Index(value = ["trackId"], unique = true)],
+    indices = [Index(value = ["trackId"])],
 )
 data class PlaybackQueueEntry(
     val position: Int,
