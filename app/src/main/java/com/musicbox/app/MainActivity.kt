@@ -625,6 +625,19 @@ private fun DrawerEntry(
     }
 }
 
+@Composable
+private fun PlaylistTypeIcon(isYouTube: Boolean) {
+    Surface(
+        modifier = Modifier.padding(start = 16.dp, end = 8.dp).size(38.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = AppAccent.copy(alpha = if (isYouTube) 0.18f else 0.12f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            MusicBoxIcon(if (isYouTube) MusicBoxIcon.YouTubePlaylist else MusicBoxIcon.Playlist, tint = AppAccent, size = 22.dp)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1476,19 +1489,6 @@ private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Un
 internal fun formatDuration(durationMs: Long): String {
     val totalSeconds = durationMs.coerceAtLeast(0) / 1000
     return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
-}
-
-@Composable
-private fun PlaylistTypeIcon(isYouTube: Boolean) {
-    Surface(
-        modifier = Modifier.padding(start = 16.dp, end = 8.dp).size(38.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = AppAccent.copy(alpha = if (isYouTube) 0.18f else 0.12f),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            MusicBoxIcon(if (isYouTube) MusicBoxIcon.YouTubePlaylist else MusicBoxIcon.Playlist, tint = AppAccent, size = 22.dp)
-        }
-    }
 }
 
 @Composable
