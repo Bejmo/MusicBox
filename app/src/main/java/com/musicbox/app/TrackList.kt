@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import kotlinx.coroutines.launch
@@ -107,6 +108,7 @@ private fun SelectionAction(
 internal fun TrackList(
     title: String,
     mode: TrackListMode,
+    screenActive: Boolean = true,
     tracks: List<MusicTrack>,
     currentTrackId: String? = null,
     localPlaylists: List<MusicPlaylist>,
@@ -155,6 +157,11 @@ internal fun TrackList(
         } else {
             keyboardController?.hide()
         }
+    }
+    BackHandler(enabled = screenActive && searchVisible) {
+        searchVisible = false
+        query = ""
+        keyboardController?.hide()
     }
     LaunchedEffect(sort, group, query, selectionMode) {
         if (sort != TrackSort.ORIGINAL || group != TrackGroup.NONE || query.isNotBlank() || selectionMode) {
@@ -289,7 +296,18 @@ internal fun TrackList(
                             )
                         }
                         .combinedClickable(
-                            onClick = { if (selectionMode) { if (track.id in selectedIds) selectedIds.remove(track.id) else selectedIds.add(track.id) } else onPlay(track) },
+                            onClick = {
+                                if (selectionMode) {
+                                    if (track.id in selectedIds) {
+                                        selectedIds.remove(track.id)
+                                        if (selectedIds.isEmpty()) selectionMode = false
+                                    } else {
+                                        selectedIds.add(track.id)
+                                    }
+                                } else {
+                                    onPlay(track)
+                                }
+                            },
                             onLongClick = {
                                 reorderMode = false
                                 selectionMode = true
@@ -415,7 +433,10 @@ internal fun TrackList(
                           if (allVisibleSelected) "Quitar selección" else "Seleccionar todo",
                           color = AppAccent,
                           modifier = Modifier.clickable {
-                              if (allVisibleSelected) selectedIds.removeAll(visibleTracks.map { it.id }.toSet())
+                              if (allVisibleSelected) {
+                                  selectedIds.removeAll(visibleTracks.map { it.id }.toSet())
+                                  if (selectedIds.isEmpty()) selectionMode = false
+                              }
                               else selectedIds.addAll(visibleTracks.map { it.id }.filterNot { it in selectedIds })
                           }.padding(horizontal = 8.dp, vertical = 10.dp),
                       )
@@ -590,7 +611,7 @@ internal fun AddTracksDialog(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Buscar en Mi música") },
+                    label = { Text("Buscar en Biblioteca") },
                     singleLine = true,
                 )
                 Text("${selectedIds.size} seleccionadas", color = Color.LightGray, modifier = Modifier.padding(vertical = 8.dp))

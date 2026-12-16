@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -56,6 +58,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -205,7 +209,7 @@ internal fun EmptyState(message: String) {
 }
 
 private fun screenTitle(destination: Destination, playlist: MusicPlaylist?): String = when (destination) {
-    Destination.LIBRARY -> "Mi música"
+    Destination.LIBRARY -> "Biblioteca"
     Destination.FAVORITES -> "Favoritos"
     Destination.QUEUE -> "Cola"
     Destination.DOWNLOADS -> "Descargas"
@@ -333,6 +337,7 @@ private fun QueueView(
     onMove: (String, Int) -> Unit,
     onClear: () -> Unit,
     onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val pendingEntries = queue.mapIndexedNotNull { index, item ->
         if (item.isCompleted) null else index to item
@@ -341,7 +346,7 @@ private fun QueueView(
         if (onClose == null) {
             EmptyState("No hay canciones pendientes. Añade canciones desde el menú de una canción.")
         } else {
-            Column(Modifier.fillMaxSize()) {
+            Column(modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Cola", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     Box(Modifier.clickable(onClick = onClose).padding(8.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent) }
@@ -354,7 +359,7 @@ private fun QueueView(
     val listState = rememberLazyListState()
     val dragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+    Column(modifier.fillMaxWidth().fillMaxHeight()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Cola", style = MaterialTheme.typography.titleLarge)
@@ -996,6 +1001,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     Destination.LIBRARY -> TrackList(
                         title = "${tracks.size} canciones",
                         mode = TrackListMode.LIBRARY,
+                        screenActive = destination == screen && destination != Destination.PLAYER,
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
@@ -1012,6 +1018,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     Destination.FAVORITES -> TrackList(
                         title = "${favorites.size} favoritas",
                         mode = TrackListMode.FAVORITES,
+                        screenActive = destination == screen && destination != Destination.PLAYER,
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
@@ -1034,6 +1041,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             TrackList(
                                 title = "${playlistTracks.size} canciones",
                                 mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
+                                screenActive = destination == screen && destination != Destination.PLAYER,
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
@@ -1525,7 +1533,7 @@ private fun AppBottomNavigation(
 ) {
     val items = listOf(
         BottomNavItem(MusicBoxIcon.Playlist, "Playlists", playlistsOpen, onHome),
-        BottomNavItem(MusicBoxIcon.Library, "Mi música", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
+        BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
         BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
         BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
     )
@@ -1692,81 +1700,74 @@ private fun FullPlayer(
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val currentOnShowQueue by rememberUpdatedState(onShowQueue)
     var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    var queuePanelDragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    val queuePanelDragLimit = with(LocalDensity.current) { 180.dp.toPx() }
+    val queuePanelDismissThreshold = with(LocalDensity.current) { 64.dp.toPx() }
     LaunchedEffect(queueVisible) {
-        if (queueVisible) dragOffsetY = 0f
+        queuePanelDragOffsetY = 0f
     }
     val dragState = rememberDraggableState { delta ->
         dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
     }
+    val queuePanelDragState = rememberDraggableState { delta ->
+        queuePanelDragOffsetY = (queuePanelDragOffsetY + delta).coerceIn(0f, queuePanelDragLimit)
+    }
     val revealProgress = (dragOffsetY / (dragThreshold * 2f)).coerceIn(0f, 1f)
-    val playerBackgroundAlpha = 0.94f - 0.54f * revealProgress
+    val playerBackgroundAlpha = if (queueVisible) 1f else 1f - 0.6f * revealProgress
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
     val sliderPosition = if (seeking) previewPosition else positionMs.toFloat().coerceIn(0f, duration.toFloat())
-    AnimatedContent(
-        targetState = queueVisible,
-        modifier = Modifier.fillMaxSize(),
-        transitionSpec = {
-            if (targetState) {
-                (fadeIn(tween(160)) + slideInVertically { it }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically { -it / 4 })
-            } else {
-                (fadeIn(tween(160)) + slideInVertically { -it / 4 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically { it })
-            }
-        },
-        label = "player-queue-content",
-    ) { showingQueue ->
-      if (showingQueue) {
-          Box(Modifier.fillMaxSize().background(AppBackground)) {
-              QueueView(
-                  queue = queue,
-                  currentTrackId = track.id,
-                  currentQueueIndex = currentQueueIndex,
-                  onPlay = onPlayQueueItem,
-                  onRemove = onRemoveQueueItem,
-                  onMove = onMoveQueueItem,
-                  onClear = onClearQueue,
-                  onClose = onHideQueue,
-              )
-          }
-      } else {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+      val playerHeightFraction by animateFloatAsState(
+          targetValue = if (queueVisible) 0.68f else 1f,
+          animationSpec = tween(220),
+          label = "player-height-with-queue",
+      )
+      val artworkSizeDp by animateDpAsState(
+          targetValue = if (queueVisible) (maxHeight.value * 0.22f).coerceIn(140f, 190f).dp else 340.dp,
+          animationSpec = tween(220),
+          label = "player-artwork-with-queue",
+      )
       Column(
-         modifier = Modifier.fillMaxSize()
+         modifier = Modifier.fillMaxWidth().fillMaxHeight(playerHeightFraction).align(Alignment.TopCenter)
              .graphicsLayer { translationY = dragOffsetY }
              .draggable(
                  state = dragState,
                  orientation = Orientation.Vertical,
+                 enabled = !queueVisible,
                  onDragStopped = { velocity ->
                      val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
                      val showQueue = dragOffsetY <= -dragThreshold || velocity <= -1_000f
-                     val target = when {
-                         collapse -> dragLimit
-                         showQueue -> -dragLimit
-                         else -> 0f
-                     }
-                     animate(
-                         initialValue = dragOffsetY,
-                         targetValue = target,
-                         animationSpec = when {
-                             target == 0f -> spring(stiffness = 280f, dampingRatio = 0.88f)
-                             target > 0f -> tween(140)
-                             else -> tween(190)
-                         },
-                     ) { value, _ -> dragOffsetY = value }
-                     when {
-                         collapse -> currentOnCollapse()
-                         showQueue -> currentOnShowQueue()
+                     if (collapse) {
+                         animate(
+                             initialValue = dragOffsetY,
+                             targetValue = dragLimit,
+                             animationSpec = tween(140),
+                         ) { value, _ -> dragOffsetY = value }
+                         currentOnCollapse()
+                     } else if (showQueue) {
+                         currentOnShowQueue()
+                         animate(
+                             initialValue = dragOffsetY,
+                             targetValue = 0f,
+                             animationSpec = tween(150),
+                         ) { value, _ -> dragOffsetY = value }
+                     } else {
+                         animate(
+                             initialValue = dragOffsetY,
+                             targetValue = 0f,
+                             animationSpec = spring(stiffness = 280f, dampingRatio = 0.88f),
+                         ) { value, _ -> dragOffsetY = value }
                      }
                  },
              )
              .background(AppBackground.copy(alpha = playerBackgroundAlpha))
-             .padding(horizontal = 16.dp, vertical = 10.dp),
+             .padding(horizontal = 16.dp, vertical = if (queueVisible) 4.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
       ) {
-        key(track.id) { Artwork(track, 340) }
+        key(track.id) { Artwork(track, artworkSizeDp.value.toInt()) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
@@ -1830,6 +1831,49 @@ private fun FullPlayer(
                 onClick = onCycleRepeat,
             )
         }
+      }
+      AnimatedVisibility(
+          visible = queueVisible,
+          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.32f)
+              .graphicsLayer { translationY = queuePanelDragOffsetY },
+          enter = slideInVertically(animationSpec = tween(190)) { it } + fadeIn(tween(130)),
+          exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(100)),
+      ) {
+          Column(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(AppSurface)) {
+              Box(
+                  Modifier.fillMaxWidth().height(22.dp)
+                      .draggable(
+                          state = queuePanelDragState,
+                          orientation = Orientation.Vertical,
+                          onDragStopped = { velocity ->
+                              if (queuePanelDragOffsetY >= queuePanelDismissThreshold || velocity >= 1_000f) {
+                                  onHideQueue()
+                              } else {
+                                  animate(
+                                      initialValue = queuePanelDragOffsetY,
+                                      targetValue = 0f,
+                                      animationSpec = spring(stiffness = 300f, dampingRatio = 0.86f),
+                                  ) { value, _ -> queuePanelDragOffsetY = value }
+                              }
+                          },
+                      )
+                      .semantics { contentDescription = "Desliza hacia abajo para cerrar la cola"; role = Role.Button },
+                  contentAlignment = Alignment.Center,
+              ) {
+                  Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
+              }
+              QueueView(
+                  queue = queue,
+                  currentTrackId = track.id,
+                  currentQueueIndex = currentQueueIndex,
+                  onPlay = onPlayQueueItem,
+                  onRemove = onRemoveQueueItem,
+                  onMove = onMoveQueueItem,
+                  onClear = onClearQueue,
+                  onClose = onHideQueue,
+                  modifier = Modifier.weight(1f),
+              )
+          }
       }
     }
 }
