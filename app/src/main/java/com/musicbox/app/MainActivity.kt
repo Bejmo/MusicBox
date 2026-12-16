@@ -1659,6 +1659,7 @@ private fun FullPlayer(
           label = "player-artwork-with-queue",
       )
       val displayedArtworkSize = artworkSizeDp + (48.dp - artworkSizeDp) * collapseProgress
+      val artworkCollapseOffsetX = (44.dp - maxWidth / 2f) * collapseProgress
       Column(
          modifier = Modifier.fillMaxWidth().fillMaxHeight(playerHeightFraction).align(Alignment.TopCenter)
              .graphicsLayer { translationY = dragOffsetY * 0.65f }
@@ -1700,7 +1701,7 @@ private fun FullPlayer(
         Box(Modifier.fillMaxWidth().height(displayedArtworkSize)) {
             Box(
                 Modifier.align(Alignment.TopCenter)
-                    .offset(x = (44.dp - maxWidth / 2f) * collapseProgress)
+                    .offset(x = artworkCollapseOffsetX)
                     .graphicsLayer { translationY = dragOffsetY * 0.35f },
             ) {
                 key(track.id) { Artwork(track, displayedArtworkSize.value.toInt()) }
