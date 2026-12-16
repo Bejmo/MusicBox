@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.ExecutionException
 import kotlin.coroutines.resume
@@ -44,6 +46,7 @@ data class QueuedTrack(
     val sourceType: String,
     val sourcePlaylistId: String?,
     val isCompleted: Boolean = false,
+    val entryId: String = java.util.UUID.randomUUID().toString(),
 )
 
 enum class RepeatMode(val storageValue: Int) {
@@ -144,6 +147,7 @@ class LocalAudioPlayer private constructor(
         .setOnAudioFocusChangeListener(audioFocusListener, Handler(Looper.getMainLooper()))
         .build()
     private val restorationComplete = CompletableDeferred<Unit>()
+    private val persistenceMutex = Mutex()
     val state = mutableState.asStateFlow()
     private var serviceController: MediaController? = null
     private var serviceControllerFuture: ListenableFuture<MediaController>? = null
@@ -172,8 +176,9 @@ class LocalAudioPlayer private constructor(
                 val trackId = session?.currentTrackId
                 val track = if (trackId != null) repository.getTrack(trackId) else null
                 val savedCursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
-                val activeQueueIndex = queue.indexOfFirst { it.track.id == track?.id }
-                val cursor = activeQueueIndex.takeIf { it >= 0 } ?: savedCursor
+                val cursor = savedCursor.takeIf { it in queue.indices && queue[it].track.id == track?.id }
+                    ?: queue.indexOfFirst { it.track.id == track?.id }.takeIf { it >= 0 }
+                    ?: savedCursor
                 val preferences = context.getSharedPreferences("musicbox_player", Context.MODE_PRIVATE)
                 val repeatMode = if (preferences.getBoolean("repeat_all_default_v1", false)) {
                     RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.ALL.storageValue)
@@ -251,7 +256,6 @@ class LocalAudioPlayer private constructor(
             return
         }
         val current = mutableState.value
-        if (current.track?.id == track.id || current.queue.any { it.track.id == track.id }) return
         val cursor = effectiveQueueCursor(current)
         val item = QueuedTrack(track, sourceType, sourcePlaylistId)
         val insertAt = if (playImmediatelyAfterCurrent) (cursor + 1).coerceIn(0, current.queue.size) else current.queue.size
@@ -268,13 +272,13 @@ class LocalAudioPlayer private constructor(
         persistCurrentState(persistQueue = true)
     }
 
-    fun playQueueItem(trackId: String) {
-        playQueueItemAt(trackId, moveToNextPosition = true)
+    fun playQueueItem(entryId: String) {
+        playQueueItemAt(entryId, moveToNextPosition = true)
     }
 
-    private fun playQueueItemAt(trackId: String, moveToNextPosition: Boolean) {
+    private fun playQueueItemAt(entryId: String, moveToNextPosition: Boolean) {
         val current = mutableState.value
-        val originalIndex = current.queue.indexOfFirst { it.track.id == trackId }
+        val originalIndex = current.queue.indexOfFirst { it.entryId == entryId }
         if (originalIndex < 0) return
         val queue = current.queue.toMutableList()
         val cursor = effectiveQueueCursor(current)
@@ -297,10 +301,10 @@ class LocalAudioPlayer private constructor(
         persistCurrentState(persistQueue = queue != current.queue)
     }
 
-    fun removeFromQueue(trackId: String) {
+    fun removeFromQueue(entryId: String) {
         val current = mutableState.value
         val currentCursor = effectiveQueueCursor(current)
-        val index = current.queue.indexOfFirst { it.track.id == trackId }
+        val index = current.queue.indexOfFirst { it.entryId == entryId }
         if (index < 0) return
         val queue = current.queue.toMutableList().apply { removeAt(index) }
         val cursor = when {
@@ -365,18 +369,19 @@ class LocalAudioPlayer private constructor(
         persistCurrentState(persistQueue = true)
     }
 
-    fun moveInQueue(trackId: String, offset: Int) {
+    fun moveInQueue(entryId: String, offset: Int) {
         val current = mutableState.value
         val currentCursor = effectiveQueueCursor(current)
         val pendingIndices = current.queue.indices.filter { !current.queue[it].isCompleted }
-        val from = current.queue.indexOfFirst { it.track.id == trackId && !it.isCompleted }
+        val from = current.queue.indexOfFirst { it.entryId == entryId && !it.isCompleted }
         val visibleFrom = pendingIndices.indexOf(from)
         val to = pendingIndices.getOrNull(visibleFrom + offset) ?: return
         if (from < 0 || visibleFrom < 0) return
-        val playingQueueTrackId = current.track?.id?.takeIf { id -> current.queue.any { it.track.id == id } }
-            ?: current.queue.getOrNull(currentCursor)?.track?.id
+        val playingQueueEntryId = current.queue.getOrNull(currentCursor)
+            ?.takeIf { it.track.id == current.track?.id }
+            ?.entryId
         val queue = current.queue.toMutableList().apply { add(to, removeAt(from)) }
-        val cursor = playingQueueTrackId?.let { id -> queue.indexOfFirst { it.track.id == id } } ?: currentCursor
+        val cursor = playingQueueEntryId?.let { id -> queue.indexOfFirst { it.entryId == id } } ?: currentCursor
         val continuation = continuationFor(current, queue, cursor)
         autoAnchorTrackId = continuation.third
         mutableState.value = current.copy(
@@ -405,12 +410,18 @@ class LocalAudioPlayer private constructor(
     }
 
     private fun effectiveQueueCursor(state: PlaybackState): Int {
-        val activeIndex = state.track?.id?.let { id -> state.queue.indexOfFirst { it.track.id == id } } ?: -1
+        val preferred = state.queueCursor.takeIf { index ->
+            index in state.queue.indices && state.queue[index].track.id == state.track?.id
+        } ?: -1
+        val activeIndex = if (preferred >= 0) preferred else {
+            state.track?.id?.let { id -> state.queue.indexOfFirst { it.track.id == id } } ?: -1
+        }
         return (activeIndex.takeIf { it >= 0 } ?: state.queueCursor).coerceIn(-1, state.queue.lastIndex)
     }
 
     private fun completeCurrentQueueTrack(state: PlaybackState): PlaybackState {
-        val index = state.track?.id?.let { id -> state.queue.indexOfFirst { it.track.id == id && !it.isCompleted } } ?: -1
+        val cursor = effectiveQueueCursor(state)
+        val index = cursor.takeIf { it in state.queue.indices && !state.queue[it].isCompleted } ?: -1
         if (index < 0) return state
         val queue = state.queue.toMutableList()
         queue[index] = queue[index].copy(isCompleted = true)
@@ -529,13 +540,9 @@ class LocalAudioPlayer private constructor(
 
     fun skipToPrevious() {
         val current = mutableState.value
-        // Resolve the current position from the actual track first. The cursor can be stale
-        // after restoring a session or changing the queue, which made Previous jump to its start.
-        val queueIndex = current.track?.id?.let { trackId ->
-            current.queue.indexOfFirst { it.track.id == trackId }.takeIf { it >= 0 }
-        }
+        val queueIndex = effectiveQueueCursor(current).takeIf { it >= 0 }
         if (queueIndex != null && queueIndex > 0) {
-            playQueueItemAt(current.queue[queueIndex - 1].track.id, moveToNextPosition = false)
+            playQueueItemAt(current.queue[queueIndex - 1].entryId, moveToNextPosition = false)
             return
         }
         if (queueIndex == 0) {
@@ -544,7 +551,7 @@ class LocalAudioPlayer private constructor(
         }
         val cursor = effectiveQueueCursor(current)
         if (queueIndex == null && cursor in current.queue.indices) {
-            playQueueItemAt(current.queue[cursor].track.id, moveToNextPosition = false)
+            playQueueItemAt(current.queue[cursor].entryId, moveToNextPosition = false)
             return
         }
         scope.launch {
@@ -571,8 +578,8 @@ class LocalAudioPlayer private constructor(
     suspend fun artworkNeighborTracks(): List<MusicTrack> {
         val current = mutableState.value
         val currentTrack = current.track ?: return emptyList()
-        val queueTrackIndex = current.queue.indexOfFirst { it.track.id == currentTrack.id }
         val cursor = effectiveQueueCursor(current)
+        val queueTrackIndex = cursor.takeIf { it in current.queue.indices && current.queue[it].track.id == currentTrack.id } ?: -1
         val previousQueueTrack = if (queueTrackIndex > 0) current.queue[queueTrackIndex - 1].track else null
         val nextQueueTrack = current.queue.drop((cursor + 1).coerceAtLeast(0))
             .firstOrNull { !it.isCompleted }
@@ -791,14 +798,16 @@ class LocalAudioPlayer private constructor(
     private fun persistCurrentState(positionMs: Long = player.currentPosition, persistQueue: Boolean = false) {
         val state = mutableState.value
         scope.launch {
-            if (persistQueue) {
-                repository.replacePlaybackQueue(
-                    state.queue.mapIndexed { index, item ->
-                        PlaybackQueueEntry(index, item.track.id, item.sourcePlaylistId, item.sourceType, item.isCompleted)
-                    },
-                )
+            persistenceMutex.withLock {
+                if (persistQueue) {
+                    repository.replacePlaybackQueue(
+                        state.queue.mapIndexed { index, item ->
+                            PlaybackQueueEntry(index, item.track.id, item.sourcePlaylistId, item.sourceType, item.isCompleted)
+                        },
+                    )
+                }
+                saveSession(state, positionMs)
             }
-            saveSession(state, positionMs)
         }
     }
 

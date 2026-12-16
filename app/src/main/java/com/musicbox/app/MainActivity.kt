@@ -87,6 +87,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -355,12 +356,13 @@ private fun QueueView(
             Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = onClear).padding(8.dp))
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.track.id }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
+            itemsIndexed(pendingEntries, key = { _, entry -> entry.second.entryId }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
                 val (queueIndex, queuedTrack) = entry
                 val track = queuedTrack.track
-                var dragDistance by remember(track.id) { mutableFloatStateOf(0f) }
-                var dragIndex by remember(track.id) { mutableIntStateOf(pendingIndex) }
-                var isDragging by remember(track.id) { mutableStateOf(false) }
+                val entryId = queuedTrack.entryId
+                var dragDistance by remember(entryId) { mutableFloatStateOf(0f) }
+                var dragIndex by remember(entryId) { mutableIntStateOf(pendingIndex) }
+                var isDragging by remember(entryId) { mutableStateOf(false) }
                 LaunchedEffect(pendingIndex, isDragging) {
                     if (!isDragging) dragIndex = pendingIndex
                 }
@@ -375,7 +377,7 @@ private fun QueueView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onPlay(track.id) }.padding(4.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onPlay(entryId) }.padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Artwork(track, 52)
@@ -384,10 +386,10 @@ private fun QueueView(
                             Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Box(Modifier.clickable { onRemove(track.id) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
+                    Box(Modifier.clickable { onRemove(entryId) }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp) }
                     Box(
                         Modifier.size(42.dp)
-                            .pointerInput(track.id, pendingEntries.size, dragThresholdPx) {
+                            .pointerInput(entryId, pendingEntries.size, dragThresholdPx) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
                                         isDragging = true
@@ -406,16 +408,16 @@ private fun QueueView(
                                         change.consume()
                                         dragDistance += amount.y
                                         while (dragDistance >= dragThresholdPx && dragIndex < pendingEntries.lastIndex) {
-                                            onMove(track.id, 1)
+                                            onMove(entryId, 1)
                                             dragIndex++
                                             dragDistance -= dragThresholdPx
                                         }
                                         while (dragDistance <= -dragThresholdPx && dragIndex > 0) {
-                                            onMove(track.id, -1)
+                                            onMove(entryId, -1)
                                             dragIndex--
                                             dragDistance += dragThresholdPx
                                         }
-                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == track.id }
+                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == entryId }
                                         when {
                                             itemInfo != null && itemInfo.offset < listState.layoutInfo.viewportStartOffset + dragThresholdPx -> {
                                                 scope.launch { listState.scrollBy(-dragThresholdPx) }
@@ -585,6 +587,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     val playback by player.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val screenStateHolder = rememberSaveableStateHolder()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val youtubeResolver = remember(context) { YouTubeAudioResolver(context) }
     val audioDownloader = remember { DirectAudioDownloader() }
@@ -912,6 +915,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                     },
                     label = "screen-transition",
                 ) { screen ->
+                val saveableScreenKey = if (screen == Destination.PLAYLIST) {
+                    "${screen.name}:${selectedPlaylist?.id.orEmpty()}"
+                } else {
+                    screen.name
+                }
+                screenStateHolder.SaveableStateProvider(saveableScreenKey) {
                 when (screen) {
                     Destination.LIBRARY -> TrackList(
                         title = "${tracks.size} canciones",
@@ -1028,6 +1037,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         downloadMessage,
                         onDownload = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                     )
+                }
                 }
                 }
             }
