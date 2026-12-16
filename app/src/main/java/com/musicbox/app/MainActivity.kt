@@ -135,6 +135,8 @@ import com.musicbox.app.player.SleepTimerMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.URL
 import java.util.Calendar
@@ -595,6 +597,9 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     val scope = rememberCoroutineScope()
     val screenStateHolder = rememberSaveableStateHolder()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerListState = rememberLazyListState()
+    val playlistReorderMutex = remember { Mutex() }
+    val playlistDragThresholdPx = with(LocalDensity.current) { 58.dp.toPx() }
     val youtubeResolver = remember(context) { YouTubeAudioResolver(context) }
     val audioDownloader = remember { DirectAudioDownloader() }
     val youtubePlaylistService = remember { YouTubePlaylistService() }
@@ -778,82 +783,148 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = AppSurface) {
-                Text("Playlists", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
-                if (favorites.isNotEmpty()) {
-                    DrawerEntry("Favoritos · ${favorites.size}", destination == Destination.FAVORITES, leadingIcon = {
-                        MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (destination == Destination.FAVORITES) AppAccent else Color.LightGray, active = true)
-                    }) {
-                        destination = Destination.FAVORITES
-                        closeDrawer()
+                LazyColumn(state = drawerListState, modifier = Modifier.fillMaxSize()) {
+                    item(key = "drawer-title") {
+                        Text("Playlists", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tus listas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
-                    Row(
-                        Modifier.clickable { reorderingPlaylists = !reorderingPlaylists }
-                            .semantics { contentDescription = if (reorderingPlaylists) "Terminar de ordenar playlists" else "Reordenar playlists"; role = Role.Button }
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        MusicBoxIcon(
-                            if (reorderingPlaylists) MusicBoxIcon.Close else MusicBoxIcon.Sort,
-                            tint = if (reorderingPlaylists) AppAccent else Color.LightGray,
-                            size = 21.dp,
-                        )
-                        Text(if (reorderingPlaylists) "Listo" else "Ordenar", style = MaterialTheme.typography.labelSmall, color = if (reorderingPlaylists) AppAccent else Color.LightGray)
-                    }
-                    Box(Modifier.clickable {
-                            newPlaylistName = ""
-                            showCreatePlaylistDialog = true
-                            closeDrawer()
-                        }.padding(8.dp)) {
-                        MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent)
-                    }
-                }
-                playlists.forEach { playlist ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PlaylistTypeIcon(isYouTube = playlist.sourcePlaylistId != null)
-                        DrawerEntry(
-                            playlist.name,
-                            destination == Destination.PLAYLIST && selectedPlaylist?.id == playlist.id,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            selectedPlaylist = playlist
-                            destination = Destination.PLAYLIST
-                            closeDrawer()
-                        }
-                        if (reorderingPlaylists) {
-                            Column {
-                                Box(Modifier.clickable { scope.launch { repository.movePlaylist(playlist.id, -1) } }.padding(6.dp)) {
-                                    MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 19.dp)
-                                }
-                                Box(Modifier.clickable { scope.launch { repository.movePlaylist(playlist.id, 1) } }.padding(6.dp)) {
-                                    MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 19.dp)
-                                }
+                    if (favorites.isNotEmpty()) {
+                        item(key = "drawer-favorites") {
+                            DrawerEntry("Favoritos · ${favorites.size}", destination == Destination.FAVORITES, leadingIcon = {
+                                MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (destination == Destination.FAVORITES) AppAccent else Color.LightGray, active = true)
+                            }) {
+                                destination = Destination.FAVORITES
+                                closeDrawer()
                             }
-                        } else {
-                            Box {
-                                Box(Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp)) {
-                                    MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray)
-                                }
-                                DropdownMenu(
-                                    expanded = playlistMenuTarget?.id == playlist.id,
-                                    onDismissRequest = { playlistMenuTarget = null },
+                        }
+                    }
+                    item(key = "drawer-playlist-controls") {
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tus listas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), color = Color.LightGray)
+                            Row(
+                                Modifier.clickable { reorderingPlaylists = !reorderingPlaylists }
+                                    .semantics { contentDescription = if (reorderingPlaylists) "Terminar de ordenar playlists" else "Reordenar playlists"; role = Role.Button }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                MusicBoxIcon(
+                                    if (reorderingPlaylists) MusicBoxIcon.Close else MusicBoxIcon.Sort,
+                                    tint = if (reorderingPlaylists) AppAccent else Color.LightGray,
+                                    size = 21.dp,
+                                )
+                                Text(if (reorderingPlaylists) "Listo" else "Ordenar", style = MaterialTheme.typography.labelSmall, color = if (reorderingPlaylists) AppAccent else Color.LightGray)
+                            }
+                            Box(Modifier.clickable {
+                                    newPlaylistName = ""
+                                    showCreatePlaylistDialog = true
+                                    closeDrawer()
+                                }.padding(8.dp)) {
+                                MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent)
+                            }
+                        }
+                    }
+                    itemsIndexed(playlists, key = { _, playlist -> playlist.id }, contentType = { _, _ -> "playlist" }) { playlistIndex, playlist ->
+                        var dragDistance by remember(playlist.id) { mutableFloatStateOf(0f) }
+                        var dragIndex by remember(playlist.id) { mutableIntStateOf(playlistIndex) }
+                        var isDragging by remember(playlist.id) { mutableStateOf(false) }
+                        LaunchedEffect(playlistIndex, isDragging) {
+                            if (!isDragging) dragIndex = playlistIndex
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(18.dp))
+                                .background(if (isDragging) AppAccent.copy(alpha = 0.3f) else Color.Transparent),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlaylistTypeIcon(isYouTube = playlist.sourcePlaylistId != null)
+                            DrawerEntry(
+                                playlist.name,
+                                destination == Destination.PLAYLIST && selectedPlaylist?.id == playlist.id,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                selectedPlaylist = playlist
+                                destination = Destination.PLAYLIST
+                                closeDrawer()
+                            }
+                            if (reorderingPlaylists) {
+                                Box(
+                                    Modifier.size(42.dp).pointerInput(playlist.id, playlists.size, playlistDragThresholdPx) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                isDragging = true
+                                                dragIndex = playlistIndex
+                                                dragDistance = 0f
+                                            },
+                                            onDragEnd = {
+                                                isDragging = false
+                                                dragDistance = 0f
+                                            },
+                                            onDragCancel = {
+                                                isDragging = false
+                                                dragDistance = 0f
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragDistance += amount.y
+                                                var moves = 0
+                                                while (dragDistance >= playlistDragThresholdPx && dragIndex < playlists.lastIndex) {
+                                                    dragIndex++
+                                                    dragDistance -= playlistDragThresholdPx
+                                                    moves++
+                                                }
+                                                while (dragDistance <= -playlistDragThresholdPx && dragIndex > 0) {
+                                                    dragIndex--
+                                                    dragDistance += playlistDragThresholdPx
+                                                    moves--
+                                                }
+                                                if (moves != 0) {
+                                                    scope.launch {
+                                                        playlistReorderMutex.withLock {
+                                                            val direction = if (moves > 0) 1 else -1
+                                                            repeat(kotlin.math.abs(moves)) {
+                                                                repository.movePlaylist(playlist.id, direction)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                val itemInfo = drawerListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == playlist.id }
+                                                when {
+                                                    itemInfo != null && itemInfo.offset < drawerListState.layoutInfo.viewportStartOffset + playlistDragThresholdPx -> {
+                                                        scope.launch { drawerListState.scrollBy(-playlistDragThresholdPx) }
+                                                    }
+                                                    itemInfo != null && itemInfo.offset + itemInfo.size > drawerListState.layoutInfo.viewportEndOffset - playlistDragThresholdPx -> {
+                                                        scope.launch { drawerListState.scrollBy(playlistDragThresholdPx) }
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }.semantics { contentDescription = "Arrastrar para reordenar playlist"; role = Role.Button },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    if (playlist.sourcePlaylistId == null) {
-                                        DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
-                                            renamedPlaylist = playlist.name
+                                    MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (isDragging) AppAccent else Color.LightGray, size = 24.dp)
+                                }
+                            } else {
+                                Box {
+                                    Box(Modifier.clickable { playlistMenuTarget = playlist }.padding(horizontal = 12.dp)) {
+                                        MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray)
+                                    }
+                                    DropdownMenu(
+                                        expanded = playlistMenuTarget?.id == playlist.id,
+                                        onDismissRequest = { playlistMenuTarget = null },
+                                    ) {
+                                        if (playlist.sourcePlaylistId == null) {
+                                            DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
+                                                renamedPlaylist = playlist.name
+                                                playlistMenuTarget = null
+                                                closeDrawer()
+                                            })
+                                        }
+                                        DropdownMenuItem(text = { Text("Quitar de MusicBox") }, onClick = {
+                                            playlistToDelete = playlist
                                             playlistMenuTarget = null
                                             closeDrawer()
                                         })
                                     }
-                                    DropdownMenuItem(text = { Text("Quitar de MusicBox") }, onClick = {
-                                        playlistToDelete = playlist
-                                        playlistMenuTarget = null
-                                        closeDrawer()
-                                    })
                                 }
                             }
                         }
