@@ -2,11 +2,14 @@ package com.musicbox.app.player
 
 import android.content.Context
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import android.util.Log
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
@@ -18,6 +21,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.musicbox.app.cropArtworkToSquare
+import com.musicbox.app.cropYouTubeArtwork
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackQueueEntry
@@ -36,10 +41,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutionException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URL
 
 data class QueuedTrack(
     val track: MusicTrack,
@@ -109,6 +117,9 @@ class LocalAudioPlayer private constructor(
         setHandleAudioBecomingNoisy(true)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val notificationArtworkCache = object : LruCache<String, ByteArray>(4 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = (value.size / 1024).coerceAtLeast(1)
+    }
     private val mutableState = MutableStateFlow(PlaybackState())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusHeld = false
@@ -154,6 +165,7 @@ class LocalAudioPlayer private constructor(
     private var persistJob: Job? = null
     private var positionJob: Job? = null
     private var startTrackJob: Job? = null
+    private var notificationArtworkJob: Job? = null
     private var advancing = false
     private var autoAnchorTrackId: String? = null
     private var shuffleCycleSourceType: String? = null
@@ -208,6 +220,7 @@ class LocalAudioPlayer private constructor(
                     player.seekTo(session?.positionMs?.coerceAtLeast(0L) ?: 0L)
                     player.prepare()
                     player.playWhenReady = false
+                    loadNotificationArtwork(track)
                 }
             } catch (error: Exception) {
                 Log.e("LocalAudioPlayer", "Could not restore saved playback state", error)
@@ -459,6 +472,7 @@ class LocalAudioPlayer private constructor(
             player.setMediaItem(mediaItem(track))
             player.prepare()
             player.playWhenReady = true
+            loadNotificationArtwork(track)
         }
         persistCurrentState(positionMs = 0L)
     }
@@ -929,21 +943,94 @@ class LocalAudioPlayer private constructor(
             )
         }
 
-    private fun mediaItem(track: MusicTrack) = MediaItem.Builder()
-        .setMediaId(track.id)
-        .setUri(Uri.fromFile(File(track.filePath)))
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album)
-                .setArtworkUri(notificationArtworkUri(track))
-                .build(),
-        )
-        .build()
+    private fun mediaItem(track: MusicTrack): MediaItem {
+        val artworkData = notificationArtworkCache.get(notificationArtworkCacheKey(track))
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(Uri.fromFile(File(track.filePath)))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .setArtworkUri(if (artworkData == null) notificationArtworkUri(track) else null)
+                    .apply {
+                        artworkData?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+                    }
+                    .build(),
+            )
+            .build()
+    }
+
+    private fun loadNotificationArtwork(track: MusicTrack) {
+        notificationArtworkJob?.cancel()
+        val artworkUri = notificationArtworkUri(track) ?: return
+        val cacheKey = notificationArtworkCacheKey(track)
+        notificationArtworkJob = scope.launch {
+            val artworkData = notificationArtworkCache.get(cacheKey) ?: withContext(Dispatchers.IO) {
+                runCatching { loadSquareNotificationArtwork(artworkUri) }.getOrNull()
+            } ?: return@launch
+            notificationArtworkCache.put(cacheKey, artworkData)
+
+            val currentItem = player.currentMediaItem ?: return@launch
+            val currentIndex = player.currentMediaItemIndex
+            if (currentItem.mediaId != track.id || mutableState.value.track?.id != track.id) return@launch
+            val updatedItem = currentItem.buildUpon()
+                .setMediaMetadata(
+                    currentItem.mediaMetadata.buildUpon()
+                        .setArtworkUri(null)
+                        .setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        .build(),
+                )
+                .build()
+            player.replaceMediaItem(currentIndex, updatedItem)
+        }
+    }
+
+    private fun loadSquareNotificationArtwork(uri: Uri): ByteArray? {
+        val input = when {
+            uri.scheme == "http" || uri.scheme == "https" -> URL(uri.toString()).openConnection().apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+            }.getInputStream()
+            uri.scheme == "file" -> File(uri.path.orEmpty()).inputStream()
+            else -> context.contentResolver.openInputStream(uri)
+        } ?: return null
+        val imageBytes = input.use { it.readBytes() }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > 2048 || bounds.outHeight / sampleSize > 2048) sampleSize *= 2
+        val decoded = BitmapFactory.decodeByteArray(
+            imageBytes,
+            0,
+            imageBytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sampleSize },
+        ) ?: return null
+        val isYouTubeArtwork = uri.host?.endsWith("ytimg.com") == true
+        val cropped = if (isYouTubeArtwork) cropYouTubeArtwork(decoded) else cropArtworkToSquare(decoded)
+        val outputSize = cropped.width.coerceAtMost(1024).coerceAtLeast(512)
+        val output = if (cropped.width == outputSize) cropped else Bitmap.createScaledBitmap(cropped, outputSize, outputSize, true)
+        val data = ByteArrayOutputStream().use { stream ->
+            output.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+            stream.toByteArray()
+        }
+        if (output !== cropped) output.recycle()
+        if (cropped !== decoded) cropped.recycle()
+        decoded.recycle()
+        return data
+    }
+
+    private fun notificationArtworkCacheKey(track: MusicTrack): String =
+        "${track.id}:${notificationArtworkUri(track)}"
 
     private fun notificationArtworkUri(track: MusicTrack): Uri? {
-        val uri = track.artworkUri?.let(Uri::parse) ?: return null
+        val uri = track.artworkUri?.let(Uri::parse)
+            ?: track.id.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
+                ?.let { Uri.parse("https://i.ytimg.com/vi/$it/hqdefault.jpg") }
+            ?: return null
         if (uri.host?.endsWith("ytimg.com") != true) return uri
         val path = uri.path.orEmpty()
         return if (path.endsWith("hqdefault.jpg") || path.endsWith("mqdefault.jpg")) {
