@@ -16,7 +16,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -53,7 +55,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -1572,30 +1574,44 @@ private fun MiniPlayer(
     onShowQueue: () -> Unit = onOpen,
 ) {
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val dragLimit = with(LocalDensity.current) { 140.dp.toPx() }
     val currentOnShowQueue by rememberUpdatedState(onShowQueue)
     val currentOnCollapse by rememberUpdatedState(onCollapse)
+    var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { delta ->
+        dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
+    }
     val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
+        modifier = Modifier.fillMaxWidth()
+            .graphicsLayer { translationY = dragOffsetY }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
+                    val expand = dragOffsetY <= -dragThreshold || velocity <= -1_000f
+                    val target = when {
+                        collapse -> dragLimit
+                        expand -> -dragLimit
+                        else -> 0f
+                    }
+                    animate(
+                        initialValue = dragOffsetY,
+                        targetValue = target,
+                        animationSpec = if (target == 0f) spring(stiffness = 280f, dampingRatio = 0.88f) else tween(240),
+                    ) { value, _ -> dragOffsetY = value }
+                    when {
+                        collapse -> currentOnCollapse()
+                        expand -> currentOnShowQueue()
+                    }
+                },
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
             .background(AppSurface),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth()
-                .pointerInput(dragThreshold) {
-                    var dragDistance = 0f
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { _, amount -> dragDistance += amount },
-                        onDragEnd = {
-                            when {
-                                dragDistance <= -dragThreshold -> currentOnShowQueue()
-                                dragDistance >= dragThreshold -> currentOnCollapse()
-                            }
-                            dragDistance = 0f
-                        },
-                        onDragCancel = { dragDistance = 0f },
-                    )
-                }
-                .clickable(onClick = onOpen)
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1674,8 +1690,16 @@ private fun FullPlayer(
         return
     }
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val dragLimit = with(LocalDensity.current) { 420.dp.toPx() }
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val currentOnShowQueue by rememberUpdatedState(onShowQueue)
+    var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(queueVisible) {
+        if (queueVisible) dragOffsetY = 0f
+    }
+    val dragState = rememberDraggableState { delta ->
+        dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
+    }
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
@@ -1707,21 +1731,31 @@ private fun FullPlayer(
           )
       } else {
       Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)
-            .pointerInput(dragThreshold) {
-                var dragDistance = 0f
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, amount -> dragDistance += amount },
-                    onDragEnd = {
-                        when {
-                            dragDistance >= dragThreshold -> currentOnCollapse()
-                            dragDistance <= -dragThreshold -> currentOnShowQueue()
-                        }
-                        dragDistance = 0f
-                    },
-                    onDragCancel = { dragDistance = 0f },
-                )
-            },
+         modifier = Modifier.fillMaxSize()
+             .graphicsLayer { translationY = dragOffsetY }
+             .draggable(
+                 state = dragState,
+                 orientation = Orientation.Vertical,
+                 onDragStopped = { velocity ->
+                     val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
+                     val showQueue = dragOffsetY <= -dragThreshold || velocity <= -1_000f
+                     val target = when {
+                         collapse -> dragLimit
+                         showQueue -> -dragLimit
+                         else -> 0f
+                     }
+                     animate(
+                         initialValue = dragOffsetY,
+                         targetValue = target,
+                         animationSpec = if (target == 0f) spring(stiffness = 280f, dampingRatio = 0.88f) else tween(260),
+                     ) { value, _ -> dragOffsetY = value }
+                     when {
+                         collapse -> currentOnCollapse()
+                         showQueue -> currentOnShowQueue()
+                     }
+                 },
+             )
+             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
       ) {
