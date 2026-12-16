@@ -1063,7 +1063,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 onRemoveFromPlaylist = { selected -> scope.launch {
                                     repository.removeTracksFromPlaylist(playlist.id, selected.map { it.id })
                                 } },
-                                onMoveTrack = { track, offset -> scope.launch { repository.movePlaylistTrack(playlist.id, track.id, offset) } },
+                                onMoveTrack = { track, offset -> repository.movePlaylistTrack(playlist.id, track.id, offset) },
                             )
                             if (showAddTracksDialog && playlist.sourcePlaylistId == null) {
                                 AddTracksDialog(

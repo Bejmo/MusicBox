@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 private enum class TrackSort { ORIGINAL, TITLE, ARTIST, ALBUM, YEAR, DURATION, RECENT }
 private enum class TrackGroup { NONE, ARTIST, ALBUM, YEAR }
@@ -122,7 +125,7 @@ internal fun TrackList(
     onAddToPlaylist: (List<MusicTrack>, String) -> Unit,
     allowReorder: Boolean = false,
     allowRemoveFromPlaylist: Boolean = false,
-    onMoveTrack: (MusicTrack, Int) -> Unit = { _, _ -> },
+    onMoveTrack: suspend (MusicTrack, Int) -> Unit = { _, _ -> },
     onRemoveFromPlaylist: (List<MusicTrack>) -> Unit = {},
     emptyText: String = "Tus canciones descargadas aparecerán aquí",
 ) {
@@ -131,9 +134,9 @@ internal fun TrackList(
     var sort by remember { mutableStateOf(if (allowReorder) TrackSort.ORIGINAL else TrackSort.RECENT) }
     var group by remember { mutableStateOf(TrackGroup.NONE) }
     var selectionMode by remember { mutableStateOf(false) }
+    var reorderMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
     var sortMenu by remember { mutableStateOf(false) }
-    var groupMenu by remember { mutableStateOf(false) }
     var playlistMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -141,6 +144,7 @@ internal fun TrackList(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val reorderMutex = remember { Mutex() }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchVisible) {
@@ -150,6 +154,11 @@ internal fun TrackList(
             keyboardController?.show()
         } else {
             keyboardController?.hide()
+        }
+    }
+    LaunchedEffect(sort, group, query, selectionMode) {
+        if (sort != TrackSort.ORIGINAL || group != TrackGroup.NONE || query.isNotBlank() || selectionMode) {
+            reorderMode = false
         }
     }
 
@@ -220,6 +229,14 @@ internal fun TrackList(
             items(groupTracks, key = { it.id }, contentType = { "track" }) { track ->
                 var menuExpanded by remember(track.id) { mutableStateOf(false) }
                 val isCurrentTrack = track.id == currentTrackId
+                val reorderEnabled = allowReorder && sort == TrackSort.ORIGINAL && group == TrackGroup.NONE && query.isBlank()
+                val reorderThresholdPx = with(LocalDensity.current) { 82.dp.toPx() }
+                var reorderDragDistance by remember(track.id) { mutableFloatStateOf(0f) }
+                var reorderDragIndex by remember(track.id) { mutableIntStateOf(groupTracks.indexOf(track)) }
+                var isReorderDragging by remember(track.id) { mutableStateOf(false) }
+                LaunchedEffect(groupTracks, isReorderDragging, track.id) {
+                    if (!isReorderDragging) reorderDragIndex = groupTracks.indexOfFirst { it.id == track.id }
+                }
                 val enqueueThresholdPx = with(LocalDensity.current) { 132.dp.toPx() }
                 val maxSwipePx = with(LocalDensity.current) { 240.dp.toPx() }
                 var dragOffsetPx by remember(track.id) { mutableFloatStateOf(0f) }
@@ -229,7 +246,7 @@ internal fun TrackList(
                     animationSpec = if (isDragging) snap() else spring(stiffness = 520f, dampingRatio = 0.86f),
                     label = "enqueue-swipe-${track.id}",
                 )
-                Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Box(Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp)) {
                     if (visualOffsetPx < -with(LocalDensity.current) { 8.dp.toPx() }) {
                         Row(
                             Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.32f)).padding(horizontal = 20.dp),
@@ -245,6 +262,7 @@ internal fun TrackList(
                     modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = visualOffsetPx }.clip(RoundedCornerShape(18.dp))
                         .background(when {
                             track.id in selectedIds -> AppAccent.copy(alpha = 0.32f)
+                            isReorderDragging -> AppAccent.copy(alpha = 0.4f)
                             isCurrentTrack -> AppAccent.copy(alpha = 0.24f)
                             else -> AppSurface
                         })
@@ -272,12 +290,80 @@ internal fun TrackList(
                         }
                         .combinedClickable(
                             onClick = { if (selectionMode) { if (track.id in selectedIds) selectedIds.remove(track.id) else selectedIds.add(track.id) } else onPlay(track) },
-                            onLongClick = { selectionMode = true; if (track.id !in selectedIds) selectedIds.add(track.id) },
+                            onLongClick = {
+                                reorderMode = false
+                                selectionMode = true
+                                if (track.id !in selectedIds) selectedIds.add(track.id)
+                            },
                         ).padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (selectionMode) {
                         MusicBoxIcon(MusicBoxIcon.Selection, tint = if (track.id in selectedIds) AppAccent else Color.LightGray, active = track.id in selectedIds, modifier = Modifier.padding(end = 8.dp))
+                    }
+                    if (reorderMode && reorderEnabled && !selectionMode) {
+                        Box(
+                            Modifier.size(42.dp).pointerInput(track.id, reorderMode, reorderThresholdPx, groupTracks.size) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        isReorderDragging = true
+                                        reorderDragIndex = groupTracks.indexOfFirst { it.id == track.id }
+                                        reorderDragDistance = 0f
+                                    },
+                                    onDragEnd = {
+                                        isReorderDragging = false
+                                        reorderDragDistance = 0f
+                                    },
+                                    onDragCancel = {
+                                        isReorderDragging = false
+                                        reorderDragDistance = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        reorderDragDistance += amount.y
+                                        while (reorderDragDistance >= reorderThresholdPx && reorderDragIndex < groupTracks.lastIndex) {
+                                            reorderDragIndex++
+                                            reorderDragDistance -= reorderThresholdPx
+                                            scope.launch {
+                                                reorderMutex.lock()
+                                                try {
+                                                    onMoveTrack(track, 1)
+                                                } finally {
+                                                    reorderMutex.unlock()
+                                                }
+                                            }
+                                        }
+                                        while (reorderDragDistance <= -reorderThresholdPx && reorderDragIndex > 0) {
+                                            reorderDragIndex--
+                                            reorderDragDistance += reorderThresholdPx
+                                            scope.launch {
+                                                reorderMutex.lock()
+                                                try {
+                                                    onMoveTrack(track, -1)
+                                                } finally {
+                                                    reorderMutex.unlock()
+                                                }
+                                            }
+                                        }
+                                        val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == track.id }
+                                        when {
+                                            itemInfo != null && itemInfo.offset < listState.layoutInfo.viewportStartOffset + reorderThresholdPx -> {
+                                                scope.launch { listState.scrollBy(-reorderThresholdPx / 2f) }
+                                            }
+                                            itemInfo != null && itemInfo.offset + itemInfo.size > listState.layoutInfo.viewportEndOffset - reorderThresholdPx -> {
+                                                scope.launch { listState.scrollBy(reorderThresholdPx / 2f) }
+                                            }
+                                        }
+                                    },
+                                )
+                            }.semantics {
+                                contentDescription = "Mantén pulsado y arrastra para reordenar"
+                                role = Role.Button
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (isReorderDragging) AppAccent else Color.LightGray, size = 24.dp)
+                        }
                     }
                     key(track.id) { Artwork(track, 56) }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -286,20 +372,6 @@ internal fun TrackList(
                         Text(track.album, style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
-                    if (allowReorder && sort == TrackSort.ORIGINAL && group == TrackGroup.NONE) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.clickable {
-                                onMoveTrack(track, -1)
-                                sort = TrackSort.ORIGINAL
-                                group = TrackGroup.NONE
-                            }.padding(4.dp)) { MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 20.dp) }
-                            Box(Modifier.clickable {
-                                onMoveTrack(track, 1)
-                                sort = TrackSort.ORIGINAL
-                                group = TrackGroup.NONE
-                            }.padding(4.dp)) { MusicBoxIcon(MusicBoxIcon.MoveDown, tint = AppAccent, size = 20.dp) }
-                        }
-                    }
                     Box {
                         Box(Modifier.clickable { menuExpanded = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray) }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -311,7 +383,12 @@ internal fun TrackList(
                                 menuExpanded = false
                                 onRemoveFromPlaylist(listOf(track))
                             })
-                            if (!selectionMode) DropdownMenuItem(text = { Text("Seleccionar") }, onClick = { menuExpanded = false; selectionMode = true; selectedIds.add(track.id) })
+                            if (!selectionMode) DropdownMenuItem(text = { Text("Seleccionar") }, onClick = {
+                                menuExpanded = false
+                                reorderMode = false
+                                selectionMode = true
+                                selectedIds.add(track.id)
+                            })
                         }
                     }
                 }
@@ -393,9 +470,38 @@ internal fun TrackList(
                   }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent, size = 27.dp) }
               }
                   Box(Modifier.clickable {
+                  reorderMode = false
                   selectionMode = true
                   selectedIds.clear()
                   }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Selection, tint = AppAccent) }
+              if (allowReorder) {
+                  Box(
+                      Modifier.clip(RoundedCornerShape(12.dp))
+                          .background(if (reorderMode) AppAccent.copy(alpha = 0.24f) else Color.Transparent)
+                          .clickable {
+                              if (reorderMode) {
+                                  reorderMode = false
+                                  actionMessage = ""
+                              } else {
+                                  selectionMode = false
+                                  selectedIds.clear()
+                                  sort = TrackSort.ORIGINAL
+                                  group = TrackGroup.NONE
+                                  query = ""
+                                  reorderMode = true
+                                  actionMessage = ""
+                                  scope.launch { snackbarHostState.showSnackbar("Mantén pulsada el asa y arrastra para reordenar") }
+                              }
+                          }
+                          .padding(8.dp)
+                          .semantics {
+                              contentDescription = if (reorderMode) "Terminar de reordenar" else "Reordenar canciones"
+                              role = Role.Button
+                          },
+                  ) {
+                      MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (reorderMode) AppAccent else Color.LightGray, size = 26.dp)
+                  }
+              }
               Box {
                   Box(Modifier.clickable { sortMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Sort, tint = AppAccent, size = 26.dp) }
                   DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -408,18 +514,6 @@ internal fun TrackList(
                       }
                   }
               }
-              Box {
-                  Box(Modifier.clickable { groupMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Group, tint = AppAccent, size = 26.dp) }
-                  DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
-                      TrackGroup.values().forEach { option ->
-                          DropdownMenuItem(text = { Text(groupLabel(option)) }, onClick = {
-                              group = option
-                              if (option != TrackGroup.NONE) sort = TrackSort.ORIGINAL
-                              groupMenu = false
-                          })
-                      }
-                  }
-              }
               Box(Modifier.clickable {
                   searchVisible = !searchVisible
                   if (!searchVisible) query = ""
@@ -428,6 +522,14 @@ internal fun TrackList(
                   Box(Modifier.clickable { moreMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = AppAccent) }
                   DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                       DropdownMenuItem(text = { Text("Descargar de YouTube") }, onClick = { moreMenu = false; onDownloadFromYoutube() })
+                      DropdownMenuItem(text = { Text("Agrupar por") }, enabled = false, onClick = {})
+                      TrackGroup.values().forEach { option ->
+                          DropdownMenuItem(text = { Text(if (group == option) "✓ ${groupLabel(option)}" else groupLabel(option)) }, onClick = {
+                              group = option
+                              if (option != TrackGroup.NONE) sort = TrackSort.ORIGINAL
+                              moreMenu = false
+                          })
+                      }
                       when (mode) {
                           TrackListMode.LIBRARY, TrackListMode.FAVORITES -> Unit
                           TrackListMode.LOCAL_PLAYLIST -> {
