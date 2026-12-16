@@ -23,6 +23,8 @@ data class ResolvedYouTubeAudio(
     val audioUrl: String?,
     val mimeType: String,
     val sabr: SabrAudioRequest? = null,
+    val album: String? = null,
+    val year: Int? = null,
 )
 
 data class SabrAudioRequest(
@@ -110,6 +112,8 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
             }
             val details = root.getJSONObject("videoDetails")
+            val metadata = extractMusicMetadata(root, details)
+            val artist = details.optString("author", "Unknown artist").removeSuffix(" - Topic")
             val streamingData = root.optJSONObject("streamingData")
             val formats = streamingData?.optJSONArray("adaptiveFormats")
                 ?: error("YouTube no devolvió formatos de audio para este vídeo")
@@ -128,10 +132,12 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 return@withContext ResolvedYouTubeAudio(
                     videoId = videoId,
                     title = details.optString("title", "YouTube audio"),
-                    artist = details.optString("author", "Unknown artist"),
+                    artist = artist,
                     durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
                     audioUrl = chosen.getString("url"),
                     mimeType = chosen.optString("mimeType").substringBefore(';'),
+                    album = metadata.first,
+                    year = metadata.second,
                 )
             }
 
@@ -156,7 +162,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
             ResolvedYouTubeAudio(
                 videoId = videoId,
                 title = details.optString("title", "YouTube audio"),
-                artist = details.optString("author", "Unknown artist"),
+                artist = artist,
                 durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
                 audioUrl = null,
                 mimeType = "audio/mp4",
@@ -171,6 +177,8 @@ class YouTubeAudioResolver(private val appContext: Context) {
                     visitorId = attestation.visitorData,
                     cpn = cpn,
                 ),
+                album = metadata.first,
+                year = metadata.second,
             )
         }
         }
@@ -182,6 +190,19 @@ class YouTubeAudioResolver(private val appContext: Context) {
         val match = Regex("(?:youtu\\.be/|youtube\\.com/(?:watch\\?.*v=|shorts/|embed/))([A-Za-z0-9_-]{11})")
             .find(value) ?: return null
         return match.groupValues[1]
+    }
+
+    private fun extractMusicMetadata(root: JSONObject, details: JSONObject): Pair<String?, Int?> {
+        val microformat = root.optJSONObject("microformat")?.optJSONObject("playerMicroformatRenderer")
+        val description = details.optString("shortDescription")
+        val album = Regex("(?im)^\\s*(?:album|álbum)\\s*[:：-]\\s*(.+?)\\s*$")
+            .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
+        val yearText = sequenceOf(
+            microformat?.optString("uploadDate").orEmpty(),
+            microformat?.optString("publishDate").orEmpty(),
+            description,
+        ).firstNotNullOfOrNull { text -> Regex("\\b(19|20)\\d{2}\\b").find(text)?.value }
+        return album to yearText?.toIntOrNull()
     }
 
     private companion object {

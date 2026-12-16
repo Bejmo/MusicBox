@@ -937,10 +937,21 @@ class LocalAudioPlayer private constructor(
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                .setArtworkUri(notificationArtworkUri(track))
                 .build(),
         )
         .build()
+
+    private fun notificationArtworkUri(track: MusicTrack): Uri? {
+        val uri = track.artworkUri?.let(Uri::parse) ?: return null
+        if (uri.host?.endsWith("ytimg.com") != true) return uri
+        val path = uri.path.orEmpty()
+        return if (path.endsWith("hqdefault.jpg") || path.endsWith("mqdefault.jpg")) {
+            uri.buildUpon().path(path.substringBeforeLast('/') + "/maxresdefault.jpg").build()
+        } else {
+            uri
+        }
+    }
 
     fun release() {
         persistJob?.cancel()

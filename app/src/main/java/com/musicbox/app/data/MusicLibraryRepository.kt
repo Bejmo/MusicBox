@@ -111,7 +111,8 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         PlaybackSource.PLAYLIST -> sourcePlaylistId?.let { id ->
             dao.getPlaylistLinks(id).mapNotNull { dao.getTrack(it.trackId) }
         }.orEmpty()
-        else -> dao.getTracks()
+        PlaybackSource.LIBRARY -> dao.getTracks()
+        else -> emptyList()
     }
 
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String, position: Int) =

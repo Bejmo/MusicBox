@@ -23,7 +23,8 @@ class YouTubePlaylistSynchronizer(
         onPlaylistReady: (MusicPlaylist) -> Unit = {},
     ): MusicPlaylist {
         onProgress("Leyendo playlist de YouTube…")
-        val (title, items) = playlistService.fetchAll(sourceUrl)
+        val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
+        val title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim()
         val playlistSourceId = playlistService.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
         val previous = repository.playlistBySourceId(playlistSourceId)
@@ -56,8 +57,10 @@ class YouTubePlaylistSynchronizer(
                 existing.copy(
                     title = item.title,
                     artist = item.artist,
+                    album = item.album ?: existing.album,
                     durationMs = item.durationMs.takeIf { it > 0L } ?: existing.durationMs,
                     artworkUri = existing.artworkUri ?: "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                    year = item.year ?: existing.year,
                 )
             } else {
                 try {
@@ -81,13 +84,13 @@ class YouTubePlaylistSynchronizer(
                         id = item.videoId,
                         title = item.title.ifBlank { resolved.title },
                         artist = item.artist.ifBlank { resolved.artist },
-                        album = existing?.album ?: "YouTube",
+                    album = item.album ?: resolved.album ?: existing?.album?.takeIf { it != "YouTube" } ?: "YouTube",
                         durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
                         filePath = file.absolutePath,
                         artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
                         mimeType = resolved.mimeType,
                         addedAt = existing?.addedAt ?: System.currentTimeMillis(),
-                        year = existing?.year,
+                        year = item.year ?: resolved.year ?: existing?.year,
                         isFavorite = existing?.isFavorite ?: false,
                     )
                 } catch (error: Exception) {

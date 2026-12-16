@@ -17,6 +17,8 @@ data class YouTubePlaylistItem(
     val title: String,
     val artist: String,
     val durationMs: Long,
+    val album: String? = null,
+    val year: Int? = null,
 )
 
 data class YouTubePlaylistPage(
@@ -127,6 +129,12 @@ class YouTubePlaylistService {
     }
 
     private fun parsePage(json: JSONObject, fallbackId: String): YouTubePlaylistPage {
+        val title = findNamedObject(json, "playlistMetadataRenderer")?.optString("title")
+            ?.takeIf { it.isNotBlank() }
+            ?: findNamedObject(json, "playlistHeaderRenderer")?.let { textOf(it.optJSONObject("title")) }
+            ?: "Playlist $fallbackId"
+        val isAlbum = fallbackId.startsWith("OLAK", ignoreCase = true)
+        val album = title.removeAlbumPrefix().takeIf { isAlbum }
         val renderers = ArrayList<JSONObject>()
         collectVideoRenderers(json, renderers)
         val items = renderers.mapNotNull { renderer ->
@@ -134,17 +142,19 @@ class YouTubePlaylistService {
             val title = textOf(renderer.optJSONObject("title")).ifBlank { "YouTube audio" }
             val artist = textOf(renderer.optJSONObject("shortBylineText"))
                 .ifBlank { textOf(renderer.optJSONObject("longBylineText")) }
+                .removeSuffix(" - Topic")
                 .ifBlank { "Artista desconocido" }
             val durationMs = parseDuration(textOf(renderer.optJSONObject("lengthText")))
-            YouTubePlaylistItem(videoId, title, artist, durationMs)
+            val publishedText = findNamedObject(renderer, "publishedTimeText")?.let(::textOf).orEmpty()
+            val year = Regex("\\b(19|20)\\d{2}\\b").find(publishedText)?.value?.toIntOrNull()
+            YouTubePlaylistItem(videoId, title, artist, durationMs, album, year)
         }.distinctBy { it.videoId }
-        val title = findNamedObject(json, "playlistMetadataRenderer")?.optString("title")
-            ?.takeIf { it.isNotBlank() }
-            ?: findNamedObject(json, "playlistHeaderRenderer")?.let { textOf(it.optJSONObject("title")) }
-            ?: "Playlist $fallbackId"
         val continuation = findContinuation(json)
         return YouTubePlaylistPage(title, items, continuation)
     }
+
+    private fun String.removeAlbumPrefix(): String =
+        replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim()
 
     private fun collectVideoRenderers(value: Any?, output: MutableList<JSONObject>) {
         when (value) {
