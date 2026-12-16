@@ -1880,4 +1880,3 @@ private fun FullPlayer(
       }
     }
 }
-}
