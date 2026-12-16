@@ -605,6 +605,26 @@ private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = w
     SleepTimerMode.END_OF_QUEUE -> "Al terminar la cola"
 }
 
+@Composable
+private fun DrawerEntry(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent,
+        shape = RoundedCornerShape(28.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clickable(onClick = onClick),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            leadingIcon?.invoke()
+            Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = if (leadingIcon == null) 0.dp else 12.dp), color = if (selected) AppAccent else Color.White)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1425,26 +1445,6 @@ private fun TrackMetadataDialog(
         },
         dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
     )
-}
-
-@Composable
-private fun DrawerEntry(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    Surface(
-        color = if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent,
-        shape = RoundedCornerShape(28.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp).clickable(onClick = onClick),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-            leadingIcon?.invoke()
-            Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = if (leadingIcon == null) 0.dp else 12.dp), color = if (selected) AppAccent else Color.White)
-        }
-    }
 }
 
 @Composable
