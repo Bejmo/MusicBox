@@ -1609,7 +1609,10 @@ private fun MiniPlayer(
                     ) { value, _ -> dragOffsetY = value }
                     when {
                         collapse -> currentOnCollapse()
-                        expand -> currentOnShowQueue()
+                        expand -> {
+                            currentOnShowQueue()
+                            dragOffsetY = 0f
+                        }
                     }
                 },
             )
