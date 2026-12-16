@@ -700,6 +700,50 @@ private fun DownloadsView(
     }
 }
 
+@Composable
+private fun AppBottomNavigation(
+    destination: Destination,
+    playlistsOpen: Boolean,
+    queueCount: Int,
+    downloadsActive: Boolean,
+    onHome: () -> Unit,
+    onLibrary: () -> Unit,
+    onQueue: () -> Unit,
+    onDownloads: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val items = listOf(
+        BottomNavItem(MusicBoxIcon.Playlist, "Playlists", playlistsOpen, onHome),
+        BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
+        BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
+        BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
+    )
+    Surface(modifier = modifier, color = AppSurface) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (icon, label, selected, onClick) ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable(onClick = onClick)
+                        .heightIn(min = 58.dp)
+                        .padding(vertical = 5.dp)
+                        .semantics { contentDescription = label; role = Role.Tab },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    MusicBoxIcon(icon, tint = if (selected) AppAccent else Color.LightGray, size = 22.dp)
+                    Text(label, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -1489,50 +1533,6 @@ private fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Un
 internal fun formatDuration(durationMs: Long): String {
     val totalSeconds = durationMs.coerceAtLeast(0) / 1000
     return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
-}
-
-@Composable
-private fun AppBottomNavigation(
-    destination: Destination,
-    playlistsOpen: Boolean,
-    queueCount: Int,
-    downloadsActive: Boolean,
-    onHome: () -> Unit,
-    onLibrary: () -> Unit,
-    onQueue: () -> Unit,
-    onDownloads: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val items = listOf(
-        BottomNavItem(MusicBoxIcon.Playlist, "Playlists", playlistsOpen, onHome),
-        BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination in setOf(Destination.LIBRARY, Destination.FAVORITES), onLibrary),
-        BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE, onQueue),
-        BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS, onDownloads),
-    )
-    Surface(modifier = modifier, color = AppSurface) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEach { (icon, label, selected, onClick) ->
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent)
-                        .clickable(onClick = onClick)
-                        .heightIn(min = 58.dp)
-                        .padding(vertical = 5.dp)
-                        .semantics { contentDescription = label; role = Role.Tab },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    MusicBoxIcon(icon, tint = if (selected) AppAccent else Color.LightGray, size = 22.dp)
-                    Text(label, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
 }
 
 @Composable
