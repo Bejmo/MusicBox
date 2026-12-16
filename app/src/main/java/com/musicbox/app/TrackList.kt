@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,6 +145,7 @@ internal fun TrackList(
     val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchVisible) {
         if (searchVisible) {
+            withFrameNanos { }
             searchFocusRequester.requestFocus()
             keyboardController?.show()
         } else {
@@ -185,7 +187,7 @@ internal fun TrackList(
           OutlinedTextField(
               value = query,
               onValueChange = { query = it },
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).focusRequester(searchFocusRequester),
+              modifier = Modifier.focusRequester(searchFocusRequester).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
               label = { Text("Buscar título, artista, álbum o año") },
               singleLine = true,
               keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
