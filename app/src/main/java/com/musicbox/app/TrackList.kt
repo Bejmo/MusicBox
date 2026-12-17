@@ -415,6 +415,7 @@ internal fun TrackList(
         }
     }
       }
+      bottomPlayer()
       if (selectionMode) {
           Surface(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -566,7 +567,6 @@ internal fun TrackList(
           }
       }
       SnackbarHost(hostState = snackbarHostState, modifier = Modifier.fillMaxWidth())
-      bottomPlayer()
     }
     if (confirmDelete) {
         AlertDialog(
