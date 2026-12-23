@@ -15,52 +15,44 @@ internal class PlaybackSessionStore(
 ) {
     private val mutex = Mutex()
 
-    /** Restores the last session into [shuffle] and returns the state plus its anchor track. */
-    suspend fun restore(shuffle: ShuffleCycle): Pair<PlaybackState, String?> {
+    /** Restores the last session into [shuffle] and returns its state. */
+    suspend fun restore(shuffle: ShuffleCycle): PlaybackState {
         val session = repository.playbackSession()
         shuffle.restore(session?.shuffleCycleSourceType, session?.shuffleCyclePlaylistId, session?.shufflePlayedTrackIds)
-        val queue = repository.playbackQueue().mapNotNull { entry ->
+        val entries = repository.playbackQueue().mapNotNull { entry ->
             repository.getTrack(entry.trackId)?.let {
-                QueuedTrack(it, entry.sourceType, entry.sourcePlaylistId, entry.isCompleted)
+                val item = QueuedTrack(it, entry.sourceType, entry.sourcePlaylistId)
+                PlaybackQueue.SavedEntry(entry.position, item, played = entry.isCompleted)
             }
         }
-        val track = session?.currentTrackId?.let { repository.getTrack(it) }
-        val savedCursor = session?.manualQueueCursor?.coerceIn(-1, queue.lastIndex) ?: -1
-        val cursor = savedCursor.takeIf { it in queue.indices && queue[it].track.id == track?.id }
-            ?: queue.indexOfFirst { it.track.id == track?.id }.takeIf { it >= 0 }
-            ?: savedCursor
-        val state = PlaybackState(
-            track = track,
+        val current = session?.currentTrackId?.let { repository.getTrack(it) }?.let {
+            QueuedTrack(it, session.currentSourceType, session.currentSourcePlaylistId)
+        }
+        return PlaybackQueue.restore(entries, session?.manualQueueCursor ?: -1, current).copy(
             positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
             repeatMode = restoreRepeatMode(session),
             shuffleEnabled = session?.shuffleEnabled ?: false,
             sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
             sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
-            queue = queue,
-            queueCursor = cursor,
-            currentSourceType = session?.currentSourceType ?: PlaybackSource.LIBRARY,
-            currentSourcePlaylistId = session?.currentSourcePlaylistId,
-            autoSourceType = session?.autoSourceType ?: PlaybackSource.LIBRARY,
-            autoSourcePlaylistId = session?.autoSourcePlaylistId,
         )
-        return state to session?.autoAnchorTrackId
     }
 
     suspend fun save(
         state: PlaybackState,
         positionMs: Long,
-        anchorTrackId: String?,
         shuffle: ShuffleCycle,
         includeQueue: Boolean,
     ) {
+        val current = PlaybackQueue.current(state)
+        val after = PlaybackQueue.afterSource(state)
         val session = PlaybackSessionEntity(
             currentTrackId = state.track?.id,
-            currentSourceType = state.currentSourceType,
-            currentSourcePlaylistId = state.currentSourcePlaylistId,
-            autoSourceType = state.autoSourceType,
-            autoSourcePlaylistId = state.autoSourcePlaylistId,
-            autoAnchorTrackId = anchorTrackId ?: state.track?.id,
-            manualQueueCursor = state.queueCursor,
+            currentSourceType = current?.sourceType ?: PlaybackSource.LIBRARY,
+            currentSourcePlaylistId = current?.sourcePlaylistId,
+            autoSourceType = after?.sourceType ?: PlaybackSource.LIBRARY,
+            autoSourcePlaylistId = after?.sourcePlaylistId,
+            autoAnchorTrackId = after?.track?.id,
+            manualQueueCursor = state.threadCursor,
             positionMs = positionMs.coerceAtLeast(0L),
             repeatMode = state.repeatMode.storageValue,
             shuffleEnabled = state.shuffleEnabled,
@@ -72,9 +64,10 @@ internal class PlaybackSessionStore(
         )
         mutex.withLock {
             if (includeQueue) {
+                val entries = state.thread.map { it to true } + state.queue.map { it to false }
                 repository.replacePlaybackQueue(
-                    state.queue.mapIndexed { index, item ->
-                        PlaybackQueueEntry(index, item.track.id, item.sourcePlaylistId, item.sourceType, item.isCompleted)
+                    entries.mapIndexed { index, (item, played) ->
+                        PlaybackQueueEntry(index, item.track.id, item.sourcePlaylistId, item.sourceType, played)
                     },
                 )
             }

@@ -78,7 +78,7 @@ interface MusicBoxDao {
         return replacePlaylistTracks(playlistId, available)
     }
 
-    @Query("SELECT NOT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1) AND NOT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
+    @Query("SELECT NOT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1) AND NOT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId AND isCompleted = 0) AND NOT EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
     suspend fun canPruneTrack(trackId: String): Boolean
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
@@ -115,13 +115,18 @@ interface MusicBoxDao {
     @Query("DELETE FROM playback_queue")
     suspend fun clearPlaybackQueue()
 
+    @Query("SELECT id FROM tracks")
+    suspend fun getTrackIds(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPlaybackQueue(entries: List<PlaybackQueueEntry>)
 
     @Transaction
     suspend fun replacePlaybackQueue(entries: List<PlaybackQueueEntry>) {
         clearPlaybackQueue()
-        insertPlaybackQueue(entries)
+        // A thread entry can outlive its track for a moment; inserting it would break the foreign key.
+        val trackIds = getTrackIds().toHashSet()
+        insertPlaybackQueue(entries.filter { it.trackId in trackIds })
     }
 
     @Upsert

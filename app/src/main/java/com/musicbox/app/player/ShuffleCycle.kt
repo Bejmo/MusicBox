@@ -22,6 +22,11 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
 
     fun reset() = restore(null, null, null)
 
+    /** Counts a track that was played without shuffle picking it. */
+    fun markPlayed(trackId: String) {
+        playedIds?.add(trackId)
+    }
+
     /** Starts or continues the cycle of a source, marking [alreadyPlayed] as played. */
     fun ensure(sourceType: String, playlistId: String?, sourceTracks: List<MusicTrack>, alreadyPlayed: Set<String>) {
         val sourceIds = sourceTracks.map { it.id }.toSet()
@@ -80,19 +85,18 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
         /** Tracks of a source that count as heard even though shuffle did not pick them. */
         fun consumedIds(
             state: PlaybackState,
-            anchorId: String?,
             sourceTracks: List<MusicTrack>,
             sourceType: String,
             playlistId: String?,
         ): Set<String> {
             val sourceIds = sourceTracks.map { it.id }.toSet()
             return buildSet {
-                anchorId?.takeIf { it in sourceIds }?.let(::add)
-                if (state.currentSourceType == sourceType && state.currentSourcePlaylistId == playlistId) {
-                    state.track?.id?.takeIf { it in sourceIds }?.let(::add)
-                }
-                state.queue.map { it.track.id }.filter { it in sourceIds }.forEach(::add)
-            }
+                state.thread.lastOrNull()?.track?.id?.let(::add)
+                PlaybackQueue.current(state)
+                    ?.takeIf { it.sourceType == sourceType && it.sourcePlaylistId == playlistId }
+                    ?.let { add(it.track.id) }
+                state.queue.forEach { add(it.track.id) }
+            }.filterTo(mutableSetOf()) { it in sourceIds }
         }
     }
 }

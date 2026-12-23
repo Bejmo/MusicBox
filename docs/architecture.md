@@ -32,10 +32,21 @@ graph TD
 
 `LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The rules it applies are separate and mostly pure:
 
-- `PlaybackQueue`: manual queue insertion, removal, reordering and where playback continues.
+- `PlaybackQueue`: the thread and the pending queue (below), and how a saved session is read back.
 - `ShuffleCycle`: no repeats until every track of the source was played.
 - `SourceOrder`: next and previous without shuffle.
 - `AudioFocusController`, `PlaybackSessionStore`, `PlaybackServiceConnection`: Android integration.
+
+### Queue
+
+The queue follows AIMP. `PlaybackState.thread` holds the tracks actually played (at most 200) with a cursor on the current one, and `queue` holds the pending ones.
+
+- Next moves forward through the thread, then takes the first pending track, then continues the source (library, favorites or playlist) of the last thread track.
+- Previous always goes back one song. At the start of the thread it prepends the previous track of the source; with shuffle on it restarts the song.
+- A song picked from a list, or a pending one, goes to the end of the thread. Picking a thread entry only moves the cursor.
+- "Play next", "add to queue", reordering and "clear" only touch the pending tracks.
+
+Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread.
 
 ## Downloads
 
