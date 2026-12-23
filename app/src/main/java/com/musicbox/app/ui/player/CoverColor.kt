@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.scale
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.artwork.darkenForText
 import com.musicbox.app.artwork.dominantColor
@@ -38,7 +39,7 @@ internal fun rememberCoverColor(track: MusicTrack): State<Color> {
 }
 
 private fun colorOf(bitmap: Bitmap): Color? {
-    val sample = Bitmap.createScaledBitmap(bitmap, SAMPLE_SIZE, SAMPLE_SIZE, true)
+    val sample = bitmap.scale(SAMPLE_SIZE, SAMPLE_SIZE)
     val pixels = IntArray(SAMPLE_SIZE * SAMPLE_SIZE)
     sample.getPixels(pixels, 0, SAMPLE_SIZE, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
     if (sample !== bitmap) sample.recycle()
