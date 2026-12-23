@@ -26,6 +26,7 @@ internal fun ScreenContent(
     playback: PlaybackState,
     downloads: DownloadState,
     queueActions: QueueActions,
+    queueAfterText: String,
     onImportAudio: () -> Unit,
     footer: @Composable () -> Unit,
 ) {
@@ -96,7 +97,7 @@ internal fun ScreenContent(
                 )
             }
         }
-        Destination.QUEUE -> QueueView(playback.queue, currentTrackId, playback.queueCursor, queueActions)
+        Destination.QUEUE -> QueueView(playback.thread, playback.threadCursor, playback.queue, queueAfterText, queueActions)
         Destination.DOWNLOADS -> DownloadsView(downloads, onDownload = viewModel::openDownloadDialog)
         Destination.PLAYER -> Unit
     }

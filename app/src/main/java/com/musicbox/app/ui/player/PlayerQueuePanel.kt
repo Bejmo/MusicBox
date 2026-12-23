@@ -47,6 +47,7 @@ import com.musicbox.app.ui.theme.AppSurface
 internal fun PlayerQueuePanel(
     playback: PlaybackState,
     visible: Boolean,
+    afterText: String,
     actions: QueueActions,
     onHide: () -> Unit,
     modifier: Modifier = Modifier,
@@ -91,9 +92,10 @@ internal fun PlayerQueuePanel(
                 Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
             }
             QueueView(
+                thread = playback.thread,
+                threadCursor = playback.threadCursor,
                 queue = playback.queue,
-                currentTrackId = trackId,
-                currentQueueIndex = playback.queueCursor,
+                afterText = afterText,
                 actions = actions,
                 modifier = Modifier.weight(1f),
                 onClose = onHide,

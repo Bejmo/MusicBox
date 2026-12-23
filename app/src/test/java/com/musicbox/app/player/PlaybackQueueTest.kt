@@ -4,74 +4,130 @@ import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.track
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackQueueTest {
-    private fun queued(id: String, completed: Boolean = false) =
-        QueuedTrack(track(id), PlaybackSource.LIBRARY, null, completed, entryId = id)
+    private fun item(id: String) = QueuedTrack(track(id), PlaybackSource.LIBRARY, null, entryId = id)
 
-    private fun state(vararg ids: String, playing: String? = null, cursor: Int = -1) = PlaybackState(
-        track = playing?.let { track(it) },
-        queue = ids.map { queued(it) },
-        queueCursor = cursor,
+    private fun state(thread: String = "", cursor: Int = thread.length - 1, pending: String = "") = PlaybackState(
+        track = thread.getOrNull(cursor)?.let { track(it.toString()) },
+        thread = thread.map { item(it.toString()) },
+        threadCursor = cursor,
+        queue = pending.map { item(it.toString()) },
     )
 
-    private fun PlaybackQueue.Change.ids() = queue.map { it.entryId }
+    /** "abc|d" style: thread with the current entry in brackets, then the pending tracks. */
+    private fun PlaybackState.shape(): String =
+        thread.mapIndexed { index, it -> if (index == threadCursor) "[${it.entryId}]" else it.entryId }.joinToString("") +
+            "|" + queue.joinToString("") { it.entryId }
 
     @Test
-    fun `the playing track wins over a stale cursor`() {
-        assertEquals(2, PlaybackQueue.effectiveCursor(state("a", "b", "c", playing = "c", cursor = 0)))
+    fun `a song picked while behind goes to the end of the thread`() {
+        val picked = PlaybackQueue.play(state("abcd", cursor = 1, pending = "p"), item("x"))
+        assertEquals("abcd[x]|p", picked.shape())
     }
 
     @Test
-    fun `play next inserts after the current entry and enqueue appends`() {
-        val state = state("a", "b", playing = "a", cursor = 0)
-        assertEquals(listOf("a", "x", "b"), PlaybackQueue.insert(state, queued("x"), afterCurrent = true).ids())
-        assertEquals(listOf("a", "b", "x"), PlaybackQueue.insert(state, queued("x"), afterCurrent = false).ids())
+    fun `the last track of the thread is not repeated`() {
+        assertEquals("a[b]|", PlaybackQueue.play(state("ab", cursor = 0), item("b")).shape())
     }
 
     @Test
-    fun `selecting an entry can move it next to the cursor`() {
-        val change = PlaybackQueue.select(state("a", "b", "c", playing = "a", cursor = 0), "c", moveToNextPosition = true)!!
-        assertEquals(listOf("a", "c", "b"), change.ids())
-        assertEquals(1, change.cursor)
-        assertNull(PlaybackQueue.select(state("a"), "missing", moveToNextPosition = true))
+    fun `next walks the thread before taking pending tracks`() {
+        var state = state("abc", cursor = 1, pending = "de")
+        state = PlaybackQueue.next(state)!!
+        assertEquals("ab[c]|de", state.shape())
+        state = PlaybackQueue.next(state)!!
+        assertEquals("abc[d]|e", state.shape())
+        assertNull(PlaybackQueue.next(state("ab")))
     }
 
     @Test
-    fun `removing an earlier entry shifts the cursor back`() {
-        val change = PlaybackQueue.remove(state("a", "b", "c", playing = "b", cursor = 1), "a")!!
-        assertEquals(listOf("b", "c"), change.ids())
-        assertEquals(0, change.cursor)
+    fun `back stops at the start of the thread`() {
+        assertEquals("[a]b|", PlaybackQueue.back(state("ab"))!!.shape())
+        assertNull(PlaybackQueue.back(state("ab", cursor = 0)))
+        assertEquals("[z]ab|", PlaybackQueue.prepend(state("ab", cursor = 0), item("z")).shape())
     }
 
     @Test
-    fun `forgetting deleted tracks keeps the cursor on the same track`() {
-        val change = PlaybackQueue.forget(state("a", "b", "c", playing = "c", cursor = 2), setOf("a"))
-        assertEquals(listOf("b", "c"), change.ids())
-        assertEquals(1, change.cursor)
+    fun `a pending entry plays now and the rest stay pending`() {
+        assertEquals("ab[y]|xz", PlaybackQueue.select(state("ab", cursor = 0, pending = "xyz"), "y")!!.shape())
     }
 
     @Test
-    fun `moving keeps the cursor on the playing entry`() {
-        val change = PlaybackQueue.move(state("a", "b", "c", playing = "a", cursor = 0), "a", 2)!!
-        assertEquals(listOf("b", "c", "a"), change.ids())
-        assertEquals(2, change.cursor)
-        assertNull(PlaybackQueue.move(state("a", "b"), "a", -1))
+    fun `a history entry only moves the cursor`() {
+        assertEquals("[a]bc|p", PlaybackQueue.select(state("abc", pending = "p"), "a")!!.shape())
+        assertNull(PlaybackQueue.select(state("a"), "missing"))
     }
 
     @Test
-    fun `completing marks only the current entry`() {
-        val state = PlaybackQueue.completeCurrent(state("a", "b", playing = "b", cursor = 1))
-        assertTrue(state.queue[1].isCompleted)
-        assertEquals(false, state.queue[0].isCompleted)
+    fun `play next goes first and enqueue last`() {
+        val state = state("ab", cursor = 0, pending = "p")
+        assertEquals("[a]b|xp", PlaybackQueue.playNext(state, item("x")).shape())
+        assertEquals("[a]b|px", PlaybackQueue.enqueue(state, item("x")).shape())
     }
 
     @Test
-    fun `playback continues after the queue tail or from the current source`() {
-        val state = state("a", "b", playing = "a", cursor = 0)
-        assertEquals("b", PlaybackQueue.continuation(state, PlaybackQueue.Change(state.queue, 0)).anchorTrackId)
-        assertEquals("a", PlaybackQueue.continuation(state, PlaybackQueue.Change(emptyList(), -1)).anchorTrackId)
+    fun `editing and clearing only touch pending tracks`() {
+        val state = state("ab", pending = "cd")
+        assertEquals("a[b]|d", PlaybackQueue.remove(state, "c")!!.shape())
+        assertNull(PlaybackQueue.remove(state, "a"))
+        assertEquals("a[b]|dc", PlaybackQueue.move(state, "c", 1)!!.shape())
+        assertNull(PlaybackQueue.move(state, "c", -1))
+        assertEquals("a[b]|", PlaybackQueue.clear(state).shape())
+    }
+
+    @Test
+    fun `playback continues from the last pending track or the end of the thread`() {
+        assertEquals("d", PlaybackQueue.afterSource(state("ab", pending = "cd"))?.entryId)
+        assertEquals("b", PlaybackQueue.afterSource(state("ab", cursor = 0))?.entryId)
+    }
+
+    @Test
+    fun `forgetting deleted tracks keeps the cursor in place`() {
+        assertEquals("[c]d|", PlaybackQueue.forget(state("abcd", cursor = 2, pending = "a"), setOf("a", "b")).shape())
+        assertEquals("[a]c|", PlaybackQueue.forget(state("abc", cursor = 1), setOf("b")).shape())
+    }
+
+    @Test
+    fun `the thread is capped keeping the current entry`() {
+        val full = PlaybackState(thread = List(200) { item("t$it") }, threadCursor = 0)
+        val appended = PlaybackQueue.play(full, item("x"))
+        assertEquals(200, appended.thread.size)
+        assertEquals("t1", appended.thread.first().entryId)
+        assertEquals("x", PlaybackQueue.current(appended)?.entryId)
+        val prepended = PlaybackQueue.prepend(full, item("x"))
+        assertEquals(200, prepended.thread.size)
+        assertEquals("x", PlaybackQueue.current(prepended)?.entryId)
+        assertEquals("t198", prepended.thread.last().entryId)
+    }
+
+    private fun saved(position: Int, id: String, played: Boolean) = PlaybackQueue.SavedEntry(position, item(id), played)
+
+    @Test
+    fun `a saved thread is restored with its cursor`() {
+        val entries = listOf(saved(0, "a", true), saved(1, "b", true), saved(2, "c", true), saved(3, "d", false))
+        assertEquals("a[b]c|d", PlaybackQueue.restore(entries, 1, item("b")).shape())
+    }
+
+    @Test
+    fun `gaps left by deleted tracks do not move the cursor`() {
+        val entries = listOf(saved(1, "b", true), saved(3, "d", true))
+        assertEquals("b[d]|", PlaybackQueue.restore(entries, 3, item("d")).shape())
+        // The playing track itself is gone.
+        assertEquals("[b]d|", PlaybackQueue.restore(entries, 2, null).shape())
+    }
+
+    @Test
+    fun `an old queue with the playing entry pending is converted`() {
+        val entries = listOf(saved(0, "a", true), saved(1, "b", false), saved(2, "c", false))
+        assertEquals("a[b]|c", PlaybackQueue.restore(entries, 1, item("b")).shape())
+    }
+
+    @Test
+    fun `an old session playing outside the queue appends the track`() {
+        val entries = listOf(saved(0, "a", true), saved(1, "b", false))
+        assertEquals("a[x]|b", PlaybackQueue.restore(entries, 0, item("x")).shape())
+        assertEquals("[x]|", PlaybackQueue.restore(emptyList(), -1, item("x")).shape())
     }
 }

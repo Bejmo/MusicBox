@@ -48,6 +48,7 @@ import com.musicbox.app.ui.player.MiniPlayer
 import com.musicbox.app.ui.player.PlayerActions
 import com.musicbox.app.ui.player.PlayerSheetState
 import com.musicbox.app.ui.queue.QueueActions
+import com.musicbox.app.ui.queue.queueAfterText
 import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.launch
 
@@ -96,11 +97,8 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     LaunchedEffect(
         playback.track?.id,
         playback.queue,
-        playback.queueCursor,
-        playback.currentSourceType,
-        playback.currentSourcePlaylistId,
-        playback.autoSourceType,
-        playback.autoSourcePlaylistId,
+        playback.thread,
+        playback.threadCursor,
         playback.shuffleEnabled,
         playback.repeatMode,
     ) {
@@ -122,6 +120,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         cycleRepeat = player::cycleRepeatMode,
         settle = ::settlePlayer,
     )
+    val queueAfterText = queueAfterText(playback, state.playlists)
     val queueActions = QueueActions(
         play = player::playQueueItem,
         remove = player::removeFromQueue,
@@ -194,6 +193,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     playback = playback,
                                     downloads = downloads,
                                     queueActions = queueActions,
+                                    queueAfterText = queueAfterText,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                                     footer = { MiniPlayer(playback, playerSheet, playerActions) },
                                 )
@@ -207,7 +207,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     AppBottomNavigation(
                         destination = backgroundDestination,
                         playlistsOpen = drawerState.isOpen,
-                        queueCount = playback.queue.count { !it.isCompleted },
+                        queueCount = playback.queue.size,
                         downloadsActive = downloads.isDownloading,
                         onPlaylists = ::openDrawer,
                         onNavigate = viewModel::navigate,
@@ -223,6 +223,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             onFavorite = viewModel::toggleFavorite,
                             queueVisible = navigation.playerQueueVisible,
                             onQueueVisibleChange = viewModel::showPlayerQueue,
+                            queueAfterText = queueAfterText,
                             queueActions = queueActions.copy(
                                 play = { player.playQueueItem(it); viewModel.showPlayerQueue(false) },
                             ),

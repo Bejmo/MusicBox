@@ -1,14 +1,12 @@
 package com.musicbox.app.player
 
 import com.musicbox.app.data.MusicTrack
-import com.musicbox.app.data.PlaybackSource
 import java.util.UUID
 
 data class QueuedTrack(
     val track: MusicTrack,
     val sourceType: String,
     val sourcePlaylistId: String?,
-    val isCompleted: Boolean = false,
     val entryId: String = UUID.randomUUID().toString(),
 )
 
@@ -49,12 +47,9 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
     val sleepTimerDeadlineMs: Long? = null,
+    /** Tracks actually played, oldest first; [threadCursor] points at the current one. */
+    val thread: List<QueuedTrack> = emptyList(),
+    val threadCursor: Int = -1,
+    /** Pending tracks, played once the thread runs out. */
     val queue: List<QueuedTrack> = emptyList(),
-    val queueCursor: Int = -1,
-    /** Where the playing track came from; drives "previous". */
-    val currentSourceType: String = PlaybackSource.LIBRARY,
-    val currentSourcePlaylistId: String? = null,
-    /** Where automatic playback continues once the manual queue is exhausted. */
-    val autoSourceType: String = PlaybackSource.LIBRARY,
-    val autoSourcePlaylistId: String? = null,
 )
