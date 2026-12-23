@@ -17,4 +17,6 @@ data class MusicTrack(
     val addedAt: Long = System.currentTimeMillis(),
     val year: Int? = null,
     @ColumnInfo(defaultValue = "0") val isFavorite: Boolean = false,
+    // true cuando ya se ha consultado el álbum en YouTube, aunque no lo tenga.
+    @ColumnInfo(defaultValue = "0") val albumChecked: Boolean = false,
 )

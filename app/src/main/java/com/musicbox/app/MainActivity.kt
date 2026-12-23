@@ -739,6 +739,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             title = resolved.title,
                             artist = resolved.artist,
                             album = resolved.album.orEmpty(),
+                            albumChecked = true,
                             durationMs = resolved.durationMs,
                             filePath = file.absolutePath,
                             artworkUri = "https://i.ytimg.com/vi/${resolved.videoId}/hqdefault.jpg",
