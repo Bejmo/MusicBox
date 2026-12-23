@@ -38,9 +38,9 @@ class NextStepTest {
     }
 
     @Test
-    fun `thread ahead goes before pending tracks, and pending before the source`() {
-        assertEquals("b", decide(playing("a", "b", cursor = 0, queue = listOf("c"))).trackId())
-        assertEquals("c", decide(playing("a", queue = listOf("c"))).trackId())
+    fun `pending tracks go before the thread ahead, and the thread before the source`() {
+        assertEquals("c", decide(playing("a", "b", cursor = 0, queue = listOf("c"))).trackId())
+        assertEquals("c", decide(playing("a", "c", cursor = 0)).trackId())
         assertEquals("b", decide(playing("a")).trackId())
     }
 

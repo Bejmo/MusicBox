@@ -50,12 +50,18 @@ class PlaybackQueueTest {
     }
 
     @Test
-    fun `next walks the thread before taking pending tracks`() {
-        var state = state("abc", cursor = 1, pending = "de")
+    fun `next after going back takes the pending tracks and skips the rest of the thread`() {
+        var state = state("abc", cursor = 0, pending = "xy")
         state = PlaybackQueue.next(state)!!
-        assertEquals("ab[c]|de", state.shape())
+        assertEquals("abc[x]|y", state.shape())
         state = PlaybackQueue.next(state)!!
-        assertEquals("abc[d]|e", state.shape())
+        assertEquals("abcx[y]|", state.shape())
+        assertNull(PlaybackQueue.next(state))
+    }
+
+    @Test
+    fun `next walks the thread when nothing is pending`() {
+        assertEquals("a[b]c|", PlaybackQueue.next(state("abc", cursor = 0))!!.shape())
         assertNull(PlaybackQueue.next(state("ab")))
     }
 
@@ -72,8 +78,8 @@ class PlaybackQueueTest {
     }
 
     @Test
-    fun `a history entry only moves the cursor`() {
-        assertEquals("[a]bc|p", PlaybackQueue.select(state("abc", pending = "p"), "a")!!.shape())
+    fun `only pending entries can be selected`() {
+        assertNull(PlaybackQueue.select(state("abc", pending = "p"), "a"))
         assertNull(PlaybackQueue.select(state("a"), "missing"))
     }
 

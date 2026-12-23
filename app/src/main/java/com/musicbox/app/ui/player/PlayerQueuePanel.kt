@@ -114,8 +114,6 @@ internal fun PlayerQueuePanel(
         }
         if (expanded) {
             QueueView(
-                thread = playback.thread,
-                threadCursor = playback.threadCursor,
                 queue = playback.queue,
                 actions = actions,
                 modifier = Modifier.weight(1f),

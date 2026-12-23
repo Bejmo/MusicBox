@@ -36,29 +36,24 @@ internal object PlaybackQueue {
     fun prepend(state: PlaybackState, item: QueuedTrack): PlaybackState =
         state.withThread(listOf(item) + state.thread, 0)
 
-    /** Forward through the thread, then the first pending track. Null if the source has to continue. */
+    /**
+     * The first pending track, skipping what is left of the thread after going back. Without pending
+     * tracks, forward through the thread. Null if the source has to continue.
+     */
     fun next(state: PlaybackState): PlaybackState? {
-        if (state.threadCursor < state.thread.lastIndex) return state.copy(threadCursor = state.threadCursor + 1)
-        val pending = state.queue.firstOrNull() ?: return null
-        return select(state, pending.entryId)
+        state.queue.firstOrNull()?.let { return select(state, it.entryId) }
+        return if (state.threadCursor < state.thread.lastIndex) state.copy(threadCursor = state.threadCursor + 1) else null
     }
 
     /** One step back in the thread. Null at its start. */
     fun back(state: PlaybackState): PlaybackState? =
         if (state.threadCursor > 0) state.copy(threadCursor = state.threadCursor - 1) else null
 
-    /**
-     * Selects an entry for playback. A thread entry only moves the cursor; a pending one leaves the
-     * queue for the end of the thread. Null if the entry is in neither.
-     */
+    /** Plays a pending entry: it leaves the queue for the end of the thread. Null if it is not pending. */
     fun select(state: PlaybackState, entryId: String): PlaybackState? {
-        val pending = state.queue.firstOrNull { it.entryId == entryId }
-        if (pending != null) {
-            val thread = state.thread + pending
-            return state.copy(queue = state.queue - pending).withThread(thread, thread.lastIndex)
-        }
-        val index = state.thread.indexOfFirst { it.entryId == entryId }
-        return if (index < 0) null else state.copy(threadCursor = index)
+        val pending = state.queue.firstOrNull { it.entryId == entryId } ?: return null
+        val thread = state.thread + pending
+        return state.copy(queue = state.queue - pending).withThread(thread, thread.lastIndex)
     }
 
     fun playNext(state: PlaybackState, item: QueuedTrack): PlaybackState = state.copy(queue = listOf(item) + state.queue)

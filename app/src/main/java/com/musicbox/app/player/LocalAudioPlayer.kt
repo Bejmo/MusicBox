@@ -207,7 +207,7 @@ class LocalAudioPlayer(
         editQueue { PlaybackQueue.enqueue(it, item) }
     }
 
-    /** Plays a pending entry or goes to a thread entry. */
+    /** Plays a pending entry; the others stay pending. */
     fun playQueueItem(entryId: String) {
         playCurrent(PlaybackQueue.select(mutableState.value, entryId) ?: return)
     }

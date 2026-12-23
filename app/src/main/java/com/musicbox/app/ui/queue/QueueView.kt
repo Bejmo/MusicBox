@@ -18,14 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,17 +46,15 @@ internal data class QueueActions(
 
 private const val EMPTY_QUEUE = "No hay canciones pendientes. Añade canciones desde el menú de una canción."
 
-/** One list: what was played, the current song and the pending ones. [onClose] is set when shown inside the player. */
+/** The pending songs only: neither the current one nor those already played. [onClose] is set when shown inside the player. */
 @Composable
 internal fun QueueView(
-    thread: List<QueuedTrack>,
-    threadCursor: Int,
     queue: List<QueuedTrack>,
     actions: QueueActions,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
 ) {
-    if (thread.isEmpty() && queue.isEmpty()) {
+    if (queue.isEmpty()) {
         if (onClose == null) {
             EmptyState(EMPTY_QUEUE)
         } else {
@@ -75,20 +68,8 @@ internal fun QueueView(
         }
         return
     }
-    // Opens with the current song in view and one earlier entry above it. Deliberately not saveable:
-    // a restored position would be stale once playback has moved on.
-    val listState = remember { LazyListState(firstVisibleItemIndex = (threadCursor - 1).coerceAtLeast(0)) }
-    val currentEntryId = thread.getOrNull(threadCursor)?.entryId
-    var followedEntryId by remember { mutableStateOf(currentEntryId) }
-    // Follows the song while it is on screen, without pulling back someone browsing elsewhere.
-    LaunchedEffect(currentEntryId) {
-        val previous = followedEntryId
-        followedEntryId = currentEntryId
-        if (previous == currentEntryId || listState.isScrollInProgress) return@LaunchedEffect
-        if (listState.layoutInfo.visibleItemsInfo.any { it.key == previous }) {
-            listState.animateScrollToItem((threadCursor - 1).coerceAtLeast(0))
-        }
-    }
+    // Deliberately not saveable: a restored position would be stale once playback has moved on.
+    val listState = remember { LazyListState() }
     Column(modifier.fillMaxWidth().fillMaxHeight()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -96,24 +77,9 @@ internal fun QueueView(
                 Text("${queue.size} pendientes", color = Color.LightGray)
             }
             onClose?.let { CloseQueueButton(it) }
-            if (queue.isNotEmpty()) {
-                Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = actions.clear).padding(8.dp))
-            }
+            Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = actions.clear).padding(8.dp))
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            itemsIndexed(thread, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "history-track" }) { index, entry ->
-                val isCurrent = index == threadCursor
-                Row(
-                    Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (isCurrent) AppAccent.copy(alpha = 0.35f) else AppSurface)
-                        // Only what was already played is dimmed.
-                        .graphicsLayer { alpha = if (index < threadCursor) 0.55f else 1f }
-                        .padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    QueueTrackInfo(entry.track, onClick = { actions.play(entry.entryId) })
-                }
-            }
             itemsIndexed(queue, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
                 val entryId = entry.entryId
                 val reorder = rememberReorderState(entryId)

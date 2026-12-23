@@ -50,9 +50,10 @@ The media session does not give controllers the timeline or the next and seek-to
 
 The queue follows AIMP. `PlaybackState.thread` holds the tracks actually played (at most 200) with a cursor on the current one, and `queue` holds the pending ones.
 
-- Next moves forward through the thread, then takes the first pending track, then continues the source (library, favorites or playlist) of the last thread track.
+- Next takes the first pending track, even after going back: the rest of the thread is skipped. Without pending tracks it moves forward through the thread, then continues the source (library, favorites or playlist) of the last thread track.
 - Previous always goes back one song. At the start of the thread it prepends the previous track of the source; with shuffle on it restarts the song.
-- A song picked from a list, or a pending one, goes to the end of the thread. Picking a thread entry only moves the cursor.
+- A song picked from a list, or a pending one, goes to the end of the thread. The other pending ones stay.
+- The queue screen and panel only list the pending tracks; the thread is not shown.
 - "Play next", "add to queue", reordering and "clear" only touch the pending tracks.
 
 Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread.

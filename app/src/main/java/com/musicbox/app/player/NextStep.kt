@@ -5,7 +5,7 @@ import com.musicbox.app.data.PlaybackSource
 
 /** What happens after the current track: decided once, then preloaded and applied as is. */
 internal sealed interface NextStep {
-    /** The next entry of the thread or the first pending one. */
+    /** The first pending entry or, without any, the next one of the thread. */
     data class Queued(val item: QueuedTrack) : NextStep
 
     /** The source of the last thread track goes on with [item], picked after [anchorId]. */
