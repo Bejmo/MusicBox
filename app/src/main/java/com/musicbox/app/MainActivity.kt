@@ -1775,7 +1775,12 @@ private fun FullPlayer(
                 Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // El margen inferior sube los controles para alcanzarlos mejor con el pulgar.
+        Row(
+            modifier = Modifier.padding(bottom = if (queueVisible) 0.dp else 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             PlaybackModeButton(
                 icon = MusicBoxIcon.Shuffle,
                 label = if (shuffleEnabled) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
