@@ -11,6 +11,9 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
         private set
     private var playedIds: MutableSet<String>? = null
 
+    /** Pick handed out by [peek] and not played yet, so that asking again gives the same one. */
+    private var reserved: Triple<String, String?, String>? = null
+
     /** Newline-separated form stored in the playback session. */
     val serializedPlayedIds: String? get() = playedIds?.joinToString("\n")
 
@@ -18,6 +21,7 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
         this.sourceType = sourceType
         this.playlistId = playlistId
         playedIds = serializedPlayedIds?.split('\n')?.filter(String::isNotBlank)?.toMutableSet()
+        reserved = null
     }
 
     fun reset() = restore(null, null, null)
@@ -53,28 +57,42 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
             candidates = sourceTracks.filter { it.id !in playedIds.orEmpty() }
             if (candidates.isEmpty()) candidates = sourceTracks
         }
-        val next = candidates.random(random)
+        val next = candidates.firstOrNull { it.id == reserved?.third } ?: candidates.random(random)
+        reserved = null
         playedIds?.add(next.id)
         return next
     }
 
-    /** A plausible next track, without advancing the cycle. Used to preload artwork. */
+    /** The track [takeNext] will pick, without advancing the cycle. Used to preload it. */
     fun peek(
         sourceType: String,
         playlistId: String?,
         sourceTracks: List<MusicTrack>,
         alreadyPlayed: Set<String>,
-        anchorId: String,
+        anchorId: String?,
         repeatAll: Boolean,
     ): MusicTrack? {
         val inCycle = if (isSameSource(sourceType, playlistId)) playedIds.orEmpty() else emptySet()
         var candidates = sourceTracks.filter { it.id !in alreadyPlayed && it.id !in inCycle }
-        if (candidates.isEmpty() && repeatAll) candidates = sourceTracks.filter { it.id != anchorId }
-        return candidates.randomOrNull(random)
+        if (candidates.isEmpty() && repeatAll) {
+            candidates = sourceTracks.filter { it.id != anchorId }.ifEmpty { sourceTracks }
+        }
+        val key = reserved?.takeIf { it.first == sourceType && it.second == playlistId }
+        val next = candidates.firstOrNull { it.id == key?.third } ?: candidates.randomOrNull(random)
+        reserved = next?.let { Triple(sourceType, playlistId, it.id) }
+        return next
     }
 
-    fun hasPlayedAll(sourceTracks: List<MusicTrack>, anchorId: String?): Boolean {
-        val played = playedIds.orEmpty() + listOfNotNull(anchorId)
+    /** Whether nothing would be left to play after [ensure], without changing the cycle. */
+    fun hasPlayedAll(
+        sourceType: String,
+        playlistId: String?,
+        sourceTracks: List<MusicTrack>,
+        alreadyPlayed: Set<String>,
+        anchorId: String?,
+    ): Boolean {
+        val inCycle = if (isSameSource(sourceType, playlistId)) playedIds.orEmpty() else emptySet()
+        val played = inCycle + alreadyPlayed + listOfNotNull(anchorId)
         return sourceTracks.all { it.id in played }
     }
 

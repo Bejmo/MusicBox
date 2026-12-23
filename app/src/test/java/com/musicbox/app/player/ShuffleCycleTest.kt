@@ -22,7 +22,7 @@ class ShuffleCycleTest {
         val picked = List(3) { cycle.takeNext(source, null, repeatAll = false)!!.id }
         assertEquals(setOf("a", "b", "c"), picked.toSet())
         assertNull(cycle.takeNext(source, picked.last(), repeatAll = false))
-        assertTrue(cycle.hasPlayedAll(source, null))
+        assertTrue(cycle.hasPlayedAll(library, null, source, emptySet(), null))
     }
 
     @Test

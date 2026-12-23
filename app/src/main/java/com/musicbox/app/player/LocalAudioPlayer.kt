@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.musicbox.app.artwork.NotificationArtworkLoader
@@ -18,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -59,6 +62,13 @@ class LocalAudioPlayer(
     private var artworkJob: Job? = null
     private var advancing = false
 
+    /** The second item of the player, which follows the current one without a gap. */
+    private var preload: Preload? = null
+    private var preloadJob: Job? = null
+
+    /** True while the track in [state] is not in the player yet. */
+    private var loadPending = false
+
     init {
         player.addListener(this)
         scope.launch {
@@ -71,6 +81,7 @@ class LocalAudioPlayer(
                 startPositionPersistence()
                 startPositionUpdates()
                 startFollowingLibrary()
+                startPreloading()
             }
         }
     }
@@ -238,6 +249,7 @@ class LocalAudioPlayer(
             player.pause()
             audioFocus.abandon()
             player.clearMediaItems()
+            preload = null
         }
         val remaining = PlaybackQueue.forget(current, trackIds)
         if (currentTrackDeleted) mutablePosition.value = 0L
@@ -257,8 +269,10 @@ class LocalAudioPlayer(
                 forgetTracks(known - ids)
                 known = ids
                 refreshTracks(tracks)
+                refreshPreload()
             }
         }
+        scope.launch { repository.allPlaylistLinks.collect { refreshPreload() } }
     }
 
     private fun refreshTracks(tracks: List<MusicTrack>) {
@@ -283,66 +297,26 @@ class LocalAudioPlayer(
         advancing = true
         scope.launch {
             try {
+                val step = planStep(fromNaturalEnd) ?: return@launch
                 val current = mutableState.value
-
-                if (
-                    fromNaturalEnd && current.repeatMode == RepeatMode.ONE && current.queue.isEmpty() &&
-                    current.sleepTimerMode !in setOf(SleepTimerMode.END_OF_TRACK, SleepTimerMode.END_OF_QUEUE, SleepTimerMode.END_OF_SOURCE)
-                ) {
-                    player.seekTo(0L)
-                    player.play()
-                    mutablePosition.value = 0L
-                    mutableState.value = current.copy(isPlaying = true)
-                    persist(positionMs = 0L)
-                    return@launch
-                }
-
-                fun stopAfter(mode: SleepTimerMode): Boolean {
-                    if (!fromNaturalEnd || current.sleepTimerMode != mode) return false
-                    stopForSleepTimer()
-                    return true
-                }
-
-                if (stopAfter(SleepTimerMode.END_OF_TRACK)) return@launch
-                PlaybackQueue.next(current)?.let {
-                    playCurrent(it)
-                    return@launch
-                }
-                if (stopAfter(SleepTimerMode.END_OF_QUEUE)) return@launch
-
-                val last = current.thread.lastOrNull()
-                val type = last?.sourceType ?: PlaybackSource.LIBRARY
-                val playlistId = last?.sourcePlaylistId
-                val sourceTracks = repository.sourceTracks(type, playlistId)
-                val latest = mutableState.value
-                // Something else started playing while the source was loading.
-                if (latest.thread != current.thread || latest.threadCursor != current.threadCursor) return@launch
-                PlaybackQueue.next(latest)?.let {
-                    playCurrent(it)
-                    return@launch
-                }
-
-                val anchorId = last?.track?.id ?: latest.track?.id
-                if (latest.shuffleEnabled && sourceTracks.isNotEmpty()) {
-                    ensureShuffleCycle(latest, sourceTracks, type, playlistId)
-                }
-                if (sourceHasFinished(sourceTracks, latest, anchorId) && stopAfter(SleepTimerMode.END_OF_SOURCE)) return@launch
-
-                val repeatAll = latest.repeatMode == RepeatMode.ALL
-                val nextTrack = if (latest.shuffleEnabled) {
-                    shuffle.takeNext(sourceTracks, anchorId, repeatAll)
-                } else {
-                    SourceOrder.next(sourceTracks, anchorId, repeatAll)
-                }
-                if (nextTrack != null && (nextTrack.id != anchorId || repeatAll)) {
-                    playCurrent(PlaybackQueue.play(latest, QueuedTrack(nextTrack, type, playlistId)))
-                } else {
-                    player.pause()
-                    audioFocus.abandon()
-                    player.seekTo(0L)
-                    mutablePosition.value = 0L
-                    mutableState.value = mutableState.value.copy(isPlaying = false)
-                    persist(positionMs = 0L)
+                when (step) {
+                    NextStep.Replay -> {
+                        player.seekTo(0L)
+                        player.play()
+                        mutablePosition.value = 0L
+                        mutableState.value = current.copy(isPlaying = true)
+                        persist(positionMs = 0L)
+                    }
+                    NextStep.SleepStop -> stopForSleepTimer()
+                    NextStep.End -> {
+                        player.pause()
+                        audioFocus.abandon()
+                        player.seekTo(0L)
+                        mutablePosition.value = 0L
+                        mutableState.value = mutableState.value.copy(isPlaying = false)
+                        persist(positionMs = 0L)
+                    }
+                    else -> playCurrent(commit(step, current) ?: return@launch)
                 }
             } finally {
                 advancing = false
@@ -350,14 +324,112 @@ class LocalAudioPlayer(
         }
     }
 
-    private fun sourceHasFinished(sourceTracks: List<MusicTrack>, state: PlaybackState, anchorId: String?): Boolean {
-        if (sourceTracks.isEmpty()) return true
-        if (state.shuffleEnabled) return shuffle.hasPlayedAll(sourceTracks, anchorId)
-        return sourceTracks.indexOfFirst { it.id == anchorId } >= sourceTracks.lastIndex
+    /** Decides what follows the current track. Null if something else started while loading the source. */
+    private suspend fun planStep(naturalEnd: Boolean): NextStep? {
+        val current = mutableState.value
+        val source = if (PlaybackQueue.next(current) == null) {
+            val last = current.thread.lastOrNull()
+            repository.sourceTracks(last?.sourceType ?: PlaybackSource.LIBRARY, last?.sourcePlaylistId)
+        } else {
+            emptyList()
+        }
+        val latest = mutableState.value
+        if (latest.thread != current.thread || latest.threadCursor != current.threadCursor) return null
+        return NextStep.decide(latest, naturalEnd, source, shuffle)
     }
 
-    private fun ensureShuffleCycle(state: PlaybackState, sourceTracks: List<MusicTrack>, type: String, playlistId: String?) {
-        shuffle.ensure(type, playlistId, sourceTracks, ShuffleCycle.consumedIds(state, sourceTracks, type, playlistId))
+    /** The state once [step] is taken, counting a shuffle pick as played. */
+    private fun commit(step: NextStep, current: PlaybackState): PlaybackState? = when (step) {
+        is NextStep.Queued -> PlaybackQueue.next(current)
+        is NextStep.FromSource -> {
+            if (current.shuffleEnabled) {
+                ensureShuffleCycle(current, step.source, step.item.sourceType, step.item.sourcePlaylistId)
+                shuffle.takeNext(step.source, step.anchorId, current.repeatMode == RepeatMode.ALL)
+            }
+            PlaybackQueue.play(current, step.item)
+        }
+        NextStep.Replay -> current
+        NextStep.SleepStop, NextStep.End -> null
+    }
+
+    // --- Gapless preload ---
+
+    private data class Preload(val step: NextStep, val track: MusicTrack, val inputs: PlanInputs)
+
+    /** The parts of the state that decide what follows the current track. */
+    private data class PlanInputs(
+        val thread: List<QueuedTrack>,
+        val threadCursor: Int,
+        val queue: List<QueuedTrack>,
+        val repeatMode: RepeatMode,
+        val shuffleEnabled: Boolean,
+        val sleepTimerMode: SleepTimerMode,
+    )
+
+    private fun PlaybackState.planInputs() =
+        PlanInputs(thread, threadCursor, queue, repeatMode, shuffleEnabled, sleepTimerMode)
+
+    private fun startPreloading() {
+        scope.launch {
+            state.map { it.planInputs() }.distinctUntilChanged().collect { inputs ->
+                // Removed at once: an outdated item must not start while the new one is decided.
+                if (preload?.inputs != inputs) dropPreload()
+                refreshPreload()
+            }
+        }
+    }
+
+    /** Decides again what follows and makes the player's second item match it. */
+    private fun refreshPreload() {
+        preloadJob?.cancel()
+        preloadJob = scope.launch {
+            val step = planStep(naturalEnd = true) ?: return@launch
+            val current = mutableState.value
+            val playing = current.track ?: return@launch
+            // An ended player is left to [advance]; load() and STATE_READY come back here.
+            if (loadPending || player.playbackState == Player.STATE_ENDED) return@launch
+            if (player.currentMediaItem?.mediaId != playing.id) return@launch
+            val track = when (step) {
+                is NextStep.Queued -> step.item.track
+                is NextStep.FromSource -> step.item.track
+                NextStep.Replay -> playing
+                NextStep.SleepStop, NextStep.End -> null
+            }?.takeIf { File(it.filePath).exists() }
+            if (track == null) {
+                dropPreload()
+                return@launch
+            }
+            val unchanged = preload?.track == track
+            if (!unchanged) dropPreload()
+            preload = Preload(step, track, current.planInputs())
+            if (!unchanged) player.addMediaItem(mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)))
+            val data = artwork.load(track) ?: return@launch
+            if (preload?.track != track || player.mediaItemCount < 2) return@launch
+            player.replaceMediaItem(1, player.getMediaItemAt(1).withArtwork(data))
+        }
+    }
+
+    private fun dropPreload() {
+        preload = null
+        if (player.mediaItemCount > 1) player.removeMediaItems(1, player.mediaItemCount)
+    }
+
+    /** The player moved on to the preloaded item by itself: catch the state up with it. */
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+        if (player.currentMediaItemIndex == 0) return
+        val planned = preload ?: return
+        preload = null
+        player.removeMediaItems(0, player.currentMediaItemIndex)
+        val next = commit(planned.step, mutableState.value) ?: return
+        val track = PlaybackQueue.current(next)?.track ?: return
+        shuffle.markPlayed(track.id)
+        mutablePosition.value = 0L
+        mutableState.value = next.copy(track = track, isPlaying = player.playWhenReady)
+        persist(positionMs = 0L, includeQueue = true)
+        loadNotificationArtwork(track)
+        // Repeating one track leaves the inputs as they were, so ask again explicitly.
+        refreshPreload()
     }
 
     private fun stopForSleepTimer() {
@@ -371,6 +443,10 @@ class LocalAudioPlayer(
             sleepTimerDeadlineMs = null,
         )
         persist(positionMs = position)
+    }
+
+    private fun ensureShuffleCycle(state: PlaybackState, sourceTracks: List<MusicTrack>, type: String, playlistId: String?) {
+        shuffle.ensure(type, playlistId, sourceTracks, ShuffleCycle.consumedIds(state, sourceTracks, type, playlistId))
     }
 
     /** Previous and next tracks, so their covers can be loaded before they are needed. */
@@ -388,16 +464,11 @@ class LocalAudioPlayer(
                 SourceOrder.previous(source, currentTrack.id, repeatAll)
             }
 
-        val nextListed = current.thread.getOrNull(current.threadCursor + 1)?.track ?: current.queue.firstOrNull()?.track
-        val nextTrack = nextListed ?: run {
-            val last = current.thread.last()
-            val source = repository.sourceTracks(last.sourceType, last.sourcePlaylistId)
-            if (current.shuffleEnabled) {
-                val consumed = ShuffleCycle.consumedIds(current, source, last.sourceType, last.sourcePlaylistId)
-                shuffle.peek(last.sourceType, last.sourcePlaylistId, source, consumed, last.track.id, repeatAll)
-            } else {
-                SourceOrder.next(source, last.track.id, repeatAll)
-            }
+        // The same decision as the next button, so a shuffle pick matches what will play.
+        val nextTrack = when (val step = planStep(naturalEnd = false)) {
+            is NextStep.Queued -> step.item.track
+            is NextStep.FromSource -> step.item.track
+            else -> null
         }
 
         return listOfNotNull(previousTrack, nextTrack)
@@ -412,12 +483,16 @@ class LocalAudioPlayer(
         val track = PlaybackQueue.current(next)?.track ?: return
         shuffle.markPlayed(track.id)
         mutablePosition.value = 0L
+        // Before publishing the state: the old track must not move on while the new one loads.
+        loadPending = true
+        dropPreload()
         mutableState.value = next.copy(track = track, isPlaying = true)
         startTrackJob?.cancel()
         startTrackJob = scope.launch {
             serviceConnection.ensureReady()
             if (mutableState.value.track?.id != track.id) return@launch
             if (!audioFocus.request()) {
+                loadPending = false
                 player.pause()
                 mutableState.value = mutableState.value.copy(isPlaying = false)
                 persist()
@@ -434,6 +509,9 @@ class LocalAudioPlayer(
         player.setMediaItem(mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)))
         if (startPositionMs > 0L) player.seekTo(startPositionMs)
         player.prepare()
+        preload = null
+        loadPending = false
+        refreshPreload()
     }
 
     private fun loadNotificationArtwork(track: MusicTrack) {
@@ -458,6 +536,7 @@ class LocalAudioPlayer(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_ENDED) advance(fromNaturalEnd = true)
+        if (playbackState == Player.STATE_READY && preload == null) refreshPreload()
     }
 
     // --- Persistence ---
