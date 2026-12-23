@@ -218,10 +218,6 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                 )
                             }
                         }
-                        // List screens show snackbars under their own toolbar.
-                        if (!backgroundDestination.hasTrackList && destination != Destination.PLAYER) {
-                            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
-                        }
                     }
 
                     // List screens place the mini player above their own toolbar.
@@ -253,7 +249,8 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                         )
                     }
                 }
-                if (destination == Destination.PLAYER) SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+                // Last, so that messages show over the full player too.
+                SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter))
             }
         }
     }
