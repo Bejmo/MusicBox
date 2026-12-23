@@ -9,6 +9,7 @@ import com.musicbox.app.AppContainer
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.ui.navigation.Destination
+import com.musicbox.app.youtube.AudioFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,9 +61,11 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val repository = container.repository
     private val importer = container.importer
     private val downloadManager = container.downloads
+    private val downloadSettings = container.downloadSettings
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
+    val downloadFormat = downloadSettings.format
 
     private val navigation = MutableStateFlow(NavigationState())
     private val playlistMoves = Mutex()
@@ -131,6 +134,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun consumeRefreshMessage() = downloadManager.consumeRefreshMessage()
+
+    fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
 
     // --- Library ---
 

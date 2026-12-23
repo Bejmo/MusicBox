@@ -13,6 +13,7 @@ import com.musicbox.app.ui.downloads.DownloadsView
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
+import com.musicbox.app.ui.settings.SettingsView
 import com.musicbox.app.ui.tracklist.TrackList
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListMode
@@ -104,6 +105,10 @@ internal fun ScreenContent(
         }
         Destination.QUEUE -> QueueView(playback.thread, playback.threadCursor, playback.queue, queueAfterText, queueActions)
         Destination.DOWNLOADS -> DownloadsView(downloads, onDownload = viewModel::openDownloadDialog)
+        Destination.SETTINGS -> {
+            val downloadFormat by viewModel.downloadFormat.collectAsState()
+            SettingsView(downloadFormat, onDownloadFormat = viewModel::setDownloadFormat)
+        }
         Destination.PLAYER -> Unit
     }
 }

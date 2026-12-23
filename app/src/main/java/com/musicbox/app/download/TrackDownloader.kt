@@ -1,5 +1,6 @@
 package com.musicbox.app.download
 
+import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.ResolvedYouTubeAudio
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import java.io.File
@@ -9,21 +10,25 @@ class TrackDownloader(
     private val resolver: YouTubeAudioResolver,
     private val downloader: DirectAudioDownloader,
     private val musicDirectory: File,
+    private val preferredFormat: () -> AudioFormat,
 ) {
     data class Result(val audio: ResolvedYouTubeAudio, val file: File)
 
     /**
      * @param input video ID or link.
+     * @param format overrides the preferred format.
      * @param onResolved called once, before the first download attempt.
      * @param onRetry called before retrying with a fresh attestation.
      */
     suspend fun download(
         input: String,
+        format: AudioFormat? = null,
         onResolved: (ResolvedYouTubeAudio) -> Unit = {},
         onRetry: () -> Unit = {},
         onProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result {
-        var audio = resolver.resolve(input)
+        val wanted = format ?: preferredFormat()
+        var audio = resolver.resolve(input, wanted)
         onResolved(audio)
         suspend fun fetch() = downloader.download(audio, musicDirectory) { downloaded, total ->
             onProgress(audio.videoId, downloaded, total)
@@ -33,7 +38,7 @@ class TrackDownloader(
         } catch (error: Exception) {
             if (error.message?.contains(ATTESTATION_REJECTED) != true) throw error
             onRetry()
-            audio = resolver.resolve(input, freshAttestation = true)
+            audio = resolver.resolve(input, wanted, freshAttestation = true)
             fetch()
         }
         return Result(audio, file)

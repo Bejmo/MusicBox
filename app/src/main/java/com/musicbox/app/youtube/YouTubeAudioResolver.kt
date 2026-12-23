@@ -46,7 +46,11 @@ class YouTubeAudioResolver(private val appContext: Context) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun resolve(input: String, freshAttestation: Boolean = false): ResolvedYouTubeAudio {
+    suspend fun resolve(
+        input: String,
+        preferredFormat: AudioFormat,
+        freshAttestation: Boolean = false,
+    ): ResolvedYouTubeAudio {
         val videoId = YouTubeIds.extractVideoId(input) ?: error("Pega un enlace de vídeo válido de YouTube")
         val cpn = SabrCpn.generate()
         val attestation = pagePoToken.mint(videoId, fresh = freshAttestation)
@@ -125,8 +129,9 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 TAG,
                 "Player formats=${formats.length()} SABR=${streamingData.has("serverAbrStreamingUrl")} $formatSummary",
             )
-            val chosen = formatObjects
-                .filter { it.optString("mimeType").startsWith("audio/mp4") && it.has("url") }
+            val candidates = audioCandidates(formatObjects, preferredFormat) { it.optString("mimeType") }
+            val chosen = candidates
+                .filter { it.has("url") }
                 .maxByOrNull { it.optInt("bitrate") }
             if (chosen != null) {
                 return@withContext ResolvedYouTubeAudio(
@@ -144,11 +149,10 @@ class YouTubeAudioResolver(private val appContext: Context) {
             val rawSabrUrl = streamingData.optString("serverAbrStreamingUrl").takeIf { it.isNotBlank() }
                 ?: error("YouTube no entregó una URL directa ni un endpoint SABR")
             val sabrUrl = YouTubeNParameter.transformUrl(rawSabrUrl)
-            val audioFormat = formatObjects
-                .filter { it.optString("mimeType").startsWith("audio/mp4") }
+            val audioFormat = candidates
                 .maxByOrNull { it.optInt("averageBitrate", it.optInt("bitrate")) }
                 ?: error("El stream SABR no ofrece una pista AAC/M4A")
-            check(audioFormat.optInt("itag") > 0) { "YouTube no indicó el identificador de la pista AAC de SABR" }
+            check(audioFormat.optInt("itag") > 0) { "YouTube no indicó el identificador de la pista de audio de SABR" }
             val encodedUstreamerConfig = root.optJSONObject("playerConfig")
                 ?.optJSONObject("mediaCommonConfig")
                 ?.optJSONObject("mediaUstreamerRequestConfig")
@@ -165,7 +169,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
                 artist = artist,
                 durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
                 audioUrl = null,
-                mimeType = "audio/mp4",
+                mimeType = audioFormat.optString("mimeType").substringBefore(';'),
                 sabr = SabrAudioRequest(
                     streamingUrl = sabrUrl,
                     itag = audioFormat.optInt("itag"),

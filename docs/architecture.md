@@ -52,8 +52,10 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `DownloadManager` runs one request at a time (a video or a playlist) and publishes `DownloadState`. `TrackDownloader` resolves the video (`YouTubeAudioResolver`, which mints a PoToken in a hidden WebView), then `DirectAudioDownloader` fetches it, through SABR when the resolver returns a SABR stream and with a plain HTTP request otherwise. A rejected attestation is retried once with a fresh token.
 
+Audio is saved as YouTube serves it, without transcoding: `<videoId>.m4a` (AAC, default) or `<videoId>.webm` (Opus), as chosen in the settings screen (`DownloadSettings`). `AudioFormat` picks the stream and falls back to M4A when a video has no Opus. The choice only affects new downloads; downloading a song that is already saved keeps its format.
+
 Synchronizing a playlist mirrors YouTube without emptying the stored copy. `PlaylistDiff` compares the new listing with the one recorded in `playlist_tracks` (`listingTitle`, `listingArtist`, `listingDurationMs`), not with the editable track metadata, so manual edits are not changes. Metadata is read only for tracks whose listing changed; the first synchronization after the upgrade just records the reference. Removals, order and changed data are applied in one transaction (`applyPlaylistSync`), then new songs join as they download; a failed download does not stop the rest. "Actualizar metadatos" reads every track again, four at a time, replacing manual edits.
 
 ## Storage
 
-Everything is private to the app: Room database `musicbox.db`, audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player preferences in `musicbox_player`.
+Everything is private to the app: Room database `musicbox.db`, audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player and download preferences in `musicbox_player`.

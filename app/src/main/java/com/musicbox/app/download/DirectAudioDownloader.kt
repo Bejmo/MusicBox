@@ -1,5 +1,6 @@
 package com.musicbox.app.download
 
+import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.ResolvedYouTubeAudio
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,8 +22,9 @@ class DirectAudioDownloader {
         onProgress: (downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         directory.mkdirs()
-        val target = File(directory, "${audio.videoId}.m4a")
-        val partial = File(directory, "${audio.videoId}.m4a.part")
+        val fileName = "${audio.videoId}.${AudioFormat.fromMimeType(audio.mimeType).extension}"
+        val target = File(directory, fileName)
+        val partial = File(directory, "$fileName.part")
         audio.sabr?.let { sabr ->
             val success = try {
                 SabrDownloadEngine().download(

@@ -6,6 +6,7 @@ import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
+import com.musicbox.app.download.DownloadSettings
 import com.musicbox.app.download.TrackDownloader
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
@@ -23,8 +24,11 @@ class AppContainer(private val context: Context) {
     val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao()) }
     val player by lazy { LocalAudioPlayer(context, repository) }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
+    val downloadSettings by lazy { DownloadSettings(context) }
     val downloads by lazy {
-        val trackDownloader = TrackDownloader(YouTubeAudioResolver(context), DirectAudioDownloader(), musicDirectory)
+        val trackDownloader = TrackDownloader(YouTubeAudioResolver(context), DirectAudioDownloader(), musicDirectory) {
+            downloadSettings.format.value
+        }
         DownloadManager(
             YouTubePlaylistSynchronizer(YouTubePlaylistService(), trackDownloader, repository),
             trackDownloader,
