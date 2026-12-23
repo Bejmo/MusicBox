@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +46,7 @@ internal data class PlaylistDrawerActions(
     val renamePlaylist: (MusicPlaylist) -> Unit,
     val deletePlaylist: (MusicPlaylist) -> Unit,
     val movePlaylist: (playlistId: String, steps: Int) -> Unit,
+    val openSettings: () -> Unit,
 )
 
 @Composable
@@ -60,7 +60,7 @@ internal fun PlaylistDrawer(
     val listState = rememberLazyListState()
     var reordering by remember { mutableStateOf(false) }
     ModalDrawerSheet(drawerContainerColor = AppSurface) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
             item(key = "drawer-title") {
                 Text("Playlists", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp))
             }
@@ -106,6 +106,10 @@ internal fun PlaylistDrawer(
                 }
             }
         }
+        val settingsSelected = destination == Destination.SETTINGS
+        DrawerEntry("Ajustes", settingsSelected, leadingIcon = {
+            MusicBoxIcon(MusicBoxIcon.Settings, tint = if (settingsSelected) AppAccent else Color.LightGray)
+        }, onClick = actions.openSettings)
     }
 }
 

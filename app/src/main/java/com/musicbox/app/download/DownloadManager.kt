@@ -3,6 +3,7 @@ package com.musicbox.app.download
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.YouTubeIds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 data class DownloadState(
@@ -114,8 +116,12 @@ class DownloadManager(
             queue(activeId, "Preparando canción…", "")
             updateItem(activeId) { it.copy(status = "Resolviendo audio…") }
             showMessage("Resolviendo audio con YouTube…")
+            // A song already saved keeps its format: the player may hold the path of its file.
+            val stored = YouTubeIds.extractVideoId(sourceUrl)?.let { repository.getTrack(it) }
+                ?.takeIf { File(it.filePath).exists() }
             val (audio, file) = trackDownloader.download(
                 input = sourceUrl,
+                format = stored?.let { AudioFormat.fromMimeType(it.mimeType) },
                 onResolved = { resolved ->
                     updateItem(activeId) {
                         it.copy(id = resolved.videoId, title = resolved.title, artist = resolved.artist, status = "Descargando…")
@@ -138,6 +144,8 @@ class DownloadManager(
                     year = audio.year,
                 ),
             )
+            // Only differs if YouTube stopped offering the stored format.
+            if (stored != null && stored.filePath != file.absolutePath) File(stored.filePath).delete()
             complete(activeId)
             showMessage("Descargada: ${audio.title}")
         } catch (error: Exception) {

@@ -34,6 +34,7 @@ class LocalAudioImporter(
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
                 filePath = file.absolutePath,
                 artworkUri = null,
+                mimeType = contentResolver.getType(uri) ?: "audio/mp4",
             )
         } finally {
             retriever.release()

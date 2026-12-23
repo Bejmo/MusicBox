@@ -143,6 +143,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(it)); closeDrawer() },
                     deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(it)); closeDrawer() },
                     movePlaylist = viewModel::movePlaylist,
+                    openSettings = { viewModel.navigate(Destination.SETTINGS); closeDrawer() },
                 ),
             )
         },
