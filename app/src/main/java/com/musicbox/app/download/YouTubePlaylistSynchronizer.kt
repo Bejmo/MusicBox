@@ -51,34 +51,31 @@ class YouTubePlaylistSynchronizer(
             if (!fileAvailable) onTrackQueued(item.videoId, item.title, item.artist)
         }
 
+        var notUpdated = 0
         items.forEachIndexed { index, item ->
             onProgress("Sincronizando canción ${index + 1} de ${items.size}: ${item.title}")
             val existing = repository.getTrack(item.videoId)
             val availableFile = existing?.filePath?.let(::File)?.takeIf { it.exists() }
             val track = if (existing != null && availableFile != null) {
-                var album = item.album ?: existing.album
-                var albumChecked = existing.albumChecked
-                if (album.isBlank() && !albumChecked) {
-                    onProgress("Buscando el álbum de ${item.title}…")
-                    try {
-                        album = audioResolver.resolve(item.videoId).album.orEmpty()
-                        albumChecked = true
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        // Sin álbum no se interrumpe la sincronización; se reintenta en la siguiente.
-                        Log.w("YouTubePlaylistSync", "No se pudo consultar el álbum de ${item.videoId}", error)
-                    }
+                // YouTube manda: se sustituye todo lo que describe el vídeo.
+                try {
+                    val remote = playlistService.fetchMetadata(item.videoId)
+                    existing.copy(
+                        title = remote.title,
+                        artist = remote.artist,
+                        album = item.album ?: remote.album.orEmpty(),
+                        durationMs = remote.durationMs.takeIf { it > 0L } ?: existing.durationMs,
+                        artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                        year = remote.year ?: item.year,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Si no se puede leer, se conserva lo guardado y la sincronización sigue.
+                    Log.w("YouTubePlaylistSync", "No se pudieron actualizar los datos de ${item.videoId}", error)
+                    notUpdated++
+                    existing
                 }
-                existing.copy(
-                    title = item.title,
-                    artist = item.artist,
-                    album = album,
-                    albumChecked = albumChecked,
-                    durationMs = item.durationMs.takeIf { it > 0L } ?: existing.durationMs,
-                    artworkUri = existing.artworkUri ?: "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
-                    year = item.year ?: existing.year,
-                )
             } else {
                 try {
                     onTrackStatus(item.videoId, "Preparando audio…")
@@ -99,16 +96,15 @@ class YouTubePlaylistSynchronizer(
                     }
                     MusicTrack(
                         id = item.videoId,
-                        title = item.title.ifBlank { resolved.title },
-                        artist = item.artist.ifBlank { resolved.artist },
-                        album = item.album ?: resolved.album ?: existing?.album.orEmpty(),
-                        albumChecked = true,
+                        title = resolved.title,
+                        artist = resolved.artist,
+                        album = item.album ?: resolved.album.orEmpty(),
                         durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
                         filePath = file.absolutePath,
                         artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
                         mimeType = resolved.mimeType,
                         addedAt = existing?.addedAt ?: System.currentTimeMillis(),
-                        year = item.year ?: resolved.year ?: existing?.year,
+                        year = resolved.year ?: item.year,
                         isFavorite = existing?.isFavorite ?: false,
                     )
                 } catch (error: Exception) {
@@ -125,7 +121,8 @@ class YouTubePlaylistSynchronizer(
         val syncedPlaylist = repository.savePlaylist(playlist.copy(lastSyncedAt = System.currentTimeMillis()))
         repository.syncPlaylistContents(syncedPlaylist.id, resolvedTracks, previousTrackIds)
         onPlaylistReady(syncedPlaylist)
-        onProgress("Playlist sincronizada: ${resolvedTracks.size} canciones")
+        val warning = if (notUpdated > 0) " ($notUpdated sin actualizar sus datos)" else ""
+        onProgress("Playlist sincronizada: ${resolvedTracks.size} canciones$warning")
         return syncedPlaylist
     }
 }

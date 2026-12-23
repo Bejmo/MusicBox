@@ -192,24 +192,24 @@ class YouTubeAudioResolver(private val appContext: Context) {
         return match.groupValues[1]
     }
 
-    private fun extractMusicMetadata(root: JSONObject, details: JSONObject): Pair<String?, Int?> {
-        val microformat = root.optJSONObject("microformat")?.optJSONObject("playerMicroformatRenderer")
-        val description = details.optString("shortDescription")
-        val album = Regex("(?im)^\\s*(?:album|álbum)\\s*[:：-]\\s*(.+?)\\s*$")
-            .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
-            // Pistas autogeneradas (canales "Topic"): el álbum es el párrafo que sigue a "Título · Artista".
-            ?: Regex("^Provided to YouTube by [^\\n]+\\n\\n[^\\n]+·[^\\n]+\\n\\n([^\\n]+)")
-                .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
-        val yearText = sequenceOf(
-            microformat?.optString("uploadDate").orEmpty(),
-            microformat?.optString("publishDate").orEmpty(),
-            description,
-        ).firstNotNullOfOrNull { text -> Regex("\\b(19|20)\\d{2}\\b").find(text)?.value }
-        return album to yearText?.toIntOrNull()
-    }
-
     private companion object {
         const val TAG = "YouTubeAudioResolver"
         const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
+}
+
+internal fun extractMusicMetadata(root: JSONObject, details: JSONObject): Pair<String?, Int?> {
+    val microformat = root.optJSONObject("microformat")?.optJSONObject("playerMicroformatRenderer")
+    val description = details.optString("shortDescription")
+    val album = Regex("(?im)^\\s*(?:album|álbum)\\s*[:：-]\\s*(.+?)\\s*$")
+        .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
+        // Pistas autogeneradas (canales "Topic"): el álbum es el párrafo que sigue a "Título · Artista".
+        ?: Regex("^Provided to YouTube by [^\\n]+\\n\\n[^\\n]+·[^\\n]+\\n\\n([^\\n]+)")
+            .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
+    val yearText = sequenceOf(
+        microformat?.optString("uploadDate").orEmpty(),
+        microformat?.optString("publishDate").orEmpty(),
+        description,
+    ).firstNotNullOfOrNull { text -> Regex("\\b(19|20)\\d{2}\\b").find(text)?.value }
+    return album to yearText?.toIntOrNull()
 }

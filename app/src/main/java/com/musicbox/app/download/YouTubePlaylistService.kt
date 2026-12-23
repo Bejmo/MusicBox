@@ -28,6 +28,9 @@ data class YouTubePlaylistPage(
 )
 
 class YouTubePlaylistService {
+    // La versión de cliente web que publica la propia página de la última playlist leída.
+    @Volatile private var webClientVersion: String? = null
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -53,6 +56,7 @@ class YouTubePlaylistService {
             .find(html)?.groupValues?.get(1) ?: error("YouTube no entregó la configuración de playlist")
         val clientVersion = Regex("\\\"INNERTUBE_CLIENT_VERSION\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"")
             .find(html)?.groupValues?.get(1) ?: error("YouTube no entregó una versión de cliente válida")
+        webClientVersion = clientVersion
         val visitorData = Regex("\\\"VISITOR_DATA\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"")
             .find(html)?.groupValues?.get(1)
 
@@ -74,6 +78,43 @@ class YouTubePlaylistService {
         check(continuation.isNullOrBlank()) { "La playlist es demasiado grande o YouTube no completó la paginación; no se ha sincronizado." }
         check(allItems.isNotEmpty()) { "No se encontraron vídeos en la playlist. Comprueba que sea pública o no listada." }
         playlistTitle to allItems.values.toList()
+    }
+
+    // Solo metadatos: sin atestación la respuesta no trae audio, pero sí los datos del vídeo.
+    suspend fun fetchMetadata(videoId: String): YouTubePlaylistItem = withContext(Dispatchers.IO) {
+        val clientContext = JSONObject()
+            .put("clientName", "WEB")
+            .put("clientVersion", checkNotNull(webClientVersion) { "Lee antes la playlist" })
+            .put("hl", "en")
+            .put("gl", "US")
+        val body = JSONObject()
+            .put("videoId", videoId)
+            .put("context", JSONObject().put("client", clientContext))
+            .toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Origin", "https://www.youtube.com")
+            .header("User-Agent", USER_AGENT)
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "YouTube respondió con HTTP ${response.code}" }
+            val root = JSONObject(response.body.string())
+            val details = root.optJSONObject("videoDetails")
+            check(details != null && details.optString("videoId") == videoId && details.optString("title").isNotBlank()) {
+                "YouTube no devolvió los datos del vídeo"
+            }
+            val (album, year) = extractMusicMetadata(root, details)
+            YouTubePlaylistItem(
+                videoId = videoId,
+                title = details.optString("title"),
+                artist = details.optString("author").removeSuffix(" - Topic").ifBlank { "Artista desconocido" },
+                durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
+                album = album,
+                year = year,
+            )
+        }
     }
 
     fun extractPlaylistId(input: String): String? {
