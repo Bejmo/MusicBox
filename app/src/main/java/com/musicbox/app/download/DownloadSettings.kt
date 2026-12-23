@@ -1,6 +1,7 @@
 package com.musicbox.app.download
 
 import android.content.Context
+import androidx.core.content.edit
 import com.musicbox.app.youtube.AudioFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +15,7 @@ class DownloadSettings(context: Context) {
     val format = mutableFormat.asStateFlow()
 
     fun setFormat(format: AudioFormat) {
-        preferences.edit().putString(FORMAT_KEY, format.name).apply()
+        preferences.edit { putString(FORMAT_KEY, format.name) }
         mutableFormat.value = format
     }
 
