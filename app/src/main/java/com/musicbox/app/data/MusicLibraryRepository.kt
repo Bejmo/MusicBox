@@ -115,9 +115,6 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         else -> emptyList()
     }
 
-    suspend fun addTrackToPlaylist(playlistId: String, trackId: String, position: Int) =
-        dao.addTrackToPlaylist(PlaylistTrack(playlistId, trackId, position))
-
     private suspend fun pruneTrackIfUnreferenced(trackId: String) {
         if (!dao.canPruneTrack(trackId)) return
         val orphan = dao.getTrack(trackId) ?: return

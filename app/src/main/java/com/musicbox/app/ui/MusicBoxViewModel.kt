@@ -1,0 +1,209 @@
+package com.musicbox.app.ui
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.musicbox.app.AppContainer
+import com.musicbox.app.data.MusicPlaylist
+import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.ui.navigation.Destination
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.sign
+
+/** The dialog on screen, if any. */
+sealed interface AppDialog {
+    data class Download(val initialUrl: String = "") : AppDialog
+    data object SleepTimer : AppDialog
+    data object CreatePlaylist : AppDialog
+    data class AddTracks(val playlist: MusicPlaylist) : AppDialog
+    data class RenamePlaylist(val playlist: MusicPlaylist) : AppDialog
+    data class DeletePlaylist(val playlist: MusicPlaylist) : AppDialog
+    data class EditTrack(val track: MusicTrack) : AppDialog
+}
+
+data class NavigationState(
+    val destination: Destination = Destination.LIBRARY,
+    val destinationBeforePlayer: Destination = Destination.LIBRARY,
+    val playerQueueVisible: Boolean = false,
+    val selectedPlaylist: MusicPlaylist? = null,
+    val dialog: AppDialog? = null,
+) {
+    /** Screen drawn under the player sheet. */
+    val backgroundDestination: Destination
+        get() = if (destination == Destination.PLAYER) destinationBeforePlayer else destination
+}
+
+data class MusicBoxUiState(
+    val tracks: List<MusicTrack> = emptyList(),
+    val playlists: List<MusicPlaylist> = emptyList(),
+    val favorites: List<MusicTrack> = emptyList(),
+    val navigation: NavigationState = NavigationState(),
+) {
+    val localPlaylists: List<MusicPlaylist> get() = playlists.filter { it.sourcePlaylistId == null }
+}
+
+/** Navigation and library actions. Playback commands go straight to [player]. */
+class MusicBoxViewModel(container: AppContainer) : ViewModel() {
+    private val repository = container.repository
+    private val importer = container.importer
+    private val downloadManager = container.downloads
+    val player = container.player
+    val playback = player.state
+    val downloads = downloadManager.state
+
+    private val navigation = MutableStateFlow(NavigationState())
+    private val playlistMoves = Mutex()
+    private val trackMoves = Mutex()
+
+    val uiState = combine(repository.tracks, repository.playlists, repository.favorites, navigation, ::MusicBoxUiState)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MusicBoxUiState())
+
+    init {
+        viewModelScope.launch {
+            downloadManager.playlistSynced.collect { (playlist, refreshingId) ->
+                navigation.update {
+                    // A refresh must not yank the user back if they already opened another playlist.
+                    if (refreshingId == null || it.selectedPlaylist?.id == refreshingId) it.copy(selectedPlaylist = playlist) else it
+                }
+            }
+        }
+    }
+
+    // --- Navigation ---
+
+    fun navigate(destination: Destination) = navigation.update { it.copy(destination = destination) }
+
+    fun openPlaylist(playlist: MusicPlaylist) = navigation.update {
+        it.copy(selectedPlaylist = playlist, destination = Destination.PLAYLIST)
+    }
+
+    fun openFullPlayer() = navigation.update {
+        it.copy(
+            destinationBeforePlayer = if (it.destination != Destination.PLAYER) it.destination else it.destinationBeforePlayer,
+            destination = Destination.PLAYER,
+            playerQueueVisible = false,
+        )
+    }
+
+    fun collapseFullPlayer() = navigation.update {
+        it.copy(
+            destination = it.destinationBeforePlayer.takeIf { d -> d != Destination.PLAYER } ?: Destination.LIBRARY,
+            playerQueueVisible = false,
+        )
+    }
+
+    fun showPlayerQueue(visible: Boolean) = navigation.update { it.copy(playerQueueVisible = visible) }
+
+    fun showDialog(dialog: AppDialog) = navigation.update { it.copy(dialog = dialog) }
+
+    fun dismissDialog() = navigation.update { it.copy(dialog = null) }
+
+    // --- Downloads ---
+
+    fun openDownloadDialog() {
+        downloadManager.showMessage("")
+        showDialog(AppDialog.Download())
+    }
+
+    /** With [refreshingId] the playlist is updated without leaving its screen. */
+    fun download(url: String, refreshingId: String? = null) {
+        if (!downloadManager.start(url, refreshingId)) return
+        if (refreshingId == null) navigation.update { it.copy(dialog = null, destination = Destination.DOWNLOADS) }
+    }
+
+    fun consumeRefreshMessage() = downloadManager.consumeRefreshMessage()
+
+    // --- Library ---
+
+    fun importAudio(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { importer.import(uri) }
+                .onSuccess { repository.saveTrack(it) }
+                .onFailure { downloadManager.showMessage(it.message ?: "No se pudo importar el audio") }
+        }
+    }
+
+    fun saveTrack(track: MusicTrack) {
+        viewModelScope.launch { repository.saveTrack(track) }
+        dismissDialog()
+    }
+
+    fun toggleFavorite(track: MusicTrack) {
+        val isFavorite = uiState.value.favorites.any { it.id == track.id }
+        viewModelScope.launch { repository.setFavorite(track.id, !isFavorite) }
+    }
+
+    fun deleteTracks(tracks: List<MusicTrack>) {
+        viewModelScope.launch {
+            val ids = tracks.map { it.id }.toSet()
+            player.forgetTracks(ids)
+            repository.deleteTracks(ids.toList())
+        }
+    }
+
+    // --- Playlists ---
+
+    fun playlistTracks(playlistId: String): Flow<List<MusicTrack>> = repository.tracksInPlaylist(playlistId)
+
+    fun createPlaylist(name: String) {
+        val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = name.trim())
+        viewModelScope.launch {
+            repository.savePlaylist(playlist)
+            openPlaylist(playlist)
+        }
+        dismissDialog()
+    }
+
+    fun renamePlaylist(playlist: MusicPlaylist, name: String) {
+        viewModelScope.launch { repository.savePlaylist(playlist.copy(name = name.trim())) }
+        dismissDialog()
+    }
+
+    fun deletePlaylist(playlist: MusicPlaylist) {
+        viewModelScope.launch { repository.deletePlaylistAndPruneOrphans(playlist.id) }
+        navigation.update {
+            if (it.selectedPlaylist?.id == playlist.id) {
+                it.copy(selectedPlaylist = null, destination = Destination.LIBRARY, dialog = null)
+            } else {
+                it.copy(dialog = null)
+            }
+        }
+    }
+
+    /** Moves a playlist [steps] places; negative is up. */
+    fun movePlaylist(playlistId: String, steps: Int) {
+        viewModelScope.launch {
+            playlistMoves.withLock { repeat(abs(steps)) { repository.movePlaylist(playlistId, steps.sign) } }
+        }
+    }
+
+    fun moveTrack(playlistId: String, trackId: String, steps: Int) {
+        viewModelScope.launch {
+            trackMoves.withLock { repeat(abs(steps)) { repository.movePlaylistTrack(playlistId, trackId, steps.sign) } }
+        }
+    }
+
+    fun addToPlaylist(tracks: List<MusicTrack>, playlistId: String) {
+        viewModelScope.launch { repository.addTracksToPlaylist(playlistId, tracks) }
+    }
+
+    fun removeFromPlaylist(tracks: List<MusicTrack>, playlistId: String) {
+        viewModelScope.launch { repository.removeTracksFromPlaylist(playlistId, tracks.map { it.id }) }
+    }
+
+    companion object {
+        fun factory(container: AppContainer) = viewModelFactory { initializer { MusicBoxViewModel(container) } }
+    }
+}

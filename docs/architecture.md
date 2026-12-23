@@ -1,24 +1,48 @@
-# MusicBox Architecture & Key Decisions
+# Architecture
 
-## Overview
+A single-module native Android app. State flows down to the UI; events go back through callbacks.
 
-MusicBox is a local-first, full-stack audio downloader and offline player:
-
-```text
-React + Vite + Zustand (Frontend / Capacitor Android)
-        │  REST + WebSockets (/ws)
-        ▼
-FastAPI + Uvicorn (Backend)
-  ├── yt-dlp        -> Audio & thumbnail extraction
-  ├── FFmpeg        -> Mandatory MP3 transcoding (128/192/320 kbps)
-  ├── Pillow/Mutagen-> 1:1 cover crop & ID3v2 APIC tagging
-  ├── SQLite        -> Track & playlist metadata (YouTube ID deduplication)
-  └── AIMP/VLC Sync -> Extended M3U (.m3u8) export
+```mermaid
+graph TD
+    UI[ui: Compose screens] --> VM[MusicBoxViewModel]
+    UI --> Player[player: LocalAudioPlayer]
+    VM --> Repo[data: MusicLibraryRepository]
+    VM --> DM[download: DownloadManager]
+    VM --> Player
+    DM --> Sync[YouTubePlaylistSynchronizer]
+    DM --> TD[TrackDownloader]
+    Sync --> TD
+    Sync --> YT[youtube]
+    TD --> YT
+    Sync --> Repo
+    Player --> Repo
+    Repo --> DB[(Room)]
+    Service[MusicPlaybackService] --> Player
 ```
 
-## Key Design Decisions
+## Dependencies
 
-- **SQLite with YouTube Video ID deduplication**: Tracks are keyed by their YouTube Video ID so songs shared across multiple playlists are downloaded and stored only once on disk.
-- **Mandatory FFmpeg on startup**: The backend verifies `ffmpeg` availability at boot to guarantee consistent MP3 output (`libmp3lame`) and embedded cover art across platforms.
-- **WebSockets for download progress**: Long-running `yt-dlp` + `ffmpeg` jobs stream live speed, percentage, ETA, and stage updates to the UI without polling.
-- **FastAPI OpenAPI (`/docs`)**: API endpoints and schemas are documented directly by FastAPI at `http://localhost:8000/docs` rather than duplicated in static markdown.
+`MusicBoxApplication` owns one `AppContainer`, which lazily creates the repository, player, importer and download manager. `MainActivity` and `MusicPlaybackService` read from it, so both share the same player.
+
+## UI state
+
+`MusicBoxViewModel` exposes the library, playlists, favorites and navigation as one `MusicBoxUiState`, and the player and download states as their own flows. It survives configuration changes, so rotating the screen keeps the current screen and running downloads. At most one dialog is open, described by `AppDialog`.
+
+## Playback
+
+`LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The rules it applies are separate and mostly pure:
+
+- `PlaybackQueue`: manual queue insertion, removal, reordering and where playback continues.
+- `ShuffleCycle`: no repeats until every track of the source was played.
+- `SourceOrder`: next and previous without shuffle.
+- `AudioFocusController`, `PlaybackSessionStore`, `PlaybackServiceConnection`: Android integration.
+
+## Downloads
+
+`DownloadManager` runs one request at a time (a video or a playlist) and publishes `DownloadState`. `TrackDownloader` resolves the video (`YouTubeAudioResolver`, which mints a PoToken in a hidden WebView), then `DirectAudioDownloader` fetches it, through SABR when the resolver returns a SABR stream and with a plain HTTP request otherwise. A rejected attestation is retried once with a fresh token.
+
+Synchronizing a playlist mirrors YouTube: tracks, order, title and metadata are replaced; audio already on disk is not downloaded again.
+
+## Storage
+
+Everything is private to the app: Room database `musicbox.db`, audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player preferences in `musicbox_player`.

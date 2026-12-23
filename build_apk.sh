@@ -1,35 +1,7 @@
 #!/usr/bin/env bash
+# Builds the debug APK and copies it to the repository root.
 set -e
-
-echo "============================================================"
-echo "  MUSICBOX: COMPILADOR DE APK PARA ANDROID"
-echo "============================================================"
-echo ""
-
-echo "[1/3] Compilando la interfaz Web de React..."
-cd frontend
-npm run build
-
-echo ""
-echo "[2/3] Sincronizando código Web con Capacitor Android..."
-npx cap sync android
-
-echo ""
-echo "[3/3] Compilando el archivo APK con Gradle (Debug)..."
-cd android
-chmod +x gradlew
+cd "$(dirname "$0")"
 ./gradlew assembleDebug
-
-cd ../..
-
-if [ -f "frontend/android/app/build/outputs/apk/debug/app-debug.apk" ]; then
-    cp "frontend/android/app/build/outputs/apk/debug/app-debug.apk" "musicbox.apk"
-    echo ""
-    echo "============================================================"
-    echo "  COMPILACIÓN COMPLETADA"
-    echo "  APK generado en:"
-    echo "  $(pwd)/musicbox.apk"
-    echo "============================================================"
-else
-    echo "No se encontró el APK generado."
-fi
+cp app/build/outputs/apk/debug/app-debug.apk musicbox.apk
+echo "APK generado en $(pwd)/musicbox.apk"

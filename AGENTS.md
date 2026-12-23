@@ -1,0 +1,54 @@
+# AGENTS.md
+
+MusicBox is a native Android music player (Kotlin, Jetpack Compose, Media3, Room) that imports local audio and downloads songs and playlists from YouTube. There is no backend and no web app: everything lives in the single Gradle module `:app`.
+
+Read `docs/architecture.md` for how the pieces interact.
+
+## Commands
+
+Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Windows). JDK 21 and the Android SDK are required.
+
+| Task | Command |
+| --- | --- |
+| Compile | `.\gradlew.bat compileDebugKotlin` |
+| Unit tests | `.\gradlew.bat testDebugUnitTest` |
+| Debug APK | `.\gradlew.bat assembleDebug` |
+| Lint | `.\gradlew.bat lintDebug` |
+
+## Package map (`app/src/main/java/com/musicbox/app`)
+
+| Path | Contents |
+| --- | --- |
+| `MainActivity`, `MusicBoxApplication`, `AppContainer` | Entry points and manual dependency wiring (no DI framework) |
+| `data/` | Room entities (one per file), DAO, migrations, repository, local audio import |
+| `artwork/` | Cover loading, caching, cropping and notification artwork |
+| `youtube/` | Link parsing, audio and playlist resolution; `attestation/` (PoToken), `sabr/` (streaming protocol) |
+| `download/` | Download queue, retry, playlist synchronization |
+| `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
+| `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
+
+## To change X, go to Y
+
+| Change | File |
+| --- | --- |
+| Colors, theme | `ui/theme/Theme.kt` |
+| Add a screen | `ui/navigation/Destination.kt`, then `ui/ScreenContent.kt` |
+| Add a dialog | `AppDialog` in `ui/MusicBoxViewModel.kt`, then `ui/AppDialogs.kt` |
+| Song lists (search, sort, group, selection) | `ui/tracklist/` |
+| Mini player, full player, sleep timer | `ui/player/` |
+| Side menu, top and bottom bars | `ui/navigation/` |
+| Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
+| Shuffle | `player/ShuffleCycle.kt` |
+| What is restored after a restart | `player/PlaybackSessionStore.kt` |
+| Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |
+| Download behaviour | `download/` |
+
+## Invariants
+
+- Keep `applicationId`, `MainActivity` and `player.MusicPlaybackService` names.
+- Never edit an existing migration. A schema change needs a new migration and a version bump.
+- Persisted locations: database `musicbox.db`, preferences `musicbox_player`, audio in `filesDir/music`, custom covers in `filesDir/artwork`.
+- Composables receive state and callbacks, never the repository.
+- Put new logic that does not need Android in plain classes and test it in `app/src/test`.
+- User-facing text is Spanish. Documentation is English.
+- `youtube/attestation/` derives from Metrolist (GPL-3.0): keep the license notices.

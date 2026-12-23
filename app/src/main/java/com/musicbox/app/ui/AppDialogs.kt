@@ -1,0 +1,59 @@
+package com.musicbox.app.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import com.musicbox.app.download.DownloadState
+import com.musicbox.app.player.SleepTimerMode
+import com.musicbox.app.ui.dialogs.CreatePlaylistDialog
+import com.musicbox.app.ui.dialogs.DeletePlaylistDialog
+import com.musicbox.app.ui.dialogs.RenamePlaylistDialog
+import com.musicbox.app.ui.dialogs.TrackMetadataDialog
+import com.musicbox.app.ui.downloads.DownloadDialog
+import com.musicbox.app.ui.player.SleepTimerDialog
+import com.musicbox.app.ui.tracklist.AddTracksDialog
+
+/** Renders the dialog requested through [MusicBoxViewModel.showDialog]. */
+@Composable
+internal fun AppDialogs(
+    viewModel: MusicBoxViewModel,
+    state: MusicBoxUiState,
+    sleepTimerMode: SleepTimerMode,
+    downloads: DownloadState,
+) {
+    val dismiss = viewModel::dismissDialog
+    when (val dialog = state.navigation.dialog) {
+        null -> Unit
+        is AppDialog.Download -> DownloadDialog(dialog.initialUrl, downloads, onDownload = { viewModel.download(it) }, onDismiss = dismiss)
+        AppDialog.SleepTimer -> SleepTimerDialog(
+            activeMode = sleepTimerMode,
+            onDismiss = dismiss,
+            onSetTimer = { mode, deadline -> viewModel.player.setSleepTimer(mode, deadline); dismiss() },
+            onCancelTimer = { viewModel.player.cancelSleepTimer(); dismiss() },
+        )
+        AppDialog.CreatePlaylist -> CreatePlaylistDialog(onCreate = viewModel::createPlaylist, onDismiss = dismiss)
+        is AppDialog.AddTracks -> {
+            val playlist = dialog.playlist
+            val existing by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }.collectAsState(initial = emptyList())
+            AddTracksDialog(
+                playlist = playlist,
+                libraryTracks = state.tracks,
+                existingTrackIds = existing.map { it.id }.toSet(),
+                onDismiss = dismiss,
+                onAdd = { viewModel.addToPlaylist(it, playlist.id); dismiss() },
+            )
+        }
+        is AppDialog.RenamePlaylist -> RenamePlaylistDialog(
+            dialog.playlist,
+            onRename = { viewModel.renamePlaylist(dialog.playlist, it) },
+            onDismiss = dismiss,
+        )
+        is AppDialog.DeletePlaylist -> DeletePlaylistDialog(
+            dialog.playlist,
+            onDelete = { viewModel.deletePlaylist(dialog.playlist) },
+            onDismiss = dismiss,
+        )
+        is AppDialog.EditTrack -> TrackMetadataDialog(dialog.track, onSave = viewModel::saveTrack, onDismiss = dismiss)
+    }
+}

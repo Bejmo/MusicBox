@@ -14,9 +14,8 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicbox.app.MainActivity
+import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.R
-import com.musicbox.app.data.MusicBoxDatabase
-import com.musicbox.app.data.MusicLibraryRepository
 
 @UnstableApi
 class MusicPlaybackService : MediaSessionService() {
@@ -24,8 +23,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val repository = MusicLibraryRepository(MusicBoxDatabase.getInstance(this).musicBoxDao())
-        val playback = LocalAudioPlayer.getInstance(this, repository)
+        val playback = (application as MusicBoxApplication).container.player
         val previousCommand = SessionCommand(ACTION_PREVIOUS, Bundle.EMPTY)
         val nextCommand = SessionCommand(ACTION_NEXT, Bundle.EMPTY)
         val previousButton = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
@@ -53,7 +51,7 @@ class MusicPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, playback.mediaSessionPlayer())
             .setSessionActivity(openApp)
             .setMediaButtonPreferences(listOf(previousButton, nextButton))
-            .setCallback(PlaybackSessionCallback(previousCommand, nextCommand))
+            .setCallback(PlaybackSessionCallback(playback, previousCommand, nextCommand))
             .build()
         Log.i(TAG, "Media session ready")
     }
@@ -67,6 +65,7 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private class PlaybackSessionCallback(
+        private val playback: LocalAudioPlayer,
         private val previousCommand: SessionCommand,
         private val nextCommand: SessionCommand,
     ) : MediaSession.Callback {
@@ -92,8 +91,8 @@ class MusicPlaybackService : MediaSessionService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                ACTION_PREVIOUS -> LocalAudioPlayer.dispatchPrevious()
-                ACTION_NEXT -> LocalAudioPlayer.dispatchNext()
+                ACTION_PREVIOUS -> playback.skipToPrevious()
+                ACTION_NEXT -> playback.skipToNext()
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
@@ -103,6 +102,5 @@ class MusicPlaybackService : MediaSessionService() {
         private const val TAG = "MusicPlaybackService"
         const val ACTION_PREVIOUS = "com.musicbox.app.action.PREVIOUS"
         const val ACTION_NEXT = "com.musicbox.app.action.NEXT"
-
     }
 }

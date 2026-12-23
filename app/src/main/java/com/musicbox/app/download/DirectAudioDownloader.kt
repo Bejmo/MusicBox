@@ -1,8 +1,9 @@
 package com.musicbox.app.download
 
+import com.musicbox.app.youtube.ResolvedYouTubeAudio
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.musicbox.app.player.sabr.integration.SabrDownloadEngine
+import com.musicbox.app.youtube.sabr.integration.SabrDownloadEngine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File

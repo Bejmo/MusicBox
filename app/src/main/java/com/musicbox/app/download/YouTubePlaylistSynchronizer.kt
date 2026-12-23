@@ -1,5 +1,7 @@
 package com.musicbox.app.download
 
+import com.musicbox.app.youtube.YouTubeIds
+import com.musicbox.app.youtube.YouTubePlaylistService
 import android.util.Log
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
@@ -9,10 +11,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 class YouTubePlaylistSynchronizer(
     private val playlistService: YouTubePlaylistService,
-    private val audioResolver: YouTubeAudioResolver,
-    private val audioDownloader: DirectAudioDownloader,
+    private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
-    private val musicDirectory: File,
 ) {
     suspend fun sync(
         sourceUrl: String,
@@ -27,7 +27,7 @@ class YouTubePlaylistSynchronizer(
         onProgress("Leyendo playlist de YouTube…")
         val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
         val title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim()
-        val playlistSourceId = playlistService.extractPlaylistId(sourceUrl)
+        val playlistSourceId = YouTubeIds.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
         val previous = repository.playlistBySourceId(playlistSourceId)
         val playlist = repository.savePlaylist(
@@ -65,7 +65,7 @@ class YouTubePlaylistSynchronizer(
                         artist = remote.artist,
                         album = item.album ?: remote.album.orEmpty(),
                         durationMs = remote.durationMs.takeIf { it > 0L } ?: existing.durationMs,
-                        artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                        artworkUri = YouTubeIds.thumbnailUrl(item.videoId),
                         year = remote.year ?: item.year,
                     )
                 } catch (error: CancellationException) {
@@ -79,21 +79,15 @@ class YouTubePlaylistSynchronizer(
             } else {
                 try {
                     onTrackStatus(item.videoId, "Preparando audio…")
-                    var resolved = audioResolver.resolve(item.videoId)
-                    val file = try {
-                        onTrackStatus(item.videoId, "Descargando…")
-                        audioDownloader.download(resolved, musicDirectory) { downloaded, total ->
-                            onTrackProgress(item.videoId, downloaded, total)
-                        }
-                    } catch (error: Exception) {
-                        if (error.message?.contains("YouTube no confirmó la atestación del stream") != true) throw error
-                        onProgress("Renovando la atestación para ${item.title}…")
-                        onTrackStatus(item.videoId, "Renovando acceso…")
-                        resolved = audioResolver.resolve(item.videoId, freshAttestation = true)
-                        audioDownloader.download(resolved, musicDirectory) { downloaded, total ->
-                            onTrackProgress(item.videoId, downloaded, total)
-                        }
-                    }
+                    val (resolved, file) = trackDownloader.download(
+                        input = item.videoId,
+                        onResolved = { onTrackStatus(item.videoId, "Descargando…") },
+                        onRetry = {
+                            onProgress("Renovando la atestación para ${item.title}…")
+                            onTrackStatus(item.videoId, "Renovando acceso…")
+                        },
+                        onProgress = onTrackProgress,
+                    )
                     MusicTrack(
                         id = item.videoId,
                         title = resolved.title,
@@ -101,7 +95,7 @@ class YouTubePlaylistSynchronizer(
                         album = item.album ?: resolved.album.orEmpty(),
                         durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
                         filePath = file.absolutePath,
-                        artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",
+                        artworkUri = YouTubeIds.thumbnailUrl(item.videoId),
                         mimeType = resolved.mimeType,
                         addedAt = existing?.addedAt ?: System.currentTimeMillis(),
                         year = resolved.year ?: item.year,
