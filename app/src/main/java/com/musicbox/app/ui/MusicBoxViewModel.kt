@@ -13,6 +13,7 @@ import com.musicbox.app.youtube.AudioFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -34,6 +35,9 @@ sealed interface AppDialog {
     data class EditTrack(val track: MusicTrack) : AppDialog
     data class RefreshMetadata(val playlist: MusicPlaylist) : AppDialog
 }
+
+/** A removal that can still be taken back. */
+class PendingUndo(val message: String, val undo: () -> Unit)
 
 data class NavigationState(
     val destination: Destination = Destination.LIBRARY,
@@ -70,6 +74,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val navigation = MutableStateFlow(NavigationState())
     private val playlistMoves = Mutex()
     private val trackMoves = Mutex()
+    private val mutablePendingUndo = MutableStateFlow<PendingUndo?>(null)
+    val pendingUndo = mutablePendingUndo.asStateFlow()
 
     val uiState = combine(repository.tracks, repository.playlists, repository.favorites, navigation, ::MusicBoxUiState)
         .stateIn(viewModelScope, SharingStarted.Eagerly, MusicBoxUiState())
@@ -212,7 +218,40 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun removeFromPlaylist(tracks: List<MusicTrack>, playlistId: String) {
-        viewModelScope.launch { repository.removeTracksFromPlaylist(playlistId, tracks.map { it.id }) }
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            val ids = tracks.mapTo(HashSet()) { it.id }
+            val before = trackMoves.withLock { repository.removeTracksFromPlaylist(playlistId, ids.toList()) }
+            val message = if (ids.size == 1) "Canción quitada de la playlist" else "${ids.size} canciones quitadas de la playlist"
+            offerUndo(message) {
+                viewModelScope.launch { trackMoves.withLock { repository.restorePlaylistTracks(playlistId, before, ids) } }
+            }
+        }
+    }
+
+    // --- Queue ---
+
+    fun removeFromQueue(entryId: String) {
+        val before = playback.value.queue
+        player.removeFromQueue(entryId)
+        offerUndo("Canción quitada de la cola") { player.restoreToQueue(before, setOf(entryId)) }
+    }
+
+    fun clearQueue() {
+        val before = playback.value.queue
+        player.clearQueue()
+        offerUndo("Cola vaciada") { player.restoreToQueue(before, before.mapTo(HashSet()) { it.entryId }) }
+    }
+
+    // --- Undo ---
+
+    /** Only the latest removal can be undone. */
+    private fun offerUndo(message: String, undo: () -> Unit) {
+        mutablePendingUndo.value = PendingUndo(message, undo)
+    }
+
+    fun resolveUndo(pending: PendingUndo, undo: Boolean) {
+        if (mutablePendingUndo.compareAndSet(pending, null) && undo) pending.undo()
     }
 
     companion object {

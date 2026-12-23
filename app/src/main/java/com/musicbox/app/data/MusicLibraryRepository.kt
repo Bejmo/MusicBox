@@ -81,8 +81,19 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         }
     }
 
-    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
+    /** Returns the links as they were, so the removal can be undone. Tracks are never pruned here. */
+    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>): List<PlaylistTrack> {
+        val before = dao.getPlaylistLinks(playlistId)
         if (trackIds.isNotEmpty()) dao.removePlaylistTracks(playlistId, trackIds.distinct())
+        return before
+    }
+
+    /** Links removed tracks again at their former places. Tracks deleted meanwhile stay out. */
+    suspend fun restorePlaylistTracks(playlistId: String, before: List<PlaylistTrack>, trackIds: Set<String>) {
+        if (dao.getPlaylist(playlistId) == null) return
+        val existing = trackIds.filterTo(HashSet()) { dao.getTrack(it) != null }
+        val links = restoreRemoved(dao.getPlaylistLinks(playlistId), before, existing, PlaylistTrack::trackId)
+        dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
     }
 
     suspend fun setFavorite(trackId: String, isFavorite: Boolean) = dao.setFavorite(trackId, isFavorite)

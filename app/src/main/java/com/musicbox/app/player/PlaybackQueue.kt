@@ -1,5 +1,7 @@
 package com.musicbox.app.player
 
+import com.musicbox.app.data.restoreRemoved
+
 /**
  * The AIMP-style queue: a thread of the tracks actually played, with a cursor on the current one,
  * followed by the pending tracks. Pure functions: they never touch the audio engine.
@@ -65,6 +67,12 @@ internal object PlaybackQueue {
     /** Removes a pending entry. Null if it is not pending. */
     fun remove(state: PlaybackState, entryId: String): PlaybackState? {
         val queue = state.queue.filterNot { it.entryId == entryId }
+        return if (queue.size == state.queue.size) null else state.copy(queue = queue)
+    }
+
+    /** Puts back entries removed from the pending queue [before]. Null if there is nothing to restore. */
+    fun putBack(state: PlaybackState, before: List<QueuedTrack>, entryIds: Set<String>): PlaybackState? {
+        val queue = restoreRemoved(state.queue, before, entryIds, QueuedTrack::entryId)
         return if (queue.size == state.queue.size) null else state.copy(queue = queue)
     }
 

@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.components
 
+import com.musicbox.app.track
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -9,6 +10,17 @@ class ComponentLogicTest {
         assertEquals("0:00", formatDuration(-1))
         assertEquals("3:05", formatDuration(185_999))
         assertEquals("61:00", formatDuration(3_660_000))
+    }
+
+    @Test
+    fun `list totals are shown with hours and minutes`() {
+        val tracks = listOf(track("a", durationMs = 3_600_000), track("b", durationMs = 125_000), track("c", durationMs = -1))
+        assertEquals(3_725_000, totalDurationMs(tracks))
+        assertEquals("1 h 2 min", formatTotalDuration(totalDurationMs(tracks)))
+        assertEquals("2 min", formatTotalDuration(125_000))
+        assertEquals("45 s", formatTotalDuration(45_900))
+        assertEquals("1 canción", songCount(1))
+        assertEquals("3 canciones", songCount(tracks.size))
     }
 
     @Test

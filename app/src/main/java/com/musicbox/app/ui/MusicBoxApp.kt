@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -123,10 +128,20 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     val queueAfterText = queueAfterText(playback, state.playlists)
     val queueActions = QueueActions(
         play = player::playQueueItem,
-        remove = player::removeFromQueue,
+        remove = viewModel::removeFromQueue,
         move = player::moveInQueue,
-        clear = player::clearQueue,
+        clear = viewModel::clearQueue,
     )
+
+    // Shared by every screen, so an undo offer survives changing screen.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val pendingUndo by viewModel.pendingUndo.collectAsState()
+    LaunchedEffect(pendingUndo) {
+        val pending = pendingUndo ?: return@LaunchedEffect
+        snackbarHostState.currentSnackbarData?.dismiss()
+        val result = snackbarHostState.showSnackbar(pending.message, actionLabel = "Deshacer", duration = SnackbarDuration.Long)
+        viewModel.resolveUndo(pending, result == SnackbarResult.ActionPerformed)
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -196,9 +211,14 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     queueActions = queueActions,
                                     queueAfterText = queueAfterText,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
+                                    snackbarHostState = snackbarHostState,
                                     footer = { MiniPlayer(playback, playerSheet, playerActions) },
                                 )
                             }
+                        }
+                        // List screens show snackbars under their own toolbar.
+                        if (!backgroundDestination.hasTrackList && destination != Destination.PLAYER) {
+                            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
                         }
                     }
 
@@ -231,6 +251,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                         )
                     }
                 }
+                if (destination == Destination.PLAYER) SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

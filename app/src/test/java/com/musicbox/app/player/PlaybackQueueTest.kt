@@ -78,6 +78,15 @@ class PlaybackQueueTest {
     }
 
     @Test
+    fun `removed pending entries can be put back`() {
+        val before = state("a", pending = "bcd").queue
+        val removed = state("a", pending = "bd")
+        assertEquals("[a]|bcd", PlaybackQueue.putBack(removed, before, setOf("c"))!!.shape())
+        assertEquals("[a]|bcdx", PlaybackQueue.putBack(state("a", pending = "x"), before, setOf("b", "c", "d"))!!.shape())
+        assertNull(PlaybackQueue.putBack(removed, before, emptySet()))
+    }
+
+    @Test
     fun `playback continues from the last pending track or the end of the thread`() {
         assertEquals("d", PlaybackQueue.afterSource(state("ab", pending = "cd"))?.entryId)
         assertEquals("b", PlaybackQueue.afterSource(state("ab", cursor = 0))?.entryId)
