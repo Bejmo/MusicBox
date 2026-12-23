@@ -43,6 +43,9 @@ interface MusicBoxDao {
     @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY addedAt DESC")
     suspend fun getFavoriteTracks(): List<MusicTrack>
 
+    @Query("SELECT * FROM playlist_tracks")
+    fun observeAllPlaylistLinks(): Flow<List<PlaylistTrack>>
+
     @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun getPlaylistLinks(playlistId: String): List<PlaylistTrack>
 

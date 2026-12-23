@@ -34,8 +34,17 @@ graph TD
 
 - `PlaybackQueue`: the thread and the pending queue (below), and how a saved session is read back.
 - `ShuffleCycle`: no repeats until every track of the source was played.
+- `NextStep`: what happens when the current track ends or the next button is pressed.
 - `SourceOrder`: next and previous without shuffle.
 - `AudioFocusController`, `PlaybackSessionStore`, `PlaybackServiceConnection`: Android integration.
+
+### Gapless playback
+
+ExoPlayer holds at most two items: the current track and the one `NextStep` says follows it, so there is no silence between songs. The second item is decided again, without touching the current one, when the thread, the queue, shuffle, repeat or the sleep timer change, and when tracks or playlist contents change in the database. Nothing is preloaded past a sleep timer stop or the end of the source; the player then ends and `LocalAudioPlayer` handles it. Repeat-one preloads the same track.
+
+When ExoPlayer moves to the second item, `onMediaItemTransition` applies the step to the state (thread, queue, shuffle cycle, persistence, notification cover) and preloads the following one. A shuffle pick is reserved in `ShuffleCycle` until it plays, so the preload, the next button and the cover preload agree. The reservation is not saved: after a restart a new pick is made.
+
+The media session does not give controllers the timeline or the next and seek-to-item commands, so the preloaded item is not visible to them. The notification's previous and next buttons are custom commands handled by the app.
 
 ### Queue
 

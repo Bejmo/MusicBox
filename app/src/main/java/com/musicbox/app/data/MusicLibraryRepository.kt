@@ -8,6 +8,9 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
     val playlists: Flow<List<MusicPlaylist>> = dao.observePlaylists()
     val favorites: Flow<List<MusicTrack>> = dao.observeFavorites()
 
+    /** Emits when the content or order of any playlist changes. */
+    val allPlaylistLinks: Flow<List<PlaylistTrack>> = dao.observeAllPlaylistLinks()
+
     suspend fun saveTrack(track: MusicTrack) = dao.saveTrack(track)
 
     suspend fun deleteTracks(trackIds: List<String>) {
