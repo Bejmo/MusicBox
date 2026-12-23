@@ -11,21 +11,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Position of the full player sheet: 0 = folded onto the mini player, 1 = open. */
+/** A panel that follows the finger and settles with a spring: 0 = folded, 1 = open. */
 @Stable
-internal class PlayerSheetState(private val scope: CoroutineScope) {
-    var progress by mutableFloatStateOf(0f)
+internal abstract class SheetState(private val scope: CoroutineScope, initiallyOpen: Boolean = false) {
+    var progress by mutableFloatStateOf(if (initiallyOpen) 1f else 0f)
         private set
-    var targetOpen = false
+    var targetOpen = initiallyOpen
         private set
-    var containerTop by mutableFloatStateOf(0f)
-    var containerHeight by mutableFloatStateOf(0f)
-    var miniPlayerTop by mutableFloatStateOf(0f)
     private var settleJob: Job? = null
 
-    /** Travel in pixels, from the top of the mini player to the top of the screen area. */
-    val travel: Float
-        get() = (miniPlayerTop - containerTop).takeIf { it > 0f } ?: containerHeight.coerceAtLeast(1f)
+    /** Travel in pixels between folded and open. */
+    abstract val travel: Float
 
     fun dragBy(deltaY: Float) {
         settleJob?.cancel()
@@ -49,4 +45,25 @@ internal class PlayerSheetState(private val scope: CoroutineScope) {
             }
         }
     }
+}
+
+/** Position of the full player sheet: 0 = folded onto the mini player, 1 = open. */
+@Stable
+internal class PlayerSheetState(scope: CoroutineScope) : SheetState(scope) {
+    var containerTop by mutableFloatStateOf(0f)
+    var containerHeight by mutableFloatStateOf(0f)
+    var miniPlayerTop by mutableFloatStateOf(0f)
+
+    /** From the top of the mini player to the top of the screen area. */
+    override val travel: Float
+        get() = (miniPlayerTop - containerTop).takeIf { it > 0f } ?: containerHeight.coerceAtLeast(1f)
+}
+
+/** Position of the queue panel inside the full player. */
+@Stable
+internal class QueueSheetState(scope: CoroutineScope, initiallyOpen: Boolean) : SheetState(scope, initiallyOpen) {
+    var travelPx by mutableFloatStateOf(0f)
+
+    override val travel: Float
+        get() = travelPx.coerceAtLeast(1f)
 }

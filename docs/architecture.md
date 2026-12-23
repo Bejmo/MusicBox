@@ -30,7 +30,7 @@ graph TD
 
 ## Playback
 
-`LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The rules it applies are separate and mostly pure:
+`LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The playback position is a separate flow (`position`, every 250 ms) that only the seek bar and the mini player progress line collect, so the rest of the UI does not recompose while a song plays. Metadata edits are copied into the state from `repository.tracks`. The rules it applies are separate and mostly pure:
 
 - `PlaybackQueue`: the thread and the pending queue (below), and how a saved session is read back.
 - `ShuffleCycle`: no repeats until every track of the source was played.
@@ -47,6 +47,12 @@ The queue follows AIMP. `PlaybackState.thread` holds the tracks actually played 
 - "Play next", "add to queue", reordering and "clear" only touch the pending tracks.
 
 Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread.
+
+## Player UI
+
+`ui/player` holds two sheets, both a `SheetState` that follows the finger and settles with a spring: `PlayerSheetState` (mini player to full player) and `QueueSheetState` (the queue panel inside the full player, which leaves a compact header on top when open). `NavigationState.playerQueueVisible` says whether the queue should be open. The panel is closed by its tab, by Back, or by dragging down, also from the list once it is at its top.
+
+`SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
 ## Downloads
 

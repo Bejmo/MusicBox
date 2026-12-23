@@ -1,45 +1,53 @@
 package com.musicbox.app.ui.player
 
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.queue.QueueActions
+import com.musicbox.app.ui.theme.AppBackground
+import kotlinx.coroutines.flow.StateFlow
+
+private val COMPACT_HEADER_HEIGHT = 72.dp
+private val MAX_ARTWORK_SIZE = 340.dp
 
 /**
- * Cover, track details and controls, with the queue as a bottom panel.
- * Dragging down closes the sheet; dragging up reveals the queue.
+ * Cover, track details and controls over a gradient of the cover color, with the queue as a panel
+ * that is pulled up from the bottom and leaves a compact header on top.
+ * Dragging down closes the sheet; dragging up opens the queue.
  */
 @Composable
 internal fun FullPlayer(
     playback: PlaybackState,
+    position: StateFlow<Long>,
     sheet: PlayerSheetState,
     actions: PlayerActions,
     isFavorite: Boolean,
@@ -55,72 +63,89 @@ internal fun FullPlayer(
         return
     }
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-    val dragLimit = with(LocalDensity.current) { 420.dp.toPx() }
     val currentOnSettle by rememberUpdatedState(actions.settle)
     val currentOnQueueVisibleChange by rememberUpdatedState(onQueueVisibleChange)
-    var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val queueSheet = remember { QueueSheetState(scope, queueVisible) }
+    LaunchedEffect(queueVisible) {
+        if (queueSheet.targetOpen != queueVisible) queueSheet.settle(queueVisible)
+    }
+    fun setQueueOpen(open: Boolean, velocityY: Float = 0f) {
+        queueSheet.settle(open, velocityY)
+        currentOnQueueVisibleChange(open)
+    }
+    fun releaseQueue(velocityY: Float) {
+        val open = sheetOpensOnRelease(queueSheet.progress, velocityY, queueSheet.travel, queueSheet.targetOpen, dragThreshold)
+        setQueueOpen(open, velocityY)
+    }
+    // Upwards pulls the queue once the player is fully open; otherwise the player sheet moves.
     val dragState = rememberDraggableState { delta ->
-        if (dragOffsetY < 0f || (delta < 0f && sheet.progress >= 1f)) {
-            dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, 0f)
+        if (queueSheet.progress > 0f || (delta < 0f && sheet.progress >= 1f)) {
+            queueSheet.dragBy(delta)
         } else {
             sheet.dragBy(delta)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val playerHeightFraction by animateFloatAsState(
-            targetValue = if (queueVisible) 0.68f else 1f,
-            animationSpec = tween(220),
-            label = "player-height-with-queue",
-        )
-        val artworkSizeDp by animateDpAsState(
-            targetValue = if (queueVisible) (maxHeight.value * 0.22f).coerceIn(140f, 190f).dp else 340.dp,
-            animationSpec = tween(220),
-            label = "player-artwork-with-queue",
-        )
+    val queueShown by remember { derivedStateOf { queueSheet.progress > 0f } }
+    val queueCovers by remember { derivedStateOf { queueSheet.progress > 0.5f } }
+    val coverColor = rememberCoverColor(track)
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.verticalGradient(listOf(coverColor.value, AppBackground)))
+        },
+    ) {
+        val controls = actions.withHaptics()
         Column(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(playerHeightFraction).align(Alignment.TopCenter)
-                .graphicsLayer { translationY = dragOffsetY }
+            modifier = Modifier.fillMaxSize()
+                .graphicsLayer { alpha = (1f - queueSheet.progress * 2f).coerceIn(0f, 1f) }
+                .then(if (queueCovers) Modifier.clearAndSetSemantics {} else Modifier)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Vertical,
-                    enabled = !queueVisible,
                     onDragStopped = { velocity ->
-                        val showQueue = dragOffsetY <= -dragThreshold || velocity <= -1_000f
-                        if (sheet.progress < 1f) {
-                            val close = velocity >= 1_000f || (velocity > -1_000f && (1f - sheet.progress) * sheet.travel >= dragThreshold)
-                            currentOnSettle(!close, velocity)
-                        } else if (showQueue) {
-                            currentOnQueueVisibleChange(true)
-                            animate(
-                                initialValue = dragOffsetY,
-                                targetValue = 0f,
-                                animationSpec = tween(150),
-                            ) { value, _ -> dragOffsetY = value }
-                        } else {
-                            animate(
-                                initialValue = dragOffsetY,
-                                targetValue = 0f,
-                                animationSpec = spring(stiffness = 280f, dampingRatio = 0.88f),
-                            ) { value, _ -> dragOffsetY = value }
+                        if (queueSheet.progress > 0f) {
+                            releaseQueue(velocity)
+                        } else if (sheet.progress < 1f) {
+                            currentOnSettle(sheetOpensOnRelease(sheet.progress, velocity, sheet.travel, wasOpen = true, dragThreshold), velocity)
+                        } else if (velocity <= -FLING_VELOCITY) {
+                            setQueueOpen(true, velocity)
                         }
                     },
                 )
-                .padding(horizontal = 16.dp, vertical = if (queueVisible) 4.dp else 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = QUEUE_TAB_HEIGHT),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            key(track.id) { Artwork(track, artworkSizeDp.value.toInt()) }
+            // The cover takes whatever height the details and controls leave.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val artworkSize = min(min(maxWidth, maxHeight), MAX_ARTWORK_SIZE)
+                SwipeableTrack(playback, controls, Modifier.fillMaxSize()) { shown ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(shown, artworkSize.value.toInt()) }
+                }
+            }
             TrackDetails(track, isFavorite, onFavorite)
-            SeekBar(track, playback.positionMs, actions.seekTo)
-            PlaybackControls(playback, compact = queueVisible, actions)
+            SeekBar(track, position, actions.seekTo)
+            PlaybackControls(playback, controls)
+        }
+        if (queueShown) {
+            TrackBar(
+                playback = playback,
+                actions = actions,
+                modifier = Modifier.height(COMPACT_HEADER_HEIGHT)
+                    .graphicsLayer { alpha = (queueSheet.progress * 2f - 1f).coerceIn(0f, 1f) }
+                    .draggable(state = dragState, orientation = Orientation.Vertical, onDragStopped = { releaseQueue(it) })
+                    .clickable(onClickLabel = "Cerrar la cola") { setQueueOpen(false) }
+                    .padding(horizontal = 14.dp),
+            )
         }
         PlayerQueuePanel(
             playback = playback,
-            visible = queueVisible,
+            sheet = queueSheet,
             afterText = queueAfterText,
             actions = queueActions,
-            onHide = { onQueueVisibleChange(false) },
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.32f),
+            onRelease = ::releaseQueue,
+            onOpenChange = { setQueueOpen(it) },
+            modifier = Modifier.fillMaxSize().padding(top = COMPACT_HEADER_HEIGHT),
         )
     }
 }

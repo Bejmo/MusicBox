@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,17 +38,19 @@ import com.musicbox.app.ui.components.TransportButton
 import com.musicbox.app.ui.components.formatDuration
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun TrackDetails(track: MusicTrack, isFavorite: Boolean, onFavorite: (MusicTrack) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
-        Text(track.album, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), textAlign = TextAlign.Center)
-        track.year?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = Color.Gray, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+        Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // One line for album and year leaves the cover more height.
+        val release = listOfNotNull(track.album.ifBlank { null }, track.year?.toString()).joinToString(" · ")
+        Text(release, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val tint = if (isFavorite) AppAccent else Color.LightGray
         Row(
-            Modifier.padding(top = 12.dp).clip(CircleShape)
+            Modifier.padding(top = 8.dp).clip(CircleShape)
                 .background(if (isFavorite) AppAccent.copy(alpha = 0.22f) else AppSurface)
                 .clickable { onFavorite(track) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -62,7 +65,9 @@ internal fun TrackDetails(track: MusicTrack, isFavorite: Boolean, onFavorite: (M
 
 /** Seeks only when the thumb is released. */
 @Composable
-internal fun SeekBar(track: MusicTrack, positionMs: Long, onSeek: (Long) -> Unit) {
+internal fun SeekBar(track: MusicTrack, position: StateFlow<Long>, onSeek: (Long) -> Unit) {
+    // Collected here so that playback progress recomposes only the bar.
+    val positionMs by position.collectAsState()
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
@@ -88,22 +93,15 @@ internal fun SeekBar(track: MusicTrack, positionMs: Long, onSeek: (Long) -> Unit
     }
 }
 
+/**
+ * Transport buttons alone in their row. Shuffle and repeat sit below at opposite ends, away from
+ * them, so they are not tapped by accident.
+ */
 @Composable
-internal fun PlaybackControls(playback: PlaybackState, compact: Boolean, actions: PlayerActions) {
+internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions) {
     val shuffle = playback.shuffleEnabled
     val repeatMode = playback.repeatMode
-    // The bottom margin raises the controls so the thumb reaches them.
-    Row(
-        modifier = Modifier.padding(bottom = if (compact) 0.dp else 40.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PlaybackModeButton(
-            icon = MusicBoxIcon.Shuffle,
-            label = if (shuffle) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
-            active = shuffle,
-            onClick = actions.toggleShuffle,
-        )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         TransportButton(MusicBoxIcon.Previous, "Canción anterior", actions.previous)
         Box(
             Modifier.size(84.dp).clip(CircleShape).background(AppAccent).clickable(onClick = actions.toggle)
@@ -113,6 +111,14 @@ internal fun PlaybackControls(playback: PlaybackState, compact: Boolean, actions
             MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 38.dp)
         }
         TransportButton(MusicBoxIcon.Next, "Siguiente canción", actions.next)
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        PlaybackModeButton(
+            icon = MusicBoxIcon.Shuffle,
+            label = if (shuffle) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",
+            active = shuffle,
+            onClick = actions.toggleShuffle,
+        )
         PlaybackModeButton(
             icon = if (repeatMode == RepeatMode.ONE) MusicBoxIcon.RepeatOne else MusicBoxIcon.Repeat,
             label = when (repeatMode) {
