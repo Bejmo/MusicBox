@@ -2,7 +2,7 @@
 
 ## Config
 
-- Seleccionar tipo de archivo (.mp3, M4A, etc.)
+- Seleccionar tipo de archivo (.mp3, M4A, etc.) (completado: M4A y Opus, sin conversión a MP3)
 
 ## To do
 
