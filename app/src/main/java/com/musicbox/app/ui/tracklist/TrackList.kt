@@ -98,6 +98,8 @@ internal fun TrackList(
         state.closeSearch()
         keyboardController?.hide()
     }
+    // Registered after the search one, so back leaves the selection first.
+    BackHandler(enabled = screenActive && state.selectionMode) { state.clearSelection() }
     LaunchedEffect(refreshMessage) {
         if (refreshMessage.isNotBlank()) {
             snackbarHostState.showSnackbar(refreshMessage)
