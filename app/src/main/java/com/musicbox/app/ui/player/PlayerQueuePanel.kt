@@ -53,7 +53,6 @@ internal val QUEUE_TAB_HEIGHT = 56.dp
 internal fun PlayerQueuePanel(
     playback: PlaybackState,
     sheet: QueueSheetState,
-    afterText: String,
     actions: QueueActions,
     onRelease: (velocityY: Float) -> Unit,
     onOpenChange: (Boolean) -> Unit,
@@ -118,7 +117,6 @@ internal fun PlayerQueuePanel(
                 thread = playback.thread,
                 threadCursor = playback.threadCursor,
                 queue = playback.queue,
-                afterText = afterText,
                 actions = actions,
                 modifier = Modifier.weight(1f),
                 onClose = { onOpenChange(false) },

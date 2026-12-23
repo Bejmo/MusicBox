@@ -55,7 +55,6 @@ internal fun FullPlayer(
     queueVisible: Boolean,
     onQueueVisibleChange: (Boolean) -> Unit,
     queueActions: QueueActions,
-    queueAfterText: String,
 ) {
     val track = playback.track
     if (track == null) {
@@ -141,7 +140,6 @@ internal fun FullPlayer(
         PlayerQueuePanel(
             playback = playback,
             sheet = queueSheet,
-            afterText = queueAfterText,
             actions = queueActions,
             onRelease = ::releaseQueue,
             onOpenChange = { setQueueOpen(it) },

@@ -28,7 +28,6 @@ internal fun ScreenContent(
     playback: PlaybackState,
     downloads: DownloadState,
     queueActions: QueueActions,
-    queueAfterText: String,
     onImportAudio: () -> Unit,
     snackbarHostState: SnackbarHostState,
     footer: @Composable () -> Unit,
@@ -116,7 +115,7 @@ internal fun ScreenContent(
                 )
             }
         }
-        Destination.QUEUE -> QueueView(playback.thread, playback.threadCursor, playback.queue, queueAfterText, queueActions)
+        Destination.QUEUE -> QueueView(playback.thread, playback.threadCursor, playback.queue, queueActions)
         Destination.DOWNLOADS -> DownloadsView(downloads, onDownload = viewModel::openDownloadDialog)
         Destination.SETTINGS -> {
             val downloadFormat by viewModel.downloadFormat.collectAsState()

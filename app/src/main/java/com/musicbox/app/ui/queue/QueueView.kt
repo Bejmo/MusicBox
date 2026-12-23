@@ -25,18 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
-import com.musicbox.app.data.PlaybackSource
-import com.musicbox.app.player.PlaybackQueue
-import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.QueuedTrack
-import com.musicbox.app.player.RepeatMode
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.components.MusicBoxIcon
@@ -56,27 +51,12 @@ internal data class QueueActions(
 
 private const val EMPTY_QUEUE = "No hay canciones pendientes. Añade canciones desde el menú de una canción."
 
-/** Text of the block that says where playback goes once the queue runs out. */
-internal fun queueAfterText(playback: PlaybackState, playlists: List<MusicPlaylist>): String {
-    if (playback.repeatMode == RepeatMode.ONE && playback.queue.isEmpty()) return "Se repetirá la canción actual."
-    val source = PlaybackQueue.afterSource(playback)
-    val name = when (source?.sourceType) {
-        PlaybackSource.FAVORITES -> "las favoritas"
-        PlaybackSource.PLAYLIST -> playlists.firstOrNull { it.id == source.sourcePlaylistId }
-            ?.let { "la playlist «${it.name}»" } ?: "la playlist"
-        else -> "la biblioteca"
-    }
-    val order = if (playback.shuffleEnabled) " en orden aleatorio" else ""
-    return "La reproducción seguirá por $name$order."
-}
-
-/** History, pending queue and what follows. [onClose] is set when shown inside the player. */
+/** One list: what was played, the current song and the pending ones. [onClose] is set when shown inside the player. */
 @Composable
 internal fun QueueView(
     thread: List<QueuedTrack>,
     threadCursor: Int,
     queue: List<QueuedTrack>,
-    afterText: String,
     actions: QueueActions,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
@@ -97,7 +77,7 @@ internal fun QueueView(
     }
     // Opens with the current song in view and one earlier entry above it. Deliberately not saveable:
     // a restored position would be stale once playback has moved on.
-    val listState = remember { LazyListState(firstVisibleItemIndex = threadCursor.coerceAtLeast(0)) }
+    val listState = remember { LazyListState(firstVisibleItemIndex = (threadCursor - 1).coerceAtLeast(0)) }
     val currentEntryId = thread.getOrNull(threadCursor)?.entryId
     var followedEntryId by remember { mutableStateOf(currentEntryId) }
     // Follows the song while it is on screen, without pulling back someone browsing elsewhere.
@@ -106,7 +86,7 @@ internal fun QueueView(
         followedEntryId = currentEntryId
         if (previous == currentEntryId || listState.isScrollInProgress) return@LaunchedEffect
         if (listState.layoutInfo.visibleItemsInfo.any { it.key == previous }) {
-            listState.animateScrollToItem(threadCursor.coerceAtLeast(0))
+            listState.animateScrollToItem((threadCursor - 1).coerceAtLeast(0))
         }
     }
     Column(modifier.fillMaxWidth().fillMaxHeight()) {
@@ -121,24 +101,18 @@ internal fun QueueView(
             }
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            if (thread.isNotEmpty()) {
-                item(key = "history-header", contentType = "header") { SectionHeader("Historial") }
-                itemsIndexed(thread, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "history-track" }) { index, entry ->
-                    val isCurrent = index == threadCursor
-                    Row(
-                        Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
-                            .background(if (isCurrent) AppAccent.copy(alpha = 0.35f) else AppSurface)
-                            .alpha(if (isCurrent) 1f else 0.55f)
-                            .padding(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        QueueTrackInfo(entry.track, onClick = { actions.play(entry.entryId) })
-                    }
+            itemsIndexed(thread, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "history-track" }) { index, entry ->
+                val isCurrent = index == threadCursor
+                Row(
+                    Modifier.fillMaxWidth().animateItem().padding(vertical = 3.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (isCurrent) AppAccent.copy(alpha = 0.35f) else AppSurface)
+                        // Only what was already played is dimmed.
+                        .graphicsLayer { alpha = if (index < threadCursor) 0.55f else 1f }
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QueueTrackInfo(entry.track, onClick = { actions.play(entry.entryId) })
                 }
-            }
-            item(key = "queue-header", contentType = "header") { SectionHeader("En cola") }
-            if (queue.isEmpty()) {
-                item(key = "queue-empty", contentType = "note") { SectionNote(EMPTY_QUEUE) }
             }
             itemsIndexed(queue, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
                 val entryId = entry.entryId
@@ -165,8 +139,6 @@ internal fun QueueView(
                     )
                 }
             }
-            item(key = "after-header", contentType = "header") { SectionHeader("Después") }
-            item(key = "after-note", contentType = "note") { SectionNote(afterText) }
         }
     }
 }
@@ -183,16 +155,6 @@ private fun RowScope.QueueTrackInfo(track: MusicTrack, onClick: () -> Unit) {
             Text(track.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-}
-
-@Composable
-private fun SectionNote(text: String) {
-    Text(text, color = Color.LightGray, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
 }
 
 @Composable

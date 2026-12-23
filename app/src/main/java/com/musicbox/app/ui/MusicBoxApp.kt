@@ -53,7 +53,6 @@ import com.musicbox.app.ui.player.MiniPlayer
 import com.musicbox.app.ui.player.PlayerActions
 import com.musicbox.app.ui.player.PlayerSheetState
 import com.musicbox.app.ui.queue.QueueActions
-import com.musicbox.app.ui.queue.queueAfterText
 import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.launch
 
@@ -125,7 +124,6 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         cycleRepeat = player::cycleRepeatMode,
         settle = ::settlePlayer,
     )
-    val queueAfterText = queueAfterText(playback, state.playlists)
     val queueActions = QueueActions(
         play = player::playQueueItem,
         remove = viewModel::removeFromQueue,
@@ -209,7 +207,6 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     playback = playback,
                                     downloads = downloads,
                                     queueActions = queueActions,
-                                    queueAfterText = queueAfterText,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                                     snackbarHostState = snackbarHostState,
                                     footer = { MiniPlayer(playback, player.position, playerSheet, playerActions) },
@@ -245,7 +242,6 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             onFavorite = viewModel::toggleFavorite,
                             queueVisible = navigation.playerQueueVisible,
                             onQueueVisibleChange = viewModel::showPlayerQueue,
-                            queueAfterText = queueAfterText,
                             queueActions = queueActions.copy(
                                 play = { player.playQueueItem(it); viewModel.showPlayerQueue(false) },
                             ),
