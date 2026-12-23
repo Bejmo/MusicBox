@@ -1009,7 +1009,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         shape = RoundedCornerShape(12.dp),
                         color = if (downloading) AppSurface.copy(alpha = 0.5f) else AppSurface,
                         modifier = Modifier.clickable(enabled = !downloading) {
-                            startDownload(selectedPlaylist?.sourceUrl.orEmpty())
+                            startDownload(selectedPlaylist?.sourceUrl.orEmpty(), selectedPlaylist?.id)
                         },
                     ) {
                         Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
