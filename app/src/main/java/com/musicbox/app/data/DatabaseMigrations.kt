@@ -94,6 +94,15 @@ private val MIGRATION_9_10 =
         }
     }
 
+private val MIGRATION_10_11 =
+    object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE playlist_tracks ADD COLUMN listingTitle TEXT")
+            db.execSQL("ALTER TABLE playlist_tracks ADD COLUMN listingArtist TEXT")
+            db.execSQL("ALTER TABLE playlist_tracks ADD COLUMN listingDurationMs INTEGER")
+        }
+    }
+
 internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -104,4 +113,5 @@ internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_7_8,
     MIGRATION_8_9,
     MIGRATION_9_10,
+    MIGRATION_10_11,
 )

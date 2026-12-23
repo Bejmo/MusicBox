@@ -63,6 +63,21 @@ interface MusicBoxDao {
         return previousIds - links.map { it.trackId }.toSet()
     }
 
+    /**
+     * Applies one synchronization step at once. Returns the IDs that left the playlist,
+     * or null if the playlist no longer exists.
+     */
+    @Transaction
+    suspend fun applyPlaylistSync(playlistId: String, links: List<PlaylistTrack>, updates: List<TrackUpdate>): List<String>? {
+        if (getPlaylist(playlistId) == null) return null
+        updates.forEach { update -> getTrack(update.trackId)?.let { saveTrack(update.applyTo(it)) } }
+        // A track deleted by the user while synchronizing cannot be linked.
+        val available = links.filter { getTrack(it.trackId) != null }
+            .mapIndexed { index, link -> link.copy(position = index) }
+        if (available == getPlaylistLinks(playlistId)) return emptyList()
+        return replacePlaylistTracks(playlistId, available)
+    }
+
     @Query("SELECT NOT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1) AND NOT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
     suspend fun canPruneTrack(trackId: String): Boolean
 

@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {

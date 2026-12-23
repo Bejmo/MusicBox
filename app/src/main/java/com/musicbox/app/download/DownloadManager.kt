@@ -21,6 +21,8 @@ data class DownloadState(
     val refreshingPlaylistId: String? = null,
     /** One-shot notice for the refreshed playlist's snackbar. */
     val refreshMessage: String = "",
+    /** Slow part of a refresh in place; empty while the listing is only being checked. */
+    val refreshProgress: String = "",
 )
 
 /** A playlist was created or updated by a download; [refreshingId] is null for new downloads. */
@@ -46,49 +48,61 @@ class DownloadManager(
     fun consumeRefreshMessage() = mutableState.update { it.copy(refreshMessage = "") }
 
     /** Returns false if nothing was started. */
-    fun start(sourceUrl: String, refreshingId: String? = null): Boolean {
+    fun start(sourceUrl: String, refreshingId: String? = null, allMetadata: Boolean = false): Boolean {
         if (sourceUrl.isBlank()) return false
         if (mutableState.value.isDownloading) {
             if (refreshingId != null) mutableState.update { it.copy(refreshMessage = "Ya hay una descarga en marcha") }
             return false
         }
         mutableState.update {
-            it.copy(isDownloading = true, message = "", refreshMessage = "", refreshingPlaylistId = refreshingId)
+            it.copy(isDownloading = true, message = "", refreshMessage = "", refreshProgress = "", refreshingPlaylistId = refreshingId)
         }
         scope.launch {
             try {
                 if (YouTubeIds.extractPlaylistId(sourceUrl) != null) {
-                    syncPlaylist(sourceUrl, refreshingId)
+                    syncPlaylist(sourceUrl, refreshingId, allMetadata)
                 } else {
                     downloadVideo(sourceUrl, refreshingId)
                 }
             } finally {
-                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null) }
+                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null, refreshProgress = "") }
             }
         }
         return true
     }
 
-    private suspend fun syncPlaylist(sourceUrl: String, refreshingId: String?) {
-        var failedTracks = 0
+    private suspend fun syncPlaylist(sourceUrl: String, refreshingId: String?, allMetadata: Boolean) {
         fun publish(playlist: MusicPlaylist) {
             mutablePlaylistSynced.tryEmit(PlaylistSynced(playlist, refreshingId))
         }
         try {
-            val playlist = playlistSynchronizer.sync(
+            val result = playlistSynchronizer.sync(
                 sourceUrl = sourceUrl,
+                allMetadata = allMetadata,
                 onProgress = ::showMessage,
+                onWork = { progress -> if (refreshingId != null) mutableState.update { it.copy(refreshProgress = progress) } },
                 onTrackQueued = ::queue,
                 onTrackStatus = { id, status -> updateItem(id) { it.copy(status = status) } },
                 onTrackProgress = ::reportProgress,
                 onTrackCompleted = ::complete,
-                onTrackFailed = { id, message -> failedTracks++; markFailed(id, message) },
+                onTrackFailed = ::markFailed,
                 onPlaylistReady = ::publish,
             )
-            publish(playlist)
-            if (refreshingId != null && failedTracks > 0) {
-                mutableState.update { it.copy(refreshMessage = "Canciones con error: $failedTracks. Míralas en Descargas") }
+            publish(result.playlist)
+            val notice = when {
+                result.downloadErrors > 0 ->
+                    "Canciones con error: ${result.downloadErrors + result.metadataErrors}. Míralas en Descargas"
+                result.metadataErrors > 0 -> "Canciones sin actualizar sus datos: ${result.metadataErrors}"
+                allMetadata -> "Metadatos actualizados"
+                !result.changed -> "Ya está al día"
+                else -> "Playlist actualizada"
             }
+            val errors = result.downloadErrors + result.metadataErrors
+            val warning = if (errors > 0) " ($errors con error)" else ""
+            showMessage(
+                if (result.changed || errors > 0) "Playlist sincronizada: ${result.trackCount} canciones$warning" else notice,
+            )
+            if (refreshingId != null) mutableState.update { it.copy(refreshMessage = notice) }
         } catch (error: Exception) {
             fail(error, activeId = null, refreshingId)
         }
@@ -139,7 +153,7 @@ class DownloadManager(
     }
 
     private fun queue(id: String, title: String, artist: String) = mutableState.update { state ->
-        if (state.items.any { it.id == id }) state else state.copy(items = state.items + DownloadQueueItem(id, title, artist))
+        state.copy(items = state.items.filterNot { it.id == id } + DownloadQueueItem(id, title, artist))
     }
 
     private fun updateItem(id: String, transform: (DownloadQueueItem) -> DownloadQueueItem) = mutableState.update { state ->

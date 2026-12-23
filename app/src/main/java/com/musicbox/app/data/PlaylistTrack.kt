@@ -17,4 +17,8 @@ data class PlaylistTrack(
     val playlistId: String,
     val trackId: String,
     val position: Int,
+    // How the track came in the last YouTube listing; null in local playlists.
+    val listingTitle: String? = null,
+    val listingArtist: String? = null,
+    val listingDurationMs: Long? = null,
 )

@@ -31,6 +31,7 @@ sealed interface AppDialog {
     data class RenamePlaylist(val playlist: MusicPlaylist) : AppDialog
     data class DeletePlaylist(val playlist: MusicPlaylist) : AppDialog
     data class EditTrack(val track: MusicTrack) : AppDialog
+    data class RefreshMetadata(val playlist: MusicPlaylist) : AppDialog
 }
 
 data class NavigationState(
@@ -121,6 +122,12 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun download(url: String, refreshingId: String? = null) {
         if (!downloadManager.start(url, refreshingId)) return
         if (refreshingId == null) navigation.update { it.copy(dialog = null, destination = Destination.DOWNLOADS) }
+    }
+
+    /** Reads every track of a YouTube playlist again, replacing manual edits. */
+    fun refreshMetadata(playlist: MusicPlaylist) {
+        downloadManager.start(playlist.sourceUrl.orEmpty(), playlist.id, allMetadata = true)
+        dismissDialog()
     }
 
     fun consumeRefreshMessage() = downloadManager.consumeRefreshMessage()

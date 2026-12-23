@@ -46,6 +46,19 @@ private fun PlaylistNameDialog(
 }
 
 @Composable
+internal fun RefreshMetadataDialog(playlist: MusicPlaylist, onRefresh: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Actualizar metadatos") },
+        text = {
+            Text("Se volverán a leer de YouTube los datos de todas las canciones de «${playlist.name}». Los cambios que hayas hecho a mano en título, artista, álbum, año o carátula se perderán.")
+        },
+        confirmButton = { Button(onClick = onRefresh) { Text("Actualizar") } },
+        dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
 internal fun DeletePlaylistDialog(playlist: MusicPlaylist, onDelete: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,

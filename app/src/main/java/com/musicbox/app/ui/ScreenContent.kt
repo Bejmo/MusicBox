@@ -73,7 +73,9 @@ internal fun ScreenContent(
             }
             val playlistTracks by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }
                 .collectAsState(initial = emptyList())
-            key(playlist.id, playlist.lastSyncedAt) {
+            val refreshingThis = downloads.refreshingPlaylistId == playlist.id
+            // Keyed by playlist only: a refresh keeps scroll, search and selection.
+            key(playlist.id) {
                 TrackList(
                     title = "${playlistTracks.size} canciones",
                     mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
@@ -84,6 +86,7 @@ internal fun ScreenContent(
                     actions = listActions(PlaybackSource.PLAYLIST, playlist.id).copy(
                         addTracks = { viewModel.showDialog(AppDialog.AddTracks(playlist)) },
                         refreshPlaylist = { viewModel.download(playlist.sourceUrl.orEmpty(), playlist.id) },
+                        refreshMetadata = { viewModel.showDialog(AppDialog.RefreshMetadata(playlist)) },
                         refreshMessageShown = viewModel::consumeRefreshMessage,
                         renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(playlist)) },
                         deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(playlist)) },
@@ -91,7 +94,9 @@ internal fun ScreenContent(
                         removeFromPlaylist = { viewModel.removeFromPlaylist(it, playlist.id) },
                     ),
                     bottomPlayer = footer,
-                    isRefreshing = downloads.refreshingPlaylistId == playlist.id,
+                    isRefreshing = refreshingThis && downloads.refreshProgress.isEmpty(),
+                    refreshEnabled = !downloads.isDownloading,
+                    refreshProgress = if (refreshingThis) downloads.refreshProgress else "",
                     refreshMessage = downloads.refreshMessage,
                 )
             }

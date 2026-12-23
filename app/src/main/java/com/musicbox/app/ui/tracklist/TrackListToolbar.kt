@@ -33,7 +33,7 @@ import com.musicbox.app.ui.theme.AppAccent
 internal fun TrackListToolbar(
     mode: TrackListMode,
     reorderMode: Boolean,
-    isRefreshing: Boolean,
+    refreshEnabled: Boolean,
     actions: TrackListActions,
     onSelect: () -> Unit,
     onToggleReorder: () -> Unit,
@@ -68,9 +68,9 @@ internal fun TrackListToolbar(
         }
         if (mode == TrackListMode.YOUTUBE_PLAYLIST) {
             Box(
-                Modifier.clickable(enabled = !isRefreshing, onClick = actions.refreshPlaylist).padding(horizontal = 8.dp)
+                Modifier.clickable(enabled = refreshEnabled, onClick = actions.refreshPlaylist).padding(horizontal = 8.dp)
                     .semantics { contentDescription = "Actualizar playlist"; role = Role.Button },
-            ) { MusicBoxIcon(MusicBoxIcon.Refresh, tint = if (isRefreshing) Color.Gray else AppAccent, size = 26.dp) }
+            ) { MusicBoxIcon(MusicBoxIcon.Refresh, tint = if (refreshEnabled) AppAccent else Color.Gray, size = 26.dp) }
         }
         Box(Modifier.clickable(onClick = onToggleSearch).padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Search, tint = AppAccent, size = 26.dp) }
         Box {
@@ -87,6 +87,7 @@ internal fun TrackListToolbar(
                         DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = item(actions.deletePlaylist))
                     }
                     TrackListMode.YOUTUBE_PLAYLIST -> {
+                        DropdownMenuItem(text = { Text("Actualizar metadatos") }, onClick = item(actions.refreshMetadata))
                         DropdownMenuItem(text = { Text("Quitar playlist de MusicBox") }, onClick = item(actions.deletePlaylist))
                     }
                 }

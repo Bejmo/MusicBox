@@ -8,6 +8,7 @@ import com.musicbox.app.download.DownloadState
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.dialogs.CreatePlaylistDialog
 import com.musicbox.app.ui.dialogs.DeletePlaylistDialog
+import com.musicbox.app.ui.dialogs.RefreshMetadataDialog
 import com.musicbox.app.ui.dialogs.RenamePlaylistDialog
 import com.musicbox.app.ui.dialogs.TrackMetadataDialog
 import com.musicbox.app.ui.downloads.DownloadDialog
@@ -52,6 +53,11 @@ internal fun AppDialogs(
         is AppDialog.DeletePlaylist -> DeletePlaylistDialog(
             dialog.playlist,
             onDelete = { viewModel.deletePlaylist(dialog.playlist) },
+            onDismiss = dismiss,
+        )
+        is AppDialog.RefreshMetadata -> RefreshMetadataDialog(
+            dialog.playlist,
+            onRefresh = { viewModel.refreshMetadata(dialog.playlist) },
             onDismiss = dismiss,
         )
         is AppDialog.EditTrack -> TrackMetadataDialog(dialog.track, onSave = viewModel::saveTrack, onDismiss = dismiss)

@@ -10,6 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+/** Placeholder of the listing and the metadata when YouTube gives no artist. */
+const val UNKNOWN_ARTIST = "Artista desconocido"
+
 data class YouTubePlaylistItem(
     val videoId: String,
     val title: String,
@@ -107,7 +110,7 @@ class YouTubePlaylistService {
             YouTubePlaylistItem(
                 videoId = videoId,
                 title = details.optString("title"),
-                artist = details.optString("author").removeSuffix(" - Topic").ifBlank { "Artista desconocido" },
+                artist = details.optString("author").removeSuffix(" - Topic").ifBlank { UNKNOWN_ARTIST },
                 durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
                 album = album,
                 year = year,
@@ -169,7 +172,7 @@ class YouTubePlaylistService {
             val artist = textOf(renderer.optJSONObject("shortBylineText"))
                 .ifBlank { textOf(renderer.optJSONObject("longBylineText")) }
                 .removeSuffix(" - Topic")
-                .ifBlank { "Artista desconocido" }
+                .ifBlank { UNKNOWN_ARTIST }
             val durationMs = parseDuration(textOf(renderer.optJSONObject("lengthText")))
             val publishedText = findNamedObject(renderer, "publishedTimeText")?.let(::textOf).orEmpty()
             val year = Regex("\\b(19|20)\\d{2}\\b").find(publishedText)?.value?.toIntOrNull()
