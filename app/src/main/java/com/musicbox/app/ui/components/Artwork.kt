@@ -25,7 +25,9 @@ import com.musicbox.app.ui.theme.AppAccent
 
 /** Decode size used for covers shown bigger than [LARGE_ARTWORK_MIN_DP]. */
 internal const val LARGE_ARTWORK_DECODE_DP = 640
-private const val SMALL_ARTWORK_DECODE_DP = 192
+
+/** Decode size used for the covers of lists and the mini player. */
+internal const val SMALL_ARTWORK_DECODE_DP = 192
 private const val LARGE_ARTWORK_MIN_DP = 100
 
 @Composable

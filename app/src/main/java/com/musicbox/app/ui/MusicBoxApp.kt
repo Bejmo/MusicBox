@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
+import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.navigation.AppBottomNavigation
 import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.navigation.Destination
@@ -107,7 +108,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         playback.repeatMode,
     ) {
         // The next track goes first: it is the most likely to be shown.
-        player.artworkNeighborTracks().asReversed().forEach { ArtworkLoader.load(context, it, LARGE_ARTWORK_DECODE_DP) }
+        // Each size is cached apart: the mini player shows the small one and the full player the large one.
+        player.artworkNeighborTracks().asReversed().forEach {
+            ArtworkLoader.load(context, it, SMALL_ARTWORK_DECODE_DP)
+            ArtworkLoader.load(context, it, LARGE_ARTWORK_DECODE_DP)
+        }
     }
 
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
