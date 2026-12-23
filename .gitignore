@@ -74,3 +74,10 @@ frontend/ios/
 
 backend/storage/
 *.apk
+
+# Android build outputs and local config
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
