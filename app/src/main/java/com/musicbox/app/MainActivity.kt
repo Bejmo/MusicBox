@@ -629,7 +629,6 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     }
     var destination by remember { mutableStateOf(Destination.LIBRARY) }
     var destinationBeforePlayer by remember { mutableStateOf(Destination.LIBRARY) }
-    var miniPlayerCollapsed by remember { mutableStateOf(false) }
     var playerQueueVisible by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var reorderingPlaylists by remember { mutableStateOf(false) }
@@ -1049,7 +1048,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
+                        bottomPlayer = { ListPlayerFooter(playback, ::openFullPlayer, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
                         onPlayNext = { player.playNext(it, PlaybackSource.LIBRARY) },
@@ -1065,7 +1064,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
+                        bottomPlayer = { ListPlayerFooter(playback, ::openFullPlayer, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.FAVORITES) },
@@ -1087,7 +1086,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
+                                bottomPlayer = { ListPlayerFooter(playback, ::openFullPlayer, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                                 onAddTracks = { showAddTracksDialog = true },
                                 onRefreshPlaylist = { startDownload(playlist.sourceUrl.orEmpty(), playlist.id) },
                                 isRefreshing = refreshingPlaylistId == playlist.id,
@@ -1142,42 +1141,18 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             }
 
             if (playback.track != null && backgroundDestination !in setOf(Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
-                AnimatedContent(
-                    modifier = Modifier.onGloballyPositioned { playerSheet.miniPlayerTop = it.positionInRoot().y },
-                    targetState = miniPlayerCollapsed,
-                    transitionSpec = {
-                        if (targetState) {
-                            (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 }) togetherWith
-                                (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 })
-                        } else {
-                            (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 }) togetherWith
-                                (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 })
-                        }
-                    },
-                    label = "bottom-player-fold",
-                ) { collapsed ->
-                    if (collapsed) {
-                        CollapsedPlayerStrip(
-                            track = playback.track!!,
-                            positionMs = playback.positionMs,
-                            onRestore = { miniPlayerCollapsed = false },
-                            onPrevious = player::skipToPrevious,
-                            onNext = player::skipToNext,
-                        )
-                    } else {
-                        MiniPlayer(
-                            track = playback.track!!,
-                            isPlaying = playback.isPlaying,
-                            positionMs = playback.positionMs,
-                            onOpen = ::openFullPlayer,
-                            onCollapse = { miniPlayerCollapsed = true },
-                            onToggle = player::togglePlayback,
-                            onPrevious = player::skipToPrevious,
-                            onNext = player::skipToNext,
-                            sheet = playerSheet,
-                            onSettle = ::settlePlayer,
-                        )
-                    }
+                Box(Modifier.onGloballyPositioned { playerSheet.miniPlayerTop = it.positionInRoot().y }) {
+                    MiniPlayer(
+                        track = playback.track!!,
+                        isPlaying = playback.isPlaying,
+                        positionMs = playback.positionMs,
+                        onOpen = ::openFullPlayer,
+                        onToggle = player::togglePlayback,
+                        onPrevious = player::skipToPrevious,
+                        onNext = player::skipToNext,
+                        sheet = playerSheet,
+                        onSettle = ::settlePlayer,
+                    )
                 }
             }
 
@@ -1539,10 +1514,7 @@ internal fun formatDuration(durationMs: Long): String {
 @Composable
 private fun ListPlayerFooter(
     playback: com.musicbox.app.player.PlaybackState,
-    isCollapsed: Boolean,
     onOpen: () -> Unit,
-    onCollapse: () -> Unit,
-    onRestore: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -1550,25 +1522,8 @@ private fun ListPlayerFooter(
     onSettle: (Boolean, Float) -> Unit,
 ) {
     val track = playback.track ?: return
-    AnimatedContent(
-        modifier = Modifier.onGloballyPositioned { sheet.miniPlayerTop = it.positionInRoot().y },
-        targetState = isCollapsed,
-        transitionSpec = {
-            if (targetState) {
-                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 })
-            } else {
-                (fadeIn(tween(110)) + slideInVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { -it / 3 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutVertically(spring(stiffness = 440f, dampingRatio = 0.9f)) { it / 2 })
-            }
-        },
-        label = "mini-player-fold",
-    ) { collapsed ->
-        if (collapsed) {
-            CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
-        } else {
-            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext, sheet, onSettle)
-        }
+    Box(Modifier.onGloballyPositioned { sheet.miniPlayerTop = it.positionInRoot().y }) {
+        MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onToggle, onPrevious, onNext, sheet, onSettle)
     }
 }
 
@@ -1634,7 +1589,6 @@ private fun MiniPlayer(
     isPlaying: Boolean,
     positionMs: Long,
     onOpen: () -> Unit,
-    onCollapse: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -1642,22 +1596,14 @@ private fun MiniPlayer(
     onSettle: (Boolean, Float) -> Unit,
 ) {
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-    val dragLimit = with(LocalDensity.current) { 140.dp.toPx() }
     val currentOnSettle by rememberUpdatedState(onSettle)
-    val currentOnCollapse by rememberUpdatedState(onCollapse)
-    var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
-    // Hacia arriba abre el reproductor siguiendo el dedo; hacia abajo pliega el mini reproductor.
+    // Hacia arriba abre el reproductor siguiendo el dedo; hacia abajo no hace nada.
     val dragState = rememberDraggableState { delta ->
-        if (sheet.progress > 0f || (delta < 0f && dragOffsetY <= 0f)) {
-            sheet.dragBy(delta)
-        } else {
-            dragOffsetY = (dragOffsetY + delta).coerceIn(0f, dragLimit)
-        }
+        if (sheet.progress > 0f || delta < 0f) sheet.dragBy(delta)
     }
     val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
     Column(
         modifier = Modifier.fillMaxWidth()
-            .graphicsLayer { translationY = dragOffsetY }
             .draggable(
                 state = dragState,
                 orientation = Orientation.Vertical,
@@ -1665,14 +1611,6 @@ private fun MiniPlayer(
                     if (sheet.progress > 0f) {
                         val open = velocity <= -1_000f || (velocity < 1_000f && sheet.progress * sheet.travel >= dragThreshold)
                         currentOnSettle(open, velocity)
-                    } else {
-                        val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
-                        animate(
-                            initialValue = dragOffsetY,
-                            targetValue = if (collapse) dragLimit else 0f,
-                            animationSpec = if (collapse) tween(150) else spring(stiffness = 280f, dampingRatio = 0.88f),
-                        ) { value, _ -> dragOffsetY = value }
-                        if (collapse) currentOnCollapse()
                     }
                 },
             )
@@ -1694,33 +1632,6 @@ private fun MiniPlayer(
                 MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
             }
             TransportButton(MusicBoxIcon.Next, "Siguiente canción", onNext)
-        }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
-            Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))
-        }
-    }
-}
-
-@Composable
-private fun CollapsedPlayerStrip(
-    track: MusicTrack,
-    positionMs: Long,
-    onRestore: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-) {
-    val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-            .background(AppSurface).clickable(onClick = onRestore),
-    ) {
-        Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            key(track.id) { Artwork(track, 30) }
-            Text(track.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-            Box(Modifier.clickable(onClick = onPrevious).padding(horizontal = 7.dp)) { MusicBoxIcon(MusicBoxIcon.Previous, tint = Color.LightGray, size = 18.dp) }
-            Box(Modifier.clickable(onClick = onNext).padding(horizontal = 7.dp)) { MusicBoxIcon(MusicBoxIcon.Next, tint = Color.LightGray, size = 18.dp) }
-            MusicBoxIcon(MusicBoxIcon.MoveUp, tint = AppAccent, size = 18.dp)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF414145))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxSize().background(AppAccent))
