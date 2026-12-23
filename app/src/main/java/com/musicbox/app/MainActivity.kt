@@ -87,6 +87,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -98,16 +99,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -139,6 +144,9 @@ import com.musicbox.app.player.QueuedTrack
 import com.musicbox.app.player.RepeatMode
 import com.musicbox.app.player.SleepTimerMode
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -420,7 +428,8 @@ internal fun Artwork(track: MusicTrack, sizeDp: Int) {
     val artwork by produceState(ArtworkBitmapCache.get(cacheKey), cacheKey) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                ArtworkBitmapCache.get(cacheKey) ?: loadArtworkBitmap(context, track, artworkUri, sizeBucket)
+                ArtworkBitmapCache.get(cacheKey) ?: runCatching { loadArtworkBitmap(context, track, artworkUri, sizeBucket) }
+                    .getOrNull()
                     ?.also { ArtworkBitmapCache.put(cacheKey, it) }
             }
         }
@@ -548,6 +557,46 @@ private fun sleepTimerLabel(mode: SleepTimerMode, deadlineMs: Long?): String = w
     SleepTimerMode.END_OF_QUEUE -> "Al terminar la cola"
 }
 
+/** Posición del reproductor completo: 0 = plegado sobre el mini reproductor, 1 = abierto. */
+@Stable
+private class PlayerSheetState(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+    var targetOpen = false
+        private set
+    var containerTop by mutableFloatStateOf(0f)
+    var containerHeight by mutableFloatStateOf(0f)
+    var miniPlayerTop by mutableFloatStateOf(0f)
+    private var settleJob: Job? = null
+
+    /** Recorrido en píxeles, desde el borde superior del mini reproductor hasta arriba. */
+    val travel: Float
+        get() = (miniPlayerTop - containerTop).takeIf { it > 0f } ?: containerHeight.coerceAtLeast(1f)
+
+    fun dragBy(deltaY: Float) {
+        settleJob?.cancel()
+        progress = (progress - deltaY / travel).coerceIn(0f, 1f)
+    }
+
+    fun settle(open: Boolean, velocityY: Float = 0f) {
+        targetOpen = open
+        settleJob?.cancel()
+        val target = if (open) 1f else 0f
+        settleJob = scope.launch {
+            animate(
+                initialValue = progress,
+                targetValue = target,
+                initialVelocity = -velocityY / travel,
+                animationSpec = spring(stiffness = 380f, dampingRatio = 1f, visibilityThreshold = 0.0005f),
+            ) { value, _ ->
+                progress = value.coerceIn(0f, 1f)
+                // Un gesto rápido puede pasarse del final: se detiene ahí, sin rebote.
+                if (if (open) value >= 1f else value <= 0f) cancel()
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudioPlayer) {
@@ -597,6 +646,8 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var downloadMessage by remember { mutableStateOf("") }
     var downloading by remember { mutableStateOf(false) }
+    var refreshingPlaylistId by remember { mutableStateOf<String?>(null) }
+    var refreshMessage by remember { mutableStateOf("") }
     val downloadQueueState = remember { MutableStateFlow<List<DownloadQueueItem>>(emptyList()) }
     val downloadQueue by downloadQueueState.collectAsState()
     val lastProgressUpdates = remember { ConcurrentHashMap<String, Long>() }
@@ -621,15 +672,28 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
         downloadQueueState.update { current -> current.filterNot { it.id == id } }
         lastProgressUpdates.remove(id)
     }
-    fun startDownload(sourceUrl: String) {
-        if (downloading || sourceUrl.isBlank()) return
-        youtubeUrl = sourceUrl
+    // Con refreshingId se actualiza una playlist sin salir de su lista.
+    fun startDownload(sourceUrl: String, refreshingId: String? = null) {
+        if (sourceUrl.isBlank()) return
+        if (downloading) {
+            if (refreshingId != null) refreshMessage = "Ya hay una descarga en marcha"
+            return
+        }
         downloadMessage = ""
-        showDownloadDialog = false
-        destination = Destination.DOWNLOADS
+        refreshMessage = ""
+        if (refreshingId == null) {
+            youtubeUrl = sourceUrl
+            showDownloadDialog = false
+            destination = Destination.DOWNLOADS
+        }
+        refreshingPlaylistId = refreshingId
         downloading = true
         scope.launch {
             var activeDownloadId: String? = null
+            var failedTracks = 0
+            fun showPlaylist(playlist: MusicPlaylist) {
+                if (refreshingId == null || selectedPlaylist?.id == refreshingId) selectedPlaylist = playlist
+            }
             try {
                 val playlistId = youtubePlaylistService.extractPlaylistId(sourceUrl)
                 if (playlistId != null) {
@@ -640,10 +704,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         onTrackStatus = { id, status -> updateDownload(id) { it.copy(status = status) } },
                         onTrackProgress = ::reportDownloadProgress,
                         onTrackCompleted = ::completeDownload,
-                        onTrackFailed = { id, message -> updateDownload(id) { it.copy(status = "Error", error = message) } },
-                        onPlaylistReady = { selectedPlaylist = it },
+                        onTrackFailed = { id, message -> failedTracks++; updateDownload(id) { it.copy(status = "Error", error = message) } },
+                        onPlaylistReady = ::showPlaylist,
                     )
-                    selectedPlaylist = playlist
+                    showPlaylist(playlist)
+                    if (refreshingId != null && failedTracks > 0) refreshMessage = "Canciones con error: $failedTracks. Míralas en Descargas"
                 } else {
                     val requestedId = sourceUrl.substringAfterLast("v=").substringBefore('&').ifBlank { sourceUrl }
                     activeDownloadId = requestedId
@@ -687,8 +752,10 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             } catch (error: Exception) {
                 downloadMessage = error.message ?: "No se pudo descargar el audio"
                 activeDownloadId?.let { id -> updateDownload(id) { it.copy(status = "Error", error = downloadMessage) } }
+                if (refreshingId != null) refreshMessage = downloadMessage
             } finally {
                 downloading = false
+                refreshingPlaylistId = null
             }
         }
     }
@@ -710,6 +777,20 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
     fun collapseFullPlayer() {
         playerQueueVisible = false
         destination = destinationBeforePlayer.takeIf { it != Destination.PLAYER } ?: Destination.LIBRARY
+    }
+    val playerSheet = remember { PlayerSheetState(scope) }
+    val playerSheetVisible by remember { derivedStateOf { playerSheet.progress > 0f } }
+    fun settlePlayer(open: Boolean, velocityY: Float) {
+        playerSheet.settle(open, velocityY)
+        if (open) {
+            if (destination != Destination.PLAYER) openFullPlayer()
+        } else if (destination == Destination.PLAYER) {
+            collapseFullPlayer()
+        }
+    }
+    LaunchedEffect(destination == Destination.PLAYER) {
+        val open = destination == Destination.PLAYER
+        if (playerSheet.targetOpen != open) playerSheet.settle(open)
     }
     BackHandler(enabled = destination == Destination.PLAYER) {
         if (playerQueueVisible) playerQueueVisible = false else collapseFullPlayer()
@@ -940,6 +1021,13 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
             }
 
             val backgroundDestination = if (destination == Destination.PLAYER) destinationBeforePlayer else destination
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned {
+                    playerSheet.containerTop = it.positionInRoot().y
+                    playerSheet.containerHeight = it.size.height.toFloat()
+                },
+            ) {
+            Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
                     targetState = backgroundDestination,
@@ -961,9 +1049,8 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = tracks,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                         onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
-                        onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
                         onPlay = { player.playNow(it, PlaybackSource.LIBRARY) },
                         onPlayNext = { player.playNext(it, PlaybackSource.LIBRARY) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.LIBRARY) },
@@ -978,8 +1065,7 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                         tracks = favorites,
                         currentTrackId = playback.track?.id,
                         localPlaylists = localPlaylists,
-                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
-                        onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
+                        bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                         onPlay = { player.playNow(it, PlaybackSource.FAVORITES) },
                         onPlayNext = { player.playNext(it, PlaybackSource.FAVORITES) },
                         onEnqueue = { player.enqueue(it, PlaybackSource.FAVORITES) },
@@ -1001,10 +1087,12 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                                 tracks = playlistTracks,
                                 currentTrackId = playback.track?.id,
                                 localPlaylists = localPlaylists,
-                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, ::openFullPlayer) },
+                                bottomPlayer = { ListPlayerFooter(playback, miniPlayerCollapsed, ::openFullPlayer, { miniPlayerCollapsed = true }, { miniPlayerCollapsed = false }, player::togglePlayback, player::skipToPrevious, player::skipToNext, playerSheet, ::settlePlayer) },
                                 onAddTracks = { showAddTracksDialog = true },
-                                onDownloadFromYoutube = { youtubeUrl = ""; downloadMessage = ""; showDownloadDialog = true },
-                                onRefreshPlaylist = { youtubeUrl = playlist.sourceUrl.orEmpty(); downloadMessage = ""; showDownloadDialog = true },
+                                onRefreshPlaylist = { startDownload(playlist.sourceUrl.orEmpty(), playlist.id) },
+                                isRefreshing = refreshingPlaylistId == playlist.id,
+                                refreshMessage = refreshMessage,
+                                onRefreshMessageShown = { refreshMessage = "" },
                                 onRenamePlaylist = { renamedPlaylist = playlist.name; playlistToRename = playlist },
                                 onDeletePlaylist = { playlistToDelete = playlist },
                                 onPlay = { player.playNow(it, PlaybackSource.PLAYLIST, playlist.id) },
@@ -1051,37 +1139,11 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                 }
                 }
                 }
-                if (destination == Destination.PLAYER) {
-                    FullPlayer(
-                        playback.track,
-                        playback.isPlaying,
-                        playback.positionMs,
-                        playback.repeatMode,
-                        playback.shuffleEnabled,
-                        player::togglePlayback,
-                        player::skipToPrevious,
-                        player::skipToNext,
-                        player::seekTo,
-                        player::toggleShuffle,
-                        player::cycleRepeatMode,
-                        ::collapseFullPlayer,
-                        isFavorite = favorites.any { it.id == playback.track?.id },
-                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, favorites.none { it.id == track.id }) } },
-                        queue = playback.queue,
-                        currentQueueIndex = playback.queueCursor,
-                        onPlayQueueItem = { id -> player.playQueueItem(id); playerQueueVisible = false },
-                        onRemoveQueueItem = player::removeFromQueue,
-                        onMoveQueueItem = player::moveInQueue,
-                        onClearQueue = player::clearQueue,
-                        queueVisible = playerQueueVisible,
-                        onShowQueue = { playerQueueVisible = true },
-                        onHideQueue = { playerQueueVisible = false },
-                    )
-                }
             }
 
-            if (playback.track != null && destination !in setOf(Destination.PLAYER, Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
+            if (playback.track != null && backgroundDestination !in setOf(Destination.LIBRARY, Destination.FAVORITES, Destination.PLAYLIST)) {
                 AnimatedContent(
+                    modifier = Modifier.onGloballyPositioned { playerSheet.miniPlayerTop = it.positionInRoot().y },
                     targetState = miniPlayerCollapsed,
                     transitionSpec = {
                         if (targetState) {
@@ -1112,23 +1174,68 @@ private fun MusicBoxScreen(repository: MusicLibraryRepository, player: LocalAudi
                             onToggle = player::togglePlayback,
                             onPrevious = player::skipToPrevious,
                             onNext = player::skipToNext,
-                            onShowQueue = ::openFullPlayer,
+                            sheet = playerSheet,
+                            onSettle = ::settlePlayer,
                         )
                     }
                 }
             }
 
-            if (destination != Destination.PLAYER) {
-                AppBottomNavigation(
-                    destination = destination,
-                    playlistsOpen = drawerState.isOpen,
-                    queueCount = playback.queue.count { !it.isCompleted },
-                    downloadsActive = downloading,
-                    onHome = { scope.launch { drawerState.open() } },
-                    onLibrary = { destination = Destination.LIBRARY },
-                    onQueue = { destination = Destination.QUEUE },
-                    onDownloads = { destination = Destination.DOWNLOADS },
-                )
+            AppBottomNavigation(
+                destination = backgroundDestination,
+                playlistsOpen = drawerState.isOpen,
+                queueCount = playback.queue.count { !it.isCompleted },
+                downloadsActive = downloading,
+                onHome = { scope.launch { drawerState.open() } },
+                onLibrary = { destination = Destination.LIBRARY },
+                onQueue = { destination = Destination.QUEUE },
+                onDownloads = { destination = Destination.DOWNLOADS },
+            )
+            }
+                if (playerSheetVisible || destination == Destination.PLAYER) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                val progress = playerSheet.progress
+                                translationY = (1f - progress) * playerSheet.travel
+                                // Funde con el mini reproductor al principio del recorrido.
+                                alpha = (progress / 0.12f).coerceIn(0f, 1f)
+                                val corner = 24.dp.toPx() * ((1f - progress) * 8f).coerceIn(0f, 1f)
+                                shape = RoundedCornerShape(topStart = corner, topEnd = corner)
+                                clip = corner > 0f
+                            }
+                            .background(AppBackground)
+                            // Evita que los toques lleguen a la lista que queda debajo.
+                            .pointerInput(Unit) {},
+                    ) {
+                    FullPlayer(
+                        playback.track,
+                        playback.isPlaying,
+                        playback.positionMs,
+                        playback.repeatMode,
+                        playback.shuffleEnabled,
+                        player::togglePlayback,
+                        player::skipToPrevious,
+                        player::skipToNext,
+                        player::seekTo,
+                        player::toggleShuffle,
+                        player::cycleRepeatMode,
+                        playerSheet,
+                        ::settlePlayer,
+                        isFavorite = favorites.any { it.id == playback.track?.id },
+                        onFavorite = { track -> scope.launch { repository.setFavorite(track.id, favorites.none { it.id == track.id }) } },
+                        queue = playback.queue,
+                        currentQueueIndex = playback.queueCursor,
+                        onPlayQueueItem = { id -> player.playQueueItem(id); playerQueueVisible = false },
+                        onRemoveQueueItem = player::removeFromQueue,
+                        onMoveQueueItem = player::moveInQueue,
+                        onClearQueue = player::clearQueue,
+                        queueVisible = playerQueueVisible,
+                        onShowQueue = { playerQueueVisible = true },
+                        onHideQueue = { playerQueueVisible = false },
+                    )
+                    }
+                }
             }
         }
     }
@@ -1439,10 +1546,12 @@ private fun ListPlayerFooter(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onShowQueue: () -> Unit,
+    sheet: PlayerSheetState,
+    onSettle: (Boolean, Float) -> Unit,
 ) {
     val track = playback.track ?: return
     AnimatedContent(
+        modifier = Modifier.onGloballyPositioned { sheet.miniPlayerTop = it.positionInRoot().y },
         targetState = isCollapsed,
         transitionSpec = {
             if (targetState) {
@@ -1458,7 +1567,7 @@ private fun ListPlayerFooter(
         if (collapsed) {
             CollapsedPlayerStrip(track, playback.positionMs, onRestore, onPrevious, onNext)
         } else {
-            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext, onShowQueue)
+            MiniPlayer(track, playback.isPlaying, playback.positionMs, onOpen, onCollapse, onToggle, onPrevious, onNext, sheet, onSettle)
         }
     }
 }
@@ -1529,15 +1638,21 @@ private fun MiniPlayer(
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onShowQueue: () -> Unit = onOpen,
+    sheet: PlayerSheetState,
+    onSettle: (Boolean, Float) -> Unit,
 ) {
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val dragLimit = with(LocalDensity.current) { 140.dp.toPx() }
-    val currentOnShowQueue by rememberUpdatedState(onShowQueue)
+    val currentOnSettle by rememberUpdatedState(onSettle)
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
+    // Hacia arriba abre el reproductor siguiendo el dedo; hacia abajo pliega el mini reproductor.
     val dragState = rememberDraggableState { delta ->
-        dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
+        if (sheet.progress > 0f || (delta < 0f && dragOffsetY <= 0f)) {
+            sheet.dragBy(delta)
+        } else {
+            dragOffsetY = (dragOffsetY + delta).coerceIn(0f, dragLimit)
+        }
     }
     val progress = if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f
     Column(
@@ -1547,28 +1662,17 @@ private fun MiniPlayer(
                 state = dragState,
                 orientation = Orientation.Vertical,
                 onDragStopped = { velocity ->
-                    val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
-                    val expand = dragOffsetY <= -dragThreshold || velocity <= -1_000f
-                    val target = when {
-                        collapse -> dragLimit
-                        expand -> -dragLimit
-                        else -> 0f
-                    }
-                    animate(
-                        initialValue = dragOffsetY,
-                        targetValue = target,
-                        animationSpec = when {
-                            target == 0f -> spring(stiffness = 280f, dampingRatio = 0.88f)
-                            target > 0f -> tween(150)
-                            else -> tween(190)
-                        },
-                    ) { value, _ -> dragOffsetY = value }
-                    when {
-                        collapse -> currentOnCollapse()
-                        expand -> {
-                            currentOnShowQueue()
-                            dragOffsetY = 0f
-                        }
+                    if (sheet.progress > 0f) {
+                        val open = velocity <= -1_000f || (velocity < 1_000f && sheet.progress * sheet.travel >= dragThreshold)
+                        currentOnSettle(open, velocity)
+                    } else {
+                        val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
+                        animate(
+                            initialValue = dragOffsetY,
+                            targetValue = if (collapse) dragLimit else 0f,
+                            animationSpec = if (collapse) tween(150) else spring(stiffness = 280f, dampingRatio = 0.88f),
+                        ) { value, _ -> dragOffsetY = value }
+                        if (collapse) currentOnCollapse()
                     }
                 },
             )
@@ -1637,7 +1741,8 @@ private fun FullPlayer(
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onCollapse: () -> Unit,
+    sheet: PlayerSheetState,
+    onSettle: (Boolean, Float) -> Unit,
     isFavorite: Boolean,
     onFavorite: (MusicTrack) -> Unit,
     queue: List<QueuedTrack>,
@@ -1656,7 +1761,7 @@ private fun FullPlayer(
     }
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val dragLimit = with(LocalDensity.current) { 420.dp.toPx() }
-    val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentOnSettle by rememberUpdatedState(onSettle)
     val currentOnShowQueue by rememberUpdatedState(onShowQueue)
     var dragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
     var queuePanelDragOffsetY by remember(track.id) { mutableFloatStateOf(0f) }
@@ -1666,13 +1771,15 @@ private fun FullPlayer(
         queuePanelDragOffsetY = 0f
     }
     val dragState = rememberDraggableState { delta ->
-        dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, dragLimit)
+        if (dragOffsetY < 0f || (delta < 0f && sheet.progress >= 1f)) {
+            dragOffsetY = (dragOffsetY + delta).coerceIn(-dragLimit, 0f)
+        } else {
+            sheet.dragBy(delta)
+        }
     }
     val queuePanelDragState = rememberDraggableState { delta ->
         queuePanelDragOffsetY = (queuePanelDragOffsetY + delta).coerceIn(0f, queuePanelDragLimit)
     }
-    val revealProgress = (dragOffsetY / (dragThreshold * 2f)).coerceIn(0f, 1f)
-    val playerBackgroundAlpha = if (queueVisible) 1f else 1f - 0.6f * revealProgress
     val duration = track.durationMs.coerceAtLeast(0L)
     var seeking by remember(track.id) { mutableStateOf(false) }
     var previewPosition by remember(track.id) { mutableStateOf(positionMs.toFloat()) }
@@ -1696,15 +1803,10 @@ private fun FullPlayer(
                  orientation = Orientation.Vertical,
                  enabled = !queueVisible,
                  onDragStopped = { velocity ->
-                     val collapse = dragOffsetY >= dragThreshold || velocity >= 1_000f
                      val showQueue = dragOffsetY <= -dragThreshold || velocity <= -1_000f
-                     if (collapse) {
-                         animate(
-                             initialValue = dragOffsetY,
-                             targetValue = dragLimit,
-                             animationSpec = tween(140),
-                         ) { value, _ -> dragOffsetY = value }
-                         currentOnCollapse()
+                     if (sheet.progress < 1f) {
+                         val close = velocity >= 1_000f || (velocity > -1_000f && (1f - sheet.progress) * sheet.travel >= dragThreshold)
+                         currentOnSettle(!close, velocity)
                      } else if (showQueue) {
                          currentOnShowQueue()
                          animate(
@@ -1721,7 +1823,6 @@ private fun FullPlayer(
                      }
                  },
              )
-             .background(AppBackground.copy(alpha = playerBackgroundAlpha))
              .padding(horizontal = 16.dp, vertical = if (queueVisible) 4.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,

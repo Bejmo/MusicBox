@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,11 +41,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,6 +108,36 @@ private fun SelectionAction(
     }
 }
 
+@Composable
+private fun <T> OptionsDialog(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                options.forEach { option ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = option == selected, onClick = null)
+                        Text(label(option), modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrackList(
@@ -115,8 +150,10 @@ internal fun TrackList(
     bottomPlayer: @Composable () -> Unit,
     onImportAudio: () -> Unit = {},
     onAddTracks: () -> Unit = {},
-    onDownloadFromYoutube: () -> Unit = {},
     onRefreshPlaylist: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    refreshMessage: String = "",
+    onRefreshMessageShown: () -> Unit = {},
     onRenamePlaylist: () -> Unit = {},
     onDeletePlaylist: () -> Unit = {},
     onPlay: (MusicTrack) -> Unit,
@@ -138,7 +175,8 @@ internal fun TrackList(
     var selectionMode by remember { mutableStateOf(false) }
     var reorderMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
-    var sortMenu by remember { mutableStateOf(false) }
+    var sortDialog by remember { mutableStateOf(false) }
+    var groupDialog by remember { mutableStateOf(false) }
     var playlistMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -162,6 +200,12 @@ internal fun TrackList(
         searchVisible = false
         query = ""
         keyboardController?.hide()
+    }
+    LaunchedEffect(refreshMessage) {
+        if (refreshMessage.isNotBlank()) {
+            snackbarHostState.showSnackbar(refreshMessage)
+            onRefreshMessageShown()
+        }
     }
     LaunchedEffect(sort, group, query, selectionMode) {
         if (sort != TrackSort.ORIGINAL || group != TrackGroup.NONE || query.isNotBlank() || selectionMode) {
@@ -210,12 +254,16 @@ internal fun TrackList(
               keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
           )
       }
+      val listContent: @Composable () -> Unit = {
       if (tracks.isEmpty()) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(emptyText, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
+        // Con scroll para que el gesto de actualizar funcione también sin canciones.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Box(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().heightIn(min = maxHeight), contentAlignment = Alignment.Center) {
+                Text(emptyText, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
+            }
         }
       } else {
-      LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+      LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
         item(key = "list-controls", contentType = "controls") {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
@@ -415,6 +463,12 @@ internal fun TrackList(
         }
     }
       }
+      }
+      if (mode == TrackListMode.YOUTUBE_PLAYLIST) {
+          PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefreshPlaylist, modifier = Modifier.weight(1f).fillMaxWidth()) { listContent() }
+      } else {
+          Box(Modifier.weight(1f).fillMaxWidth()) { listContent() }
+      }
       bottomPlayer()
       if (selectionMode) {
           Surface(
@@ -485,11 +539,6 @@ internal fun TrackList(
               horizontalArrangement = Arrangement.SpaceEvenly,
               verticalAlignment = Alignment.CenterVertically,
           ) {
-              if (mode == TrackListMode.LIBRARY || mode == TrackListMode.LOCAL_PLAYLIST) {
-                  Box(Modifier.clickable {
-                      if (mode == TrackListMode.LIBRARY) onImportAudio() else onAddTracks()
-                  }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Add, tint = AppAccent, size = 27.dp) }
-              }
                   Box(Modifier.clickable {
                   reorderMode = false
                   selectionMode = true
@@ -523,17 +572,11 @@ internal fun TrackList(
                       MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (reorderMode) AppAccent else Color.LightGray, size = 26.dp)
                   }
               }
-              Box {
-                  Box(Modifier.clickable { sortMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Sort, tint = AppAccent, size = 26.dp) }
-                  DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                      TrackSort.values().forEach { option ->
-                          DropdownMenuItem(text = { Text(sortLabel(option)) }, onClick = {
-                              sort = option
-                              if (option != TrackSort.ORIGINAL) group = TrackGroup.NONE
-                              sortMenu = false
-                          })
-                      }
-                  }
+              if (mode == TrackListMode.YOUTUBE_PLAYLIST) {
+                  Box(
+                      Modifier.clickable(enabled = !isRefreshing, onClick = onRefreshPlaylist).padding(horizontal = 8.dp)
+                          .semantics { contentDescription = "Actualizar playlist"; role = Role.Button },
+                  ) { MusicBoxIcon(MusicBoxIcon.Refresh, tint = if (isRefreshing) Color.Gray else AppAccent, size = 26.dp) }
               }
               Box(Modifier.clickable {
                   searchVisible = !searchVisible
@@ -542,15 +585,10 @@ internal fun TrackList(
               Box {
                   Box(Modifier.clickable { moreMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = AppAccent) }
                   DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                      DropdownMenuItem(text = { Text("Descargar de YouTube") }, onClick = { moreMenu = false; onDownloadFromYoutube() })
-                      DropdownMenuItem(text = { Text("Agrupar por") }, enabled = false, onClick = {})
-                      TrackGroup.values().forEach { option ->
-                          DropdownMenuItem(text = { Text(if (group == option) "✓ ${groupLabel(option)}" else groupLabel(option)) }, onClick = {
-                              group = option
-                              if (option != TrackGroup.NONE) sort = TrackSort.ORIGINAL
-                              moreMenu = false
-                          })
-                      }
+                      if (mode == TrackListMode.LIBRARY) DropdownMenuItem(text = { Text("Importar audio") }, onClick = { moreMenu = false; onImportAudio() })
+                      if (mode == TrackListMode.LOCAL_PLAYLIST) DropdownMenuItem(text = { Text("Añadir canciones") }, onClick = { moreMenu = false; onAddTracks() })
+                      DropdownMenuItem(text = { Text("Ordenar por") }, onClick = { moreMenu = false; sortDialog = true })
+                      DropdownMenuItem(text = { Text("Agrupar por") }, onClick = { moreMenu = false; groupDialog = true })
                       when (mode) {
                           TrackListMode.LIBRARY, TrackListMode.FAVORITES -> Unit
                           TrackListMode.LOCAL_PLAYLIST -> {
@@ -558,7 +596,6 @@ internal fun TrackList(
                               DropdownMenuItem(text = { Text("Eliminar playlist") }, onClick = { moreMenu = false; onDeletePlaylist() })
                           }
                           TrackListMode.YOUTUBE_PLAYLIST -> {
-                              DropdownMenuItem(text = { Text("Actualizar contenido") }, onClick = { moreMenu = false; onRefreshPlaylist() })
                               DropdownMenuItem(text = { Text("Quitar playlist de MusicBox") }, onClick = { moreMenu = false; onDeletePlaylist() })
                           }
                       }
@@ -567,6 +604,20 @@ internal fun TrackList(
           }
       }
       SnackbarHost(hostState = snackbarHostState, modifier = Modifier.fillMaxWidth())
+    }
+    if (sortDialog) {
+        OptionsDialog("Ordenar por", TrackSort.values().toList(), sort, ::sortLabel, onSelect = { option ->
+            sort = option
+            if (option != TrackSort.ORIGINAL) group = TrackGroup.NONE
+            sortDialog = false
+        }, onDismiss = { sortDialog = false })
+    }
+    if (groupDialog) {
+        OptionsDialog("Agrupar por", TrackGroup.values().toList(), group, ::groupLabel, onSelect = { option ->
+            group = option
+            if (option != TrackGroup.NONE) sort = TrackSort.ORIGINAL
+            groupDialog = false
+        }, onDismiss = { groupDialog = false })
     }
     if (confirmDelete) {
         AlertDialog(
@@ -662,7 +713,7 @@ private fun sortLabel(sort: TrackSort): String = when (sort) {
 
 private fun groupLabel(group: TrackGroup): String = when (group) {
     TrackGroup.NONE -> "Sin agrupar"
-    TrackGroup.ARTIST -> "Agrupar por artista"
-    TrackGroup.ALBUM -> "Agrupar por álbum"
-    TrackGroup.YEAR -> "Agrupar por año"
+    TrackGroup.ARTIST -> "Artista"
+    TrackGroup.ALBUM -> "Álbum"
+    TrackGroup.YEAR -> "Año"
 }
