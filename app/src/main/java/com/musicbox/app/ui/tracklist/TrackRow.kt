@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,9 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicTrack
@@ -43,7 +48,7 @@ import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.formatDuration
 import com.musicbox.app.ui.theme.AppAccent
-import com.musicbox.app.ui.theme.AppSurface
+import com.musicbox.app.ui.theme.AppBackground
 
 internal data class TrackRowActions(
     val click: () -> Unit,
@@ -59,11 +64,17 @@ internal data class TrackRowActions(
     val select: () -> Unit,
 )
 
+/** Height of a row; dragging to reorder moves one position per row. */
+internal val TRACK_ROW_HEIGHT = 60.dp
+
+private val ROW_SHAPE = RoundedCornerShape(10.dp)
+
 /** One song. Swiping it left adds it to the queue. */
 @Composable
 internal fun TrackRow(
     track: MusicTrack,
     isCurrent: Boolean,
+    isPlaying: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
     dragging: Boolean,
@@ -81,27 +92,28 @@ internal fun TrackRow(
         animationSpec = if (isSwiping) snap() else spring(stiffness = 520f, dampingRatio = 0.86f),
         label = "enqueue-swipe-${track.id}",
     )
-    Box(modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Box(modifier.fillMaxWidth()) {
         if (visualOffsetPx < -with(LocalDensity.current) { 8.dp.toPx() }) {
             Row(
-                Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(AppAccent.copy(alpha = 0.32f)).padding(horizontal = 20.dp),
+                Modifier.matchParentSize().clip(ROW_SHAPE).background(AppAccent.copy(alpha = 0.32f)).padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Añadir a la cola", color = AppAccent, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.size(14.dp))
-                MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent, size = 32.dp)
+                Spacer(Modifier.size(12.dp))
+                MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
             }
         }
+        val highlight = when {
+            selected -> 0.28f
+            dragging -> 0.4f
+            isCurrent -> 0.12f
+            else -> 0f
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = visualOffsetPx }.clip(RoundedCornerShape(18.dp))
-                .background(when {
-                    selected -> AppAccent.copy(alpha = 0.32f)
-                    dragging -> AppAccent.copy(alpha = 0.4f)
-                    isCurrent -> AppAccent.copy(alpha = 0.24f)
-                    else -> AppSurface
-                })
-                .then(if (isCurrent) Modifier.border(1.dp, AppAccent, RoundedCornerShape(18.dp)) else Modifier)
+            // Opaque, so that the swipe hint only shows where the row has moved away.
+            modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = visualOffsetPx }.clip(ROW_SHAPE)
+                .background(AppAccent.copy(alpha = highlight).compositeOver(AppBackground))
                 .pointerInput(track.id, enqueueThresholdPx, maxSwipePx) {
                     detectHorizontalDragGestures(
                         onDragStart = {
@@ -121,20 +133,35 @@ internal fun TrackRow(
                     )
                 }
                 .combinedClickable(onClick = actions.click, onLongClick = actions.longClick)
-                .padding(10.dp),
+                .heightIn(min = TRACK_ROW_HEIGHT)
+                .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectionMode) {
                 MusicBoxIcon(MusicBoxIcon.Selection, tint = if (selected) AppAccent else Color.LightGray, active = selected, modifier = Modifier.padding(end = 8.dp))
             }
             reorderHandle?.invoke()
-            key(track.id) { Artwork(track, 56) }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.album, style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box {
+                key(track.id) { Artwork(track, 48) }
+                if (isCurrent) PlayingIndicator(isPlaying, Modifier.matchParentSize())
             }
-            Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    track.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (isCurrent) AppAccent else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(formatDuration(track.durationMs), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             TrackMenu(track.id, selectionMode, actions)
         }
     }
@@ -148,7 +175,11 @@ private fun TrackMenu(trackId: String, selectionMode: Boolean, actions: TrackRow
         action()
     }
     Box {
-        Box(Modifier.clickable { expanded = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = Color.LightGray) }
+        Box(
+            Modifier.size(width = 40.dp, height = 48.dp).clickable { expanded = true }
+                .semantics { contentDescription = "Opciones de la canción"; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) { MusicBoxIcon(MusicBoxIcon.More, tint = Color.Gray, size = 20.dp) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("Reproducir ahora") }, onClick = item(actions.play))
             DropdownMenuItem(text = { Text("Reproducir a continuación") }, onClick = item(actions.playNext))

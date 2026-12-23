@@ -12,6 +12,8 @@ internal data class TrackListActions(
     val edit: (MusicTrack) -> Unit,
     val delete: (List<MusicTrack>) -> Unit,
     val addToPlaylist: (List<MusicTrack>, playlistId: String) -> Unit,
+    /** Turns shuffle on and starts with this track. */
+    val shufflePlay: (MusicTrack) -> Unit,
     val importAudio: () -> Unit = {},
     val addTracks: () -> Unit = {},
     val refreshPlaylist: () -> Unit = {},

@@ -203,6 +203,15 @@ class LocalAudioPlayer(
 
     fun clearQueue() = editQueue { PlaybackQueue.clear(it) }
 
+    /** Undoes a removal from the pending queue. Tracks deleted meanwhile stay out. */
+    fun restoreToQueue(before: List<QueuedTrack>, entryIds: Set<String>) {
+        scope.launch {
+            val existing = before.filter { it.entryId in entryIds && repository.getTrack(it.track.id) != null }
+                .mapTo(HashSet()) { it.entryId }
+            editQueue { PlaybackQueue.putBack(it, before, existing) }
+        }
+    }
+
     /** Applies a change to the pending tracks, waiting for the saved queue to be loaded. */
     private fun editQueue(change: (PlaybackState) -> PlaybackState?) {
         if (!restorationComplete.isCompleted) {

@@ -2,6 +2,7 @@ package com.musicbox.app.ui.tracklist
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.ui.components.FastScroller
 import com.musicbox.app.ui.components.OptionsDialog
 import com.musicbox.app.ui.components.ReorderHandle
 import com.musicbox.app.ui.components.rememberReorderState
@@ -65,6 +67,8 @@ internal fun TrackList(
     screenActive: Boolean,
     tracks: List<MusicTrack>,
     currentTrackId: String?,
+    isPlaying: Boolean,
+    snackbarHostState: SnackbarHostState,
     localPlaylists: List<MusicPlaylist>,
     actions: TrackListActions,
     bottomPlayer: @Composable () -> Unit,
@@ -78,7 +82,6 @@ internal fun TrackList(
     var sortDialog by remember { mutableStateOf(false) }
     var groupDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val searchFocusRequester = remember { FocusRequester() }
@@ -130,14 +133,27 @@ internal fun TrackList(
         select = { state.select(track.id) },
     )
 
-    val listContent: @Composable () -> Unit = {
+    val listContent: @Composable BoxScope.() -> Unit = {
         if (tracks.isEmpty()) {
             EmptyList(emptyText)
         } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 4.dp, bottom = 12.dp)) {
                 item(key = "list-controls", contentType = "controls") {
                     Column {
-                        Text("$title · ${visibleTracks.size}", color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                        val matches = if (state.query.isBlank()) null else "${visibleTracks.size} coincidencias"
+                        if (mode == TrackListMode.LIBRARY) {
+                            Text(listOfNotNull(title, matches).joinToString(" · "), color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                        } else {
+                            TrackListHeader(
+                                tracks = tracks,
+                                canPlay = visibleTracks.isNotEmpty(),
+                                onPlay = { actions.play(groupedTracks.first().second.first()) },
+                                onShuffle = {
+                                    actions.shufflePlay(tracks.filter { it.id != currentTrackId }.randomOrNull() ?: tracks.random())
+                                },
+                            )
+                            matches?.let { Text(it, color = Color.LightGray, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)) }
+                        }
                         if (state.actionMessage.isNotBlank()) Text(state.actionMessage, color = Color.LightGray, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
                     }
                 }
@@ -156,6 +172,7 @@ internal fun TrackList(
                         TrackRow(
                             track = track,
                             isCurrent = track.id == currentTrackId,
+                            isPlaying = isPlaying,
                             selectionMode = state.selectionMode,
                             selected = track.id in selectedIds,
                             dragging = reorder.isDragging,
@@ -168,7 +185,7 @@ internal fun TrackList(
                                     itemKey = track.id,
                                     index = index,
                                     itemCount = groupTracks.size,
-                                    stepHeight = 82.dp,
+                                    stepHeight = TRACK_ROW_HEIGHT,
                                     scrollFraction = 0.5f,
                                     label = "Mantén pulsado y arrastra para reordenar",
                                     onMove = { steps -> actions.moveTrack(track, steps) },
@@ -179,6 +196,7 @@ internal fun TrackList(
                 }
             }
         }
+        if (tracks.isNotEmpty()) FastScroller(listState, Modifier.align(Alignment.CenterEnd))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -243,7 +261,7 @@ internal fun TrackList(
                 },
                 onRemoveFromPlaylist = if (!canRemove) null else ({
                     actions.removeFromPlaylist(selectedTracks)
-                    state.actionMessage = "Quitadas de esta playlist"
+                    state.actionMessage = ""
                     state.clearSelection()
                 }),
                 onDelete = { confirmDelete = true },

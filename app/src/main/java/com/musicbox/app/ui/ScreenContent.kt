@@ -1,5 +1,6 @@
 package com.musicbox.app.ui
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ internal fun ScreenContent(
     queueActions: QueueActions,
     queueAfterText: String,
     onImportAudio: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     footer: @Composable () -> Unit,
 ) {
     val player = viewModel.player
@@ -37,6 +39,11 @@ internal fun ScreenContent(
     /** Actions common to the three list screens. */
     fun listActions(sourceType: String, playlistId: String? = null) = TrackListActions(
         play = { player.playNow(it, sourceType, playlistId) },
+        // Played first: turning shuffle on then starts the cycle from this source.
+        shufflePlay = {
+            player.playNow(it, sourceType, playlistId)
+            if (!player.state.value.shuffleEnabled) player.toggleShuffle()
+        },
         playNext = { player.playNext(it, sourceType, playlistId) },
         enqueue = { player.enqueue(it, sourceType, playlistId) },
         edit = { viewModel.showDialog(AppDialog.EditTrack(it)) },
@@ -51,6 +58,8 @@ internal fun ScreenContent(
             screenActive = destination == screen,
             tracks = state.tracks,
             currentTrackId = currentTrackId,
+            isPlaying = playback.isPlaying,
+            snackbarHostState = snackbarHostState,
             localPlaylists = state.localPlaylists,
             actions = listActions(PlaybackSource.LIBRARY).copy(importAudio = onImportAudio),
             bottomPlayer = footer,
@@ -61,6 +70,8 @@ internal fun ScreenContent(
             screenActive = destination == screen,
             tracks = state.favorites,
             currentTrackId = currentTrackId,
+            isPlaying = playback.isPlaying,
+            snackbarHostState = snackbarHostState,
             localPlaylists = state.localPlaylists,
             actions = listActions(PlaybackSource.FAVORITES),
             bottomPlayer = footer,
@@ -83,6 +94,8 @@ internal fun ScreenContent(
                     screenActive = destination == screen,
                     tracks = playlistTracks,
                     currentTrackId = currentTrackId,
+                    isPlaying = playback.isPlaying,
+                    snackbarHostState = snackbarHostState,
                     localPlaylists = state.localPlaylists,
                     actions = listActions(PlaybackSource.PLAYLIST, playlist.id).copy(
                         addTracks = { viewModel.showDialog(AppDialog.AddTracks(playlist)) },
