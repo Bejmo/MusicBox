@@ -197,6 +197,9 @@ class YouTubeAudioResolver(private val appContext: Context) {
         val description = details.optString("shortDescription")
         val album = Regex("(?im)^\\s*(?:album|álbum)\\s*[:：-]\\s*(.+?)\\s*$")
             .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
+            // Pistas autogeneradas (canales "Topic"): el álbum es el párrafo que sigue a "Título · Artista".
+            ?: Regex("^Provided to YouTube by [^\\n]+\\n\\n[^\\n]+·[^\\n]+\\n\\n([^\\n]+)")
+                .find(description)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
         val yearText = sequenceOf(
             microformat?.optString("uploadDate").orEmpty(),
             microformat?.optString("publishDate").orEmpty(),

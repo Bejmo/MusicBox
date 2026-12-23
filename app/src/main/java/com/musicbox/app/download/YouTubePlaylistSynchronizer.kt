@@ -84,7 +84,7 @@ class YouTubePlaylistSynchronizer(
                         id = item.videoId,
                         title = item.title.ifBlank { resolved.title },
                         artist = item.artist.ifBlank { resolved.artist },
-                    album = item.album ?: resolved.album ?: existing?.album?.takeIf { it != "YouTube" } ?: "YouTube",
+                        album = item.album ?: resolved.album ?: existing?.album.orEmpty(),
                         durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
                         filePath = file.absolutePath,
                         artworkUri = "https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg",

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [MusicTrack::class, MusicPlaylist::class, PlaylistTrack::class, PlaybackQueueEntry::class, PlaybackSessionEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {
@@ -91,6 +91,14 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                 }
             }
 
+        // "YouTube" era el valor de relleno cuando no se conocía el álbum.
+        private val MIGRATION_8_9 =
+            object : Migration(8, 9) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("UPDATE tracks SET album = '' WHERE album = 'YouTube'")
+                }
+            }
+
         @Volatile
         private var instance: MusicBoxDatabase? = null
 
@@ -100,7 +108,7 @@ abstract class MusicBoxDatabase : RoomDatabase() {
                     context.applicationContext,
                     MusicBoxDatabase::class.java,
                     "musicbox.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
             }
     }
 }
