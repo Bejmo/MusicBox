@@ -212,7 +212,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     queueAfterText = queueAfterText,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                                     snackbarHostState = snackbarHostState,
-                                    footer = { MiniPlayer(playback, playerSheet, playerActions) },
+                                    footer = { MiniPlayer(playback, player.position, playerSheet, playerActions) },
                                 )
                             }
                         }
@@ -223,7 +223,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     }
 
                     // List screens place the mini player above their own toolbar.
-                    if (!backgroundDestination.hasTrackList) MiniPlayer(playback, playerSheet, playerActions)
+                    if (!backgroundDestination.hasTrackList) MiniPlayer(playback, player.position, playerSheet, playerActions)
 
                     AppBottomNavigation(
                         destination = backgroundDestination,
@@ -238,6 +238,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     PlayerSheet(playerSheet) {
                         FullPlayer(
                             playback = playback,
+                            position = player.position,
                             sheet = playerSheet,
                             actions = playerActions,
                             isFavorite = state.favorites.any { it.id == playback.track?.id },

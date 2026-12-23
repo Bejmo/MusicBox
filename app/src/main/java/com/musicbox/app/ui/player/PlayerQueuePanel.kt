@@ -1,96 +1,119 @@
 package com.musicbox.app.ui.player
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
 import com.musicbox.app.ui.theme.AppSurface
 
-/** Queue panel at the bottom of the full player, dismissed by dragging its handle down. */
+/** Height of the part of the panel that shows while it is folded. */
+internal val QUEUE_TAB_HEIGHT = 56.dp
+
+/**
+ * Queue panel over the full player. Folded, only its tab shows. It is dragged by the tab, by any
+ * free area, and by the list once that is at its top. [modifier] gives its open bounds.
+ */
 @Composable
 internal fun PlayerQueuePanel(
     playback: PlaybackState,
-    visible: Boolean,
+    sheet: QueueSheetState,
     afterText: String,
     actions: QueueActions,
-    onHide: () -> Unit,
+    onRelease: (velocityY: Float) -> Unit,
+    onOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val trackId = playback.track?.id
-    var dragOffsetY by remember(trackId) { mutableFloatStateOf(0f) }
-    val dragLimit = with(LocalDensity.current) { 180.dp.toPx() }
-    val dismissThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    LaunchedEffect(visible) {
-        dragOffsetY = 0f
-    }
-    val dragState = rememberDraggableState { delta ->
-        dragOffsetY = (dragOffsetY + delta).coerceIn(0f, dragLimit)
-    }
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier.graphicsLayer { translationY = dragOffsetY },
-        enter = slideInVertically(animationSpec = tween(190)) { it } + fadeIn(tween(130)),
-        exit = slideOutVertically(animationSpec = tween(150)) { it } + fadeOut(tween(100)),
-    ) {
-        Column(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(AppSurface)) {
-            Box(
-                Modifier.fillMaxWidth().height(22.dp)
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Vertical,
-                        onDragStopped = { velocity ->
-                            if (dragOffsetY >= dismissThreshold || velocity >= 1_000f) {
-                                onHide()
-                            } else {
-                                animate(
-                                    initialValue = dragOffsetY,
-                                    targetValue = 0f,
-                                    animationSpec = spring(stiffness = 300f, dampingRatio = 0.86f),
-                                ) { value, _ -> dragOffsetY = value }
-                            }
-                        },
-                    )
-                    .semantics { contentDescription = "Desliza hacia abajo para cerrar la cola"; role = Role.Button },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
+    val tabPx = with(LocalDensity.current) { QUEUE_TAB_HEIGHT.toPx() }
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    val expanded by remember(sheet) { derivedStateOf { sheet.progress > 0f } }
+    val open by remember(sheet) { derivedStateOf { sheet.progress > 0.5f } }
+    val dragState = rememberDraggableState { sheet.dragBy(it) }
+    val nestedScroll = remember(sheet) {
+        object : NestedScrollConnection {
+            // While the panel is away from the top, the finger moves it and not the list.
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || sheet.progress >= 1f) return Offset.Zero
+                sheet.dragBy(available.y)
+                return Offset(0f, available.y)
             }
+
+            // What the list could not scroll downwards, because it is at its top, moves the panel.
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                sheet.dragBy(available.y)
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (sheet.progress >= 1f) return Velocity.Zero
+                currentOnRelease(available.y)
+                return available
+            }
+        }
+    }
+    Column(
+        modifier
+            .onSizeChanged { sheet.travelPx = it.height - tabPx }
+            .graphicsLayer { translationY = (1f - sheet.progress) * (size.height - tabPx) }
+            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            .background(AppSurface)
+            .nestedScroll(nestedScroll)
+            .draggable(state = dragState, orientation = Orientation.Vertical, onDragStopped = { currentOnRelease(it) }),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().height(QUEUE_TAB_HEIGHT)
+                .clickable { onOpenChange(!open) }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (open) "Cerrar la cola" else "Abrir la cola"
+                    role = Role.Button
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
+            Text(
+                "Cola",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.graphicsLayer { alpha = 1f - sheet.progress },
+            )
+        }
+        if (expanded) {
             QueueView(
                 thread = playback.thread,
                 threadCursor = playback.threadCursor,
@@ -98,7 +121,7 @@ internal fun PlayerQueuePanel(
                 afterText = afterText,
                 actions = actions,
                 modifier = Modifier.weight(1f),
-                onClose = onHide,
+                onClose = { onOpenChange(false) },
             )
         }
     }

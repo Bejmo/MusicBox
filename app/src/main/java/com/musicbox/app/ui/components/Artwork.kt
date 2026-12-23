@@ -35,7 +35,8 @@ internal fun Artwork(track: MusicTrack, sizeDp: Int) {
     val decodeDp = if (large) LARGE_ARTWORK_DECODE_DP else SMALL_ARTWORK_DECODE_DP
     val cacheKey = ArtworkLoader.cacheKey(track, decodeDp)
     val artwork by produceState(ArtworkLoader.cached(cacheKey), cacheKey) {
-        if (value == null) value = ArtworkLoader.load(context, track, decodeDp)
+        // A new key (edited cover) keeps the old image only until the new one is read.
+        value = ArtworkLoader.cached(cacheKey) ?: ArtworkLoader.load(context, track, decodeDp)
     }
     val artworkImage = remember(artwork) { artwork?.asImageBitmap() }
     Surface(

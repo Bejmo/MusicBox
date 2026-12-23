@@ -42,7 +42,6 @@ enum class SleepTimerMode {
 data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
-    val positionMs: Long = 0L,
     val repeatMode: RepeatMode = RepeatMode.ALL,
     val shuffleEnabled: Boolean = false,
     val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,

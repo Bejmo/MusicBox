@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -90,8 +95,20 @@ internal fun QueueView(
         }
         return
     }
-    // Opens with the current song in view and one earlier entry above it.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = threadCursor.coerceAtLeast(0))
+    // Opens with the current song in view and one earlier entry above it. Deliberately not saveable:
+    // a restored position would be stale once playback has moved on.
+    val listState = remember { LazyListState(firstVisibleItemIndex = threadCursor.coerceAtLeast(0)) }
+    val currentEntryId = thread.getOrNull(threadCursor)?.entryId
+    var followedEntryId by remember { mutableStateOf(currentEntryId) }
+    // Follows the song while it is on screen, without pulling back someone browsing elsewhere.
+    LaunchedEffect(currentEntryId) {
+        val previous = followedEntryId
+        followedEntryId = currentEntryId
+        if (previous == currentEntryId || listState.isScrollInProgress) return@LaunchedEffect
+        if (listState.layoutInfo.visibleItemsInfo.any { it.key == previous }) {
+            listState.animateScrollToItem(threadCursor.coerceAtLeast(0))
+        }
+    }
     Column(modifier.fillMaxWidth().fillMaxHeight()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

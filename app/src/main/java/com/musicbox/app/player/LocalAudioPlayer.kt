@@ -43,6 +43,10 @@ class LocalAudioPlayer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
+    private val mutablePosition = MutableStateFlow(0L)
+
+    /** Position in the current track, apart from [state] so that only the progress bars follow it. */
+    val position = mutablePosition.asStateFlow()
 
     private val audioFocus = AudioFocusController(context.applicationContext, player)
     private val sessionStore = PlaybackSessionStore(context.applicationContext, repository)
@@ -66,7 +70,7 @@ class LocalAudioPlayer(
                 restorationComplete.complete(Unit)
                 startPositionPersistence()
                 startPositionUpdates()
-                startForgettingDeletedTracks()
+                startFollowingLibrary()
             }
         }
     }
@@ -103,7 +107,7 @@ class LocalAudioPlayer(
         val duration = player.duration.takeIf { it > 0L } ?: current.track?.durationMs ?: 0L
         val target = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
         player.seekTo(target)
-        mutableState.value = current.copy(positionMs = target)
+        mutablePosition.value = target
         persist(positionMs = target)
     }
 
@@ -236,24 +240,40 @@ class LocalAudioPlayer(
             player.clearMediaItems()
         }
         val remaining = PlaybackQueue.forget(current, trackIds)
-        mutableState.value = if (currentTrackDeleted) {
-            remaining.copy(track = null, isPlaying = false, positionMs = 0L)
-        } else {
-            remaining
-        }
+        if (currentTrackDeleted) mutablePosition.value = 0L
+        mutableState.value = if (currentTrackDeleted) remaining.copy(track = null, isPlaying = false) else remaining
         persist(includeQueue = true)
     }
 
-    /** Playlist synchronization and removal delete tracks that are still in the thread. */
-    private fun startForgettingDeletedTracks() {
+    /**
+     * Playlist synchronization and removal delete tracks that are still in the thread, and metadata
+     * edits leave the state holding old copies.
+     */
+    private fun startFollowingLibrary() {
         scope.launch {
             var known = emptySet<String>()
             repository.tracks.collect { tracks ->
                 val ids = tracks.mapTo(HashSet()) { it.id }
                 forgetTracks(known - ids)
                 known = ids
+                refreshTracks(tracks)
             }
         }
+    }
+
+    private fun refreshTracks(tracks: List<MusicTrack>) {
+        val current = mutableState.value
+        val refreshed = PlaybackQueue.refresh(current, tracks.associateBy { it.id })
+        if (refreshed === current) return
+        mutableState.value = refreshed
+        val old = current.track ?: return
+        val track = refreshed.track ?: return
+        val notificationChanged = old.title != track.title || old.artist != track.artist ||
+            old.album != track.album || old.artworkUri != track.artworkUri
+        if (!notificationChanged || player.currentMediaItem?.mediaId != track.id) return
+        // Same file, so playback goes on while the notification metadata changes.
+        player.replaceMediaItem(player.currentMediaItemIndex, mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)))
+        loadNotificationArtwork(track)
     }
 
     // --- Automatic advance ---
@@ -271,7 +291,8 @@ class LocalAudioPlayer(
                 ) {
                     player.seekTo(0L)
                     player.play()
-                    mutableState.value = current.copy(positionMs = 0L, isPlaying = true)
+                    mutablePosition.value = 0L
+                    mutableState.value = current.copy(isPlaying = true)
                     persist(positionMs = 0L)
                     return@launch
                 }
@@ -319,7 +340,8 @@ class LocalAudioPlayer(
                     player.pause()
                     audioFocus.abandon()
                     player.seekTo(0L)
-                    mutableState.value = mutableState.value.copy(positionMs = 0L, isPlaying = false)
+                    mutablePosition.value = 0L
+                    mutableState.value = mutableState.value.copy(isPlaying = false)
                     persist(positionMs = 0L)
                 }
             } finally {
@@ -342,9 +364,9 @@ class LocalAudioPlayer(
         player.pause()
         audioFocus.abandon()
         val position = player.currentPosition.coerceAtLeast(0L)
+        mutablePosition.value = position
         mutableState.value = mutableState.value.copy(
             isPlaying = false,
-            positionMs = position,
             sleepTimerMode = SleepTimerMode.OFF,
             sleepTimerDeadlineMs = null,
         )
@@ -389,7 +411,8 @@ class LocalAudioPlayer(
     private fun playCurrent(next: PlaybackState) {
         val track = PlaybackQueue.current(next)?.track ?: return
         shuffle.markPlayed(track.id)
-        mutableState.value = next.copy(track = track, isPlaying = true, positionMs = 0L)
+        mutablePosition.value = 0L
+        mutableState.value = next.copy(track = track, isPlaying = true)
         startTrackJob?.cancel()
         startTrackJob = scope.launch {
             serviceConnection.ensureReady()
@@ -440,13 +463,14 @@ class LocalAudioPlayer(
     // --- Persistence ---
 
     private suspend fun restoreSession() {
-        val restored = sessionStore.restore(shuffle)
+        val (restored, positionMs) = sessionStore.restore(shuffle)
         mutableState.value = restored
+        mutablePosition.value = positionMs
         // Rewrites the rows so their positions match the restored cursor.
-        persist(positionMs = restored.positionMs, includeQueue = true)
+        persist(positionMs = positionMs, includeQueue = true)
         val track = restored.track ?: return
         if (!File(track.filePath).exists()) return
-        load(track, restored.positionMs)
+        load(track, positionMs)
         player.playWhenReady = false
         loadNotificationArtwork(track)
     }
@@ -481,10 +505,7 @@ class LocalAudioPlayer(
                     stopForSleepTimer()
                     continue
                 }
-                val position = if (current.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
-                if (current.positionMs != position) {
-                    mutableState.value = current.copy(positionMs = position)
-                }
+                mutablePosition.value = if (current.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
             }
         }
     }

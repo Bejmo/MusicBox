@@ -4,6 +4,7 @@ import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.track
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class PlaybackQueueTest {
@@ -20,6 +21,22 @@ class PlaybackQueueTest {
     private fun PlaybackState.shape(): String =
         thread.mapIndexed { index, it -> if (index == threadCursor) "[${it.entryId}]" else it.entryId }.joinToString("") +
             "|" + queue.joinToString("") { it.entryId }
+
+    @Test
+    fun `refresh replaces the edited copies everywhere`() {
+        val edited = track("a", title = "Nuevo")
+        val refreshed = PlaybackQueue.refresh(state("ab", cursor = 0, pending = "a"), mapOf("a" to edited))
+        assertEquals(edited, refreshed.track)
+        assertEquals(edited, refreshed.thread.first().track)
+        assertEquals(edited, refreshed.queue.first().track)
+        assertEquals("[a]b|a", refreshed.shape())
+    }
+
+    @Test
+    fun `refresh without changes keeps the same state`() {
+        val state = state("ab", pending = "c")
+        assertSame(state, PlaybackQueue.refresh(state, mapOf("a" to track("a"))))
+    }
 
     @Test
     fun `a song picked while behind goes to the end of the thread`() {

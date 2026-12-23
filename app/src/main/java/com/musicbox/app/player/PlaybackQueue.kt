@@ -1,5 +1,6 @@
 package com.musicbox.app.player
 
+import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.restoreRemoved
 
 /**
@@ -96,6 +97,25 @@ internal object PlaybackQueue {
         threadCursor = state.thread.take(state.threadCursor + 1).count { it.track.id !in trackIds } - 1,
         queue = state.queue.filterNot { it.track.id in trackIds },
     )
+
+    /**
+     * Swaps the copies of the tracks held by the state for their latest version, after a metadata
+     * edit. Returns [state] itself if nothing changed; tracks absent from [tracks] are kept.
+     */
+    fun refresh(state: PlaybackState, tracks: Map<String, MusicTrack>): PlaybackState {
+        fun QueuedTrack.latest(): QueuedTrack {
+            val updated = tracks[track.id]
+            return if (updated == null || updated == track) this else copy(track = updated)
+        }
+        val track = state.track?.let { tracks[it.id] ?: it }
+        val thread = state.thread.map { it.latest() }
+        val queue = state.queue.map { it.latest() }
+        return if (track == state.track && thread == state.thread && queue == state.queue) {
+            state
+        } else {
+            state.copy(track = track, thread = thread, queue = queue)
+        }
+    }
 
     /**
      * Rebuilds thread and queue from the saved rows, which can have gaps where a track was deleted.

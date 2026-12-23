@@ -8,6 +8,9 @@ import com.musicbox.app.data.PlaybackSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** A saved session: the player state and where in the current track it was. */
+internal data class RestoredSession(val state: PlaybackState, val positionMs: Long)
+
 /** Saves and restores what was playing across app restarts. */
 internal class PlaybackSessionStore(
     private val context: Context,
@@ -15,8 +18,8 @@ internal class PlaybackSessionStore(
 ) {
     private val mutex = Mutex()
 
-    /** Restores the last session into [shuffle] and returns its state. */
-    suspend fun restore(shuffle: ShuffleCycle): PlaybackState {
+    /** Restores the last session into [shuffle] and returns its state and position. */
+    suspend fun restore(shuffle: ShuffleCycle): RestoredSession {
         val session = repository.playbackSession()
         shuffle.restore(session?.shuffleCycleSourceType, session?.shuffleCyclePlaylistId, session?.shufflePlayedTrackIds)
         val entries = repository.playbackQueue().mapNotNull { entry ->
@@ -28,13 +31,13 @@ internal class PlaybackSessionStore(
         val current = session?.currentTrackId?.let { repository.getTrack(it) }?.let {
             QueuedTrack(it, session.currentSourceType, session.currentSourcePlaylistId)
         }
-        return PlaybackQueue.restore(entries, session?.manualQueueCursor ?: -1, current).copy(
-            positionMs = session?.positionMs?.coerceAtLeast(0L) ?: 0L,
+        val state = PlaybackQueue.restore(entries, session?.manualQueueCursor ?: -1, current).copy(
             repeatMode = restoreRepeatMode(session),
             shuffleEnabled = session?.shuffleEnabled ?: false,
             sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
             sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
         )
+        return RestoredSession(state, session?.positionMs?.coerceAtLeast(0L) ?: 0L)
     }
 
     suspend fun save(
