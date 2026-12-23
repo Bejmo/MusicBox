@@ -15,6 +15,7 @@ internal data class TrackListActions(
     val importAudio: () -> Unit = {},
     val addTracks: () -> Unit = {},
     val refreshPlaylist: () -> Unit = {},
+    val refreshMetadata: () -> Unit = {},
     val refreshMessageShown: () -> Unit = {},
     val renamePlaylist: () -> Unit = {},
     val deletePlaylist: () -> Unit = {},

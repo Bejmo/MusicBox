@@ -36,25 +36,20 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
 
-    suspend fun playlistTrackIds(playlistId: String): List<String> = dao.getPlaylistLinks(playlistId).map { it.trackId }
+    suspend fun playlistLinks(playlistId: String): List<PlaylistTrack> = dao.getPlaylistLinks(playlistId)
 
-    suspend fun clearPlaylistContentsForStaging(playlistId: String) = dao.clearPlaylistTracks(playlistId)
-
-    suspend fun stagePlaylistTrack(playlistId: String, trackId: String, position: Int) =
-        dao.addTrackToPlaylist(PlaylistTrack(playlistId, trackId, position))
-
-    suspend fun syncPlaylistContents(
+    /**
+     * Sets the content of a synchronized playlist and prunes what left it. Returns false if the
+     * playlist was removed meanwhile.
+     */
+    suspend fun applyPlaylistSync(
         playlistId: String,
-        tracks: List<MusicTrack>,
-        previousTrackIds: List<String> = emptyList(),
-    ) {
-        val removedTrackIds = dao.replacePlaylistTracks(
-            playlistId,
-            tracks.mapIndexed { index, track -> PlaylistTrack(playlistId, track.id, index) },
-        )
-        (removedTrackIds + (previousTrackIds - tracks.map { it.id }.toSet())).distinct().forEach { trackId ->
-            pruneTrackIfUnreferenced(trackId)
-        }
+        links: List<PlaylistTrack>,
+        updates: List<TrackUpdate> = emptyList(),
+    ): Boolean {
+        val removed = dao.applyPlaylistSync(playlistId, links, updates)
+        (removed ?: links.map { it.trackId }).forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
+        return removed != null
     }
 
     suspend fun movePlaylistTrack(playlistId: String, trackId: String, offset: Int) {

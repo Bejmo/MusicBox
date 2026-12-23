@@ -1,29 +1,56 @@
 package com.musicbox.app.download
 
-import com.musicbox.app.youtube.YouTubeIds
-import com.musicbox.app.youtube.YouTubePlaylistService
 import android.util.Log
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaylistTrack
+import com.musicbox.app.data.TrackUpdate
+import com.musicbox.app.youtube.YouTubeIds
+import com.musicbox.app.youtube.YouTubePlaylistItem
+import com.musicbox.app.youtube.YouTubePlaylistService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
+/** Outcome of a synchronization. [changed] is false when the playlist was already up to date. */
+data class PlaylistSyncResult(
+    val playlist: MusicPlaylist,
+    val trackCount: Int,
+    val changed: Boolean,
+    val downloadErrors: Int,
+    val metadataErrors: Int,
+)
+
+/**
+ * Mirrors a YouTube playlist touching only what differs: the stored playlist is never emptied,
+ * and metadata is read only for tracks whose listing changed.
+ */
 class YouTubePlaylistSynchronizer(
     private val playlistService: YouTubePlaylistService,
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
 ) {
+    /**
+     * @param allMetadata reads the metadata of every track again, replacing manual edits.
+     * @param onWork progress of the slow part; not called when there is nothing to fetch.
+     */
     suspend fun sync(
         sourceUrl: String,
+        allMetadata: Boolean = false,
         onProgress: (String) -> Unit,
+        onWork: (String) -> Unit = {},
         onTrackQueued: (videoId: String, title: String, artist: String) -> Unit = { _, _, _ -> },
         onTrackStatus: (videoId: String, status: String) -> Unit = { _, _ -> },
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
         onTrackCompleted: (videoId: String) -> Unit = {},
         onTrackFailed: (videoId: String, message: String) -> Unit = { _, _ -> },
         onPlaylistReady: (MusicPlaylist) -> Unit = {},
-    ): MusicPlaylist {
+    ): PlaylistSyncResult {
         onProgress("Leyendo playlist de YouTube…")
         val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
         val title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim()
@@ -39,84 +66,148 @@ class YouTubePlaylistSynchronizer(
                     sourceUrl = sourceUrl,
                 ),
         )
-        val previousTrackIds = repository.playlistTrackIds(playlist.id)
-        repository.clearPlaylistContentsForStaging(playlist.id)
         onPlaylistReady(playlist)
-        val resolvedTracks = ArrayList<MusicTrack>(items.size)
 
-        // Publish the full pending list immediately so the Downloads screen can show what remains.
-        items.forEach { item ->
-            val existing = repository.getTrack(item.videoId)
-            val fileAvailable = existing?.filePath?.let(::File)?.exists() == true
-            if (!fileAvailable) onTrackQueued(item.videoId, item.title, item.artist)
+        val stored = repository.playlistLinks(playlist.id).associateBy { it.trackId }
+        val diff = PlaylistDiff.between(stored.values.toList(), items)
+        val library = items.associate { it.videoId to repository.getTrack(it.videoId) }
+        val (available, missing) = items.partition { item ->
+            library[item.videoId]?.filePath?.let(::File)?.exists() == true
         }
+        // Publish the full pending list immediately so the Downloads screen can show what remains.
+        missing.forEach { onTrackQueued(it.videoId, it.title, it.artist) }
 
-        var notUpdated = 0
-        items.forEachIndexed { index, item ->
-            onProgress("Sincronizando canción ${index + 1} de ${items.size}: ${item.title}")
-            val existing = repository.getTrack(item.videoId)
-            val availableFile = existing?.filePath?.let(::File)?.takeIf { it.exists() }
-            val track = if (existing != null && availableFile != null) {
-                // YouTube manda: se sustituye todo lo que describe el vídeo.
-                try {
-                    val remote = playlistService.fetchMetadata(item.videoId)
-                    existing.copy(
-                        title = remote.title,
-                        artist = remote.artist,
-                        album = item.album ?: remote.album.orEmpty(),
-                        durationMs = remote.durationMs.takeIf { it > 0L } ?: existing.durationMs,
-                        artworkUri = YouTubeIds.thumbnailUrl(item.videoId),
-                        year = remote.year ?: item.year,
-                    )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    // Si no se puede leer, se conserva lo guardado y la sincronización sigue.
-                    Log.w("YouTubePlaylistSync", "No se pudieron actualizar los datos de ${item.videoId}", error)
-                    notUpdated++
-                    existing
-                }
-            } else {
-                try {
-                    onTrackStatus(item.videoId, "Preparando audio…")
-                    val (resolved, file) = trackDownloader.download(
-                        input = item.videoId,
-                        onResolved = { onTrackStatus(item.videoId, "Descargando…") },
-                        onRetry = {
-                            onProgress("Renovando la atestación para ${item.title}…")
-                            onTrackStatus(item.videoId, "Renovando acceso…")
-                        },
-                        onProgress = onTrackProgress,
-                    )
-                    MusicTrack(
-                        id = item.videoId,
-                        title = resolved.title,
-                        artist = resolved.artist,
-                        album = item.album ?: resolved.album.orEmpty(),
-                        durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
-                        filePath = file.absolutePath,
-                        artworkUri = YouTubeIds.thumbnailUrl(item.videoId),
-                        mimeType = resolved.mimeType,
-                        addedAt = existing?.addedAt ?: System.currentTimeMillis(),
-                        year = resolved.year ?: item.year,
-                        isFavorite = existing?.isFavorite ?: false,
-                    )
-                } catch (error: Exception) {
-                    onTrackFailed(item.videoId, error.message ?: "No se pudo descargar")
-                    throw error
-                }
+        val changedIds = diff.changed.toSet()
+        val stale = available.filter { allMetadata || it.videoId in changedIds }
+        val updates = fetchUpdates(stale, resetArtwork = allMetadata) { done ->
+            val message = "Actualizando metadatos $done de ${stale.size}…"
+            onProgress(message)
+            onWork(message)
+        }
+        val updatedIds = updates.map { it.trackId }.toSet()
+        val metadataErrors = stale.size - updates.size
+        // Tracks that already were in the library take the album name of an album playlist.
+        val albumUpdates = available.filter { it.videoId !in stored && it.videoId !in updatedIds }
+            .mapNotNull { item ->
+                item.album?.takeIf { library[item.videoId]?.album.isNullOrBlank() }
+                    ?.let { TrackUpdate(item.videoId, album = it) }
+            }
+
+        // Tracks whose new data is still to be read keep the previous reference, to retry them later.
+        val pending = (stale.map { it.videoId } - updatedIds + missing.map { it.videoId }).toMutableSet()
+        // A stored track stays in place while its file is downloaded again.
+        val linked = (available.map { it.videoId } + stored.keys).toMutableSet()
+        suspend fun applyStep(changes: List<TrackUpdate> = emptyList()) {
+            val links = items.filter { it.videoId in linked }.map { item ->
+                stored[item.videoId]?.takeIf { item.videoId in pending && it.listingTitle != null }
+                    ?: PlaylistTrack(playlist.id, item.videoId, 0, item.title, item.artist, item.durationMs)
+            }
+            check(repository.applyPlaylistSync(playlist.id, links, changes)) { "La playlist se quitó de MusicBox" }
+        }
+        applyStep(updates + albumUpdates)
+
+        var downloadErrors = 0
+        missing.forEachIndexed { index, item ->
+            val message = "Descargando canción ${index + 1} de ${missing.size}: ${item.title}"
+            onProgress(message)
+            onWork(message)
+            val track = try {
+                download(item, onProgress, onTrackStatus, onTrackProgress)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                downloadErrors++
+                onTrackFailed(item.videoId, error.message ?: "No se pudo descargar")
+                return@forEachIndexed
             }
             repository.saveTrack(track)
-            resolvedTracks += track
-            repository.stagePlaylistTrack(playlist.id, track.id, resolvedTracks.lastIndex)
+            linked += track.id
+            pending -= track.id
+            applyStep()
             onTrackCompleted(item.videoId)
         }
 
-        val syncedPlaylist = repository.savePlaylist(playlist.copy(lastSyncedAt = System.currentTimeMillis()))
-        repository.syncPlaylistContents(syncedPlaylist.id, resolvedTracks, previousTrackIds)
-        onPlaylistReady(syncedPlaylist)
-        val warning = if (notUpdated > 0) " ($notUpdated sin actualizar sus datos)" else ""
-        onProgress("Playlist sincronizada: ${resolvedTracks.size} canciones$warning")
-        return syncedPlaylist
+        val current = repository.playlistBySourceId(playlistSourceId) ?: error("La playlist se quitó de MusicBox")
+        val syncedPlaylist = repository.savePlaylist(current.copy(lastSyncedAt = System.currentTimeMillis()))
+        return PlaylistSyncResult(
+            playlist = syncedPlaylist,
+            trackCount = linked.count { id -> items.any { it.videoId == id } },
+            changed = diff.hasChanges || missing.isNotEmpty() || stale.isNotEmpty() || previous?.name != title,
+            downloadErrors = downloadErrors,
+            metadataErrors = metadataErrors,
+        )
+    }
+
+    /** Reads several videos at once. The ones that fail are left out. */
+    private suspend fun fetchUpdates(
+        items: List<YouTubePlaylistItem>,
+        resetArtwork: Boolean,
+        onFetched: (done: Int) -> Unit,
+    ): List<TrackUpdate> = coroutineScope {
+        val permits = Semaphore(METADATA_CONCURRENCY)
+        var done = 0
+        items.map { item ->
+            async {
+                permits.withPermit {
+                    try {
+                        val remote = playlistService.fetchMetadata(item.videoId)
+                        TrackUpdate(
+                            trackId = item.videoId,
+                            title = remote.title,
+                            artist = remote.artist,
+                            album = item.album ?: remote.album,
+                            durationMs = remote.durationMs.takeIf { it > 0L },
+                            year = remote.year ?: item.year,
+                            // A custom cover is only replaced when the user asks for all the metadata.
+                            artworkUri = YouTubeIds.thumbnailUrl(item.videoId).takeIf { resetArtwork },
+                        )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("YouTubePlaylistSync", "No se pudieron actualizar los datos de ${item.videoId}", error)
+                        null
+                    } finally {
+                        onFetched(++done)
+                    }
+                }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    private suspend fun download(
+        item: YouTubePlaylistItem,
+        onProgress: (String) -> Unit,
+        onTrackStatus: (videoId: String, status: String) -> Unit,
+        onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit,
+    ): MusicTrack {
+        onTrackStatus(item.videoId, "Preparando audio…")
+        val (resolved, file) = trackDownloader.download(
+            input = item.videoId,
+            onResolved = { onTrackStatus(item.videoId, "Descargando…") },
+            onRetry = {
+                onProgress("Renovando la atestación para ${item.title}…")
+                onTrackStatus(item.videoId, "Renovando acceso…")
+            },
+            onProgress = onTrackProgress,
+        )
+        // Read after downloading: the favorite mark may have changed meanwhile.
+        val existing = repository.getTrack(item.videoId)
+        return MusicTrack(
+            id = item.videoId,
+            title = resolved.title,
+            artist = resolved.artist,
+            album = item.album ?: resolved.album.orEmpty(),
+            durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
+            filePath = file.absolutePath,
+            artworkUri = YouTubeIds.thumbnailUrl(item.videoId),
+            mimeType = resolved.mimeType,
+            addedAt = existing?.addedAt ?: System.currentTimeMillis(),
+            year = resolved.year ?: item.year,
+            isFavorite = existing?.isFavorite ?: false,
+        )
+    }
+
+    private companion object {
+        const val METADATA_CONCURRENCY = 4
     }
 }
