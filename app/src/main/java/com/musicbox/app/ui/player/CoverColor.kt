@@ -8,7 +8,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.scale
 import com.musicbox.app.artwork.ArtworkLoader
@@ -42,6 +47,29 @@ internal fun rememberCoverColor(track: MusicTrack): State<Color> {
         }
     }
     return animateColorAsState(target, tween(450), label = "cover-color")
+}
+
+/**
+ * Fills the background with [color], darker towards the bottom but never plain black. It goes on
+ * [top] and [bottom] pixels outside the bounds, to reach the edges of the screen under the system bars.
+ */
+internal fun DrawScope.drawCoverGradient(color: Color, top: Float = 0f, bottom: Float = 0f) {
+    val end = size.height + bottom
+    drawRect(
+        Brush.verticalGradient(listOf(color, lerp(color, AppBackground, 0.55f)), startY = -top, endY = end),
+        topLeft = Offset(0f, -top),
+        size = Size(size.width, end + top),
+    )
+}
+
+/** Same color for the bar above the player, dark enough to tell it apart. Starts [top] pixels above the bounds. */
+internal fun DrawScope.drawCoverHeader(color: Color, top: Float, alpha: Float) {
+    drawRect(
+        Brush.verticalGradient(listOf(lerp(color, AppBackground, 0.85f), lerp(color, AppBackground, 0.5f)), startY = -top, endY = size.height),
+        topLeft = Offset(0f, -top),
+        size = Size(size.width, size.height + top),
+        alpha = alpha,
+    )
 }
 
 private fun colorOf(bitmap: Bitmap): Color? {

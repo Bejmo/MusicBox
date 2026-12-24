@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,9 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,11 +41,13 @@ import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.lyrics.CurrentVerse
 import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.queue.QueueActions
-import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.flow.StateFlow
 
 private val COMPACT_HEADER_HEIGHT = 72.dp
-private val MAX_ARTWORK_SIZE = 340.dp
+private val MAX_ARTWORK_SIZE = 336.dp
+
+/** Leaves more of the spare height above the cover than below, closer to its title. */
+private val ArtworkAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = 0.5f)
 
 /**
  * Cover, track details and controls over a gradient of the cover color, with the queue as a panel
@@ -95,9 +101,12 @@ internal fun FullPlayer(
     val queueShown by remember { derivedStateOf { queueSheet.progress > 0f } }
     val queueCovers by remember { derivedStateOf { queueSheet.progress > 0.5f } }
     val coverColor = rememberCoverColor(track)
+    val navigationBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
     Box(
         Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.verticalGradient(listOf(coverColor.value, AppBackground)))
+            drawCoverGradient(coverColor.value, bottom = navigationBar.toFloat())
+            // The queue panel goes on under the navigation bar.
+            drawRect(queuePanelColor(queueSheet.progress), Offset(0f, size.height), Size(size.width, navigationBar.toFloat()))
         },
     ) {
         val controls = actions.withHaptics()
@@ -123,18 +132,20 @@ internal fun FullPlayer(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             // The cover takes whatever height the details and controls leave.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val artworkSize = min(min(maxWidth, maxHeight), MAX_ARTWORK_SIZE)
                 SwipeableTrack(playback, controls, Modifier.fillMaxSize()) { shown ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(shown, artworkSize.value.toInt()) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = ArtworkAlignment) { Artwork(shown, artworkSize.value.toInt()) }
                 }
             }
             val synced = lyrics.content as? LyricsContent.Synced
-            TrackDetails(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions) { modifier ->
-                if (synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
+            TrackDetails(track) { modifier ->
+                if (verseVisible && synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
             }
             SeekBar(track, position, actions.seekTo)
-            PlaybackControls(playback, controls)
+            PlaybackControls(playback, controls) {
+                TrackButtons(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions)
+            }
         }
         if (queueShown) {
             TrackBar(

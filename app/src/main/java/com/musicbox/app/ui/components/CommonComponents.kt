@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -37,13 +38,13 @@ internal fun EmptyState(message: String) {
 
 /** Previous / next button. */
 @Composable
-internal fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit) {
+internal fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit, iconSize: Dp = 28.dp) {
     Box(
         Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        MusicBoxIcon(icon, tint = Color.White, size = 28.dp)
+        MusicBoxIcon(icon, tint = Color.White, size = iconSize)
     }
 }
 

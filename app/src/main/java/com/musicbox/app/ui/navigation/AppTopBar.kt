@@ -34,9 +34,10 @@ internal fun AppTopBar(
     onTimer: (() -> Unit)?,
     refreshing: Boolean,
     onRefresh: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(shape = RoundedCornerShape(14.dp), color = AppSurface, modifier = Modifier.clickable(onClick = onMenu)) {

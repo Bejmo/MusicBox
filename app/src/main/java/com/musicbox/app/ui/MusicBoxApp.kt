@@ -14,8 +14,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
@@ -34,12 +37,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.player.SleepTimerMode
@@ -58,6 +64,8 @@ import com.musicbox.app.ui.player.FullPlayer
 import com.musicbox.app.ui.player.MiniPlayer
 import com.musicbox.app.ui.player.PlayerActions
 import com.musicbox.app.ui.player.PlayerSheetState
+import com.musicbox.app.ui.player.drawCoverHeader
+import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.launch
@@ -187,6 +195,9 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             )
         },
     ) {
+        val headerColor = playback.track?.let { rememberCoverColor(it) }
+        val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
+        val navigationBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
         Column(Modifier.fillMaxSize().background(AppBackground)) {
             val selectedPlaylist = navigation.selectedPlaylist
             AppTopBar(
@@ -204,10 +215,17 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                 } else {
                     null
                 },
+                // Appears as the full player opens.
+                modifier = Modifier.drawBehind {
+                    if (headerColor != null) drawCoverHeader(headerColor.value, statusBar.toFloat(), playerSheet.progress)
+                },
             )
 
             Box(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned {
+                Modifier.weight(1f).fillMaxWidth().drawWithContent {
+                    // The background of the full player reaches the bottom edge of the screen.
+                    clipRect(bottom = size.height + navigationBar) { this@drawWithContent.drawContent() }
+                }.onGloballyPositioned {
                     playerSheet.containerTop = it.positionInRoot().y
                     playerSheet.containerHeight = it.size.height.toFloat()
                 },

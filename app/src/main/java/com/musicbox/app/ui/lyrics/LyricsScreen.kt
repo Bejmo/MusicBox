@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -39,9 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -56,9 +60,9 @@ import com.musicbox.app.lyrics.LyricsContent
 import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.TransportButton
+import com.musicbox.app.ui.player.drawCoverGradient
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.theme.AppAccent
-import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -80,6 +84,8 @@ internal fun LyricsScreen(
     actions: LyricsActions,
 ) {
     val coverColor = rememberCoverColor(track)
+    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val navigationBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
     val synced = lyrics.content as? LyricsContent.Synced
     var adjusting by remember { mutableStateOf(false) }
     val lines = remember(lyrics.content) {
@@ -94,17 +100,16 @@ internal fun LyricsScreen(
     BackHandler(enabled = search.active) { search.close() }
     Column(
         Modifier.fillMaxSize()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(coverColor.value, AppBackground))) }
+            .drawBehind { drawCoverGradient(coverColor.value, statusBar.toFloat(), navigationBar.toFloat()) }
             // Keeps touches from reaching the player underneath.
             .pointerInput(Unit) {},
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (synced != null) TextButton(onClick = { adjusting = !adjusting }) { Text("Desfase") }
-            TransportButton(MusicBoxIcon.Close, "Cerrar la letra", actions.close)
         }
         if (synced != null && adjusting) OffsetControls(lyrics.offsetMs, actions)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -121,12 +126,16 @@ internal fun LyricsScreen(
         }
         if (search.active) LyricsSearchBar(search)
         Row(
-            Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // As wide as the search button, to keep the play button in the middle.
-            Spacer(Modifier.size(58.dp))
+            if (lines.isNotEmpty()) {
+                TransportButton(MusicBoxIcon.Search, "Buscar en la letra", { if (search.active) search.close() else search.open() })
+            } else {
+                // As wide as the button, to keep the play button in the middle.
+                Spacer(Modifier.size(58.dp))
+            }
             Box(
                 Modifier.size(64.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
                     .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
@@ -134,11 +143,7 @@ internal fun LyricsScreen(
             ) {
                 MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, size = 30.dp)
             }
-            if (lines.isNotEmpty()) {
-                TransportButton(MusicBoxIcon.Search, "Buscar en la letra") { if (search.active) search.close() else search.open() }
-            } else {
-                Spacer(Modifier.size(58.dp))
-            }
+            TransportButton(MusicBoxIcon.Close, "Cerrar la letra", actions.close)
         }
     }
 }

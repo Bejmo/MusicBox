@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
@@ -44,6 +46,12 @@ import com.musicbox.app.ui.theme.AppSurface
 
 /** Height of the part of the panel that shows while it is folded. */
 internal val QUEUE_TAB_HEIGHT = 56.dp
+
+/** The folded tab lets the player show through; the panel turns solid as it opens over it. */
+private const val FOLDED_ALPHA = 0.3f
+
+internal fun queuePanelColor(progress: Float): Color =
+    AppSurface.copy(alpha = lerp(FOLDED_ALPHA, 1f, (progress * 2f).coerceAtMost(1f)))
 
 /**
  * Queue panel over the full player. Folded, only its tab shows. It is dragged by the tab, by any
@@ -91,7 +99,7 @@ internal fun PlayerQueuePanel(
             .onSizeChanged { sheet.travelPx = it.height - tabPx }
             .graphicsLayer { translationY = (1f - sheet.progress) * (size.height - tabPx) }
             .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-            .background(AppSurface)
+            .drawBehind { drawRect(queuePanelColor(sheet.progress)) }
             .nestedScroll(nestedScroll)
             .draggable(state = dragState, orientation = Orientation.Vertical, onDragStopped = { currentOnRelease(it) }),
     ) {

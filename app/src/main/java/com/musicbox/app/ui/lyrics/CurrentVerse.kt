@@ -36,7 +36,7 @@ internal fun rememberCurrentLine(lines: List<LyricLine>, offsetMs: Long, positio
 }
 
 /** A long verse shrinks until it fits whole in the space given, instead of asking for more. */
-private val VERSE_SIZE = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 0.5.sp)
+private val VERSE_SIZE = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 18.5.sp, stepSize = 0.5.sp)
 
 /** Only the line that sounds, for the full player. Colored to tell it from the title. */
 @Composable
