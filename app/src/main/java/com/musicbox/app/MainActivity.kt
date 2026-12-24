@@ -1,6 +1,9 @@
 package com.musicbox.app
 
+import android.app.SearchManager
+import android.content.Intent
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,10 +16,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.musicbox.app.ui.MusicBoxApp
 import com.musicbox.app.ui.MusicBoxViewModel
 import com.musicbox.app.ui.theme.AppBackground
 import com.musicbox.app.ui.theme.MusicBoxTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as MusicBoxApplication).container
@@ -29,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) playSearched(intent)
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -43,5 +49,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        playSearched(intent)
+    }
+
+    /** "Play this on MusicBox", said to the phone's assistant. */
+    private fun playSearched(intent: Intent) {
+        if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        lifecycleScope.launch { container.playRequests.playSearch(intent.getStringExtra(SearchManager.QUERY).orEmpty()) }
     }
 }

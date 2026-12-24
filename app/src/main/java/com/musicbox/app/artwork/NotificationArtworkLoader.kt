@@ -37,9 +37,15 @@ internal class NotificationArtworkLoader(private val context: Context) {
         val uri = uriFor(track) ?: return null
         val key = cacheKey(track)
         cache.get(key)?.let { return it }
-        val data = withContext(Dispatchers.IO) { runCatching { render(uri) }.getOrNull() } ?: return null
+        val data = withContext(Dispatchers.IO) { runCatching { render(uri) }.getOrNull() } ?: return loadStored(track)
         cache.put(key, data)
         return data
+    }
+
+    /** The smaller cover the app keeps on disk, for when there is no connection. Not cached, to try the large one again. */
+    private suspend fun loadStored(track: MusicTrack): ByteArray? {
+        val cover = ArtworkLoader.load(context, track, STORED_SIZE_DP) ?: return null
+        return withContext(Dispatchers.IO) { cover.toJpeg() }
     }
 
     private fun cacheKey(track: MusicTrack): String = "${track.id}:${uriFor(track)}"
@@ -63,13 +69,19 @@ internal class NotificationArtworkLoader(private val context: Context) {
         val cropped = if (isYouTubeArtwork) cropYouTubeArtwork(decoded) else cropArtworkToSquare(decoded)
         val outputSize = cropped.width.coerceAtMost(1024).coerceAtLeast(512)
         val output = if (cropped.width == outputSize) cropped else Bitmap.createScaledBitmap(cropped, outputSize, outputSize, true)
-        val data = ByteArrayOutputStream().use { stream ->
-            output.compress(Bitmap.CompressFormat.JPEG, 92, stream)
-            stream.toByteArray()
-        }
+        val data = output.toJpeg()
         if (output !== cropped) output.recycle()
         if (cropped !== decoded) cropped.recycle()
         decoded.recycle()
         return data
+    }
+
+    private fun Bitmap.toJpeg(): ByteArray = ByteArrayOutputStream().use { stream ->
+        compress(Bitmap.CompressFormat.JPEG, 92, stream)
+        stream.toByteArray()
+    }
+
+    private companion object {
+        const val STORED_SIZE_DP = 192
     }
 }

@@ -27,6 +27,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `download/` | Download queue, retry, playlist synchronization |
 | `lyrics/` | Lyrics search (YouTube Music, LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
+| `car/` | Android Auto: browsable catalog, search, buttons and covers for the media session |
 | `widget/` | Home screen widget: provider, drawing, settings screen |
 | `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
 
@@ -49,6 +50,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Which LRCLIB lyrics are accepted for a track | `lyrics/LyricsMatcher.kt` |
 | Home screen widget | `res/layout/widget_playback.xml`, drawn by `widget/PlaybackWidgetViews.kt` |
 | Widget colors and options | `widget/WidgetAppearance.kt`, `widget/WidgetSettingsScreen.kt` |
+| What Android Auto lists and its order | `car/CarCatalog.kt`; voice and search in `car/CarSearch.kt` and `car/PlayRequests.kt` |
 | Download behaviour | `download/` |
 
 ## Invariants

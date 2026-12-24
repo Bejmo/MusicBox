@@ -2,41 +2,46 @@ package com.musicbox.app.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Bundle
 import android.util.Log
-import androidx.media3.common.Player
+import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.Observer
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionResult
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import com.musicbox.app.MainActivity
 import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.R
+import com.musicbox.app.car.CarButtons
+import com.musicbox.app.car.CarNode
+import com.musicbox.app.car.CarSessionCallback
+import com.musicbox.app.data.MusicLibraryRepository
+import com.musicbox.app.data.PlaybackSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
+/** Media session of the app, for the notification, headsets and Android Auto, which also browses the library. */
 @UnstableApi
-class MusicPlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+class MusicPlaybackService : MediaLibraryService() {
+    private var mediaSession: MediaLibrarySession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val inCar = MutableStateFlow(false)
+    private val carConnection by lazy { CarConnection(this).type }
+    private val carObserver = Observer<Int> { inCar.value = it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED }
 
     override fun onCreate() {
         super.onCreate()
-        val playback = (application as MusicBoxApplication).container.player
-        val previousCommand = SessionCommand(ACTION_PREVIOUS, Bundle.EMPTY)
-        val nextCommand = SessionCommand(ACTION_NEXT, Bundle.EMPTY)
-        val previousButton = CommandButton.Builder(CommandButton.ICON_PREVIOUS)
-            .setDisplayName("Anterior")
-            .setSessionCommand(previousCommand)
-            .setSlots(CommandButton.SLOT_BACK)
-            .build()
-        val nextButton = CommandButton.Builder(CommandButton.ICON_NEXT)
-            .setDisplayName("Siguiente")
-            .setSessionCommand(nextCommand)
-            .setSlots(CommandButton.SLOT_FORWARD)
-            .build()
+        val container = (application as MusicBoxApplication).container
+        val playback = container.player
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -49,70 +54,54 @@ class MusicPlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_music_notification)
             },
         )
-        mediaSession = MediaSession.Builder(this, playback.mediaSessionPlayer())
+        val session = MediaLibrarySession.Builder(
+            this,
+            SessionPlayer(playback),
+            CarSessionCallback(playback, container.repository, container.playRequests, scope),
+        )
             .setSessionActivity(openApp)
-            .setMediaButtonPreferences(listOf(previousButton, nextButton))
-            .setCallback(PlaybackSessionCallback(playback, previousCommand, nextCommand))
             .build()
+        mediaSession = session
+        carConnection.observeForever(carObserver)
+        scope.launch { showCarButtons(session, playback) }
+        scope.launch { announceLibraryChanges(session, container.repository) }
         Log.i(TAG, "Media session ready")
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    /** Only in the car: the phone notification shares the session and keeps just its three buttons. */
+    private suspend fun showCarButtons(session: MediaLibrarySession, playback: LocalAudioPlayer) {
+        combine(inCar, playback.state) { inCar, state -> if (inCar) CarButtons.forState(state) else emptyList() }
+            .distinctUntilChanged()
+            .collect { session.setMediaButtonPreferences(it) }
+    }
+
+    /** Lists open on the car screen are read again, at most every [ANNOUNCE_INTERVAL_MS]. */
+    private suspend fun announceLibraryChanges(session: MediaLibrarySession, repository: MusicLibraryRepository) {
+        combine(repository.tracks, repository.playlists, repository.allPlaylistLinks, ::Triple)
+            .distinctUntilChanged()
+            .drop(1)
+            .conflate()
+            .collect { (_, playlists, _) ->
+                val lists = playlists.map { CarNode.Songs(PlaybackSource.PLAYLIST, it.id) }
+                (listOf(CarNode.LIBRARY, CarNode.FAVORITES, CarNode.Playlists) + lists).forEach {
+                    session.notifyChildrenChanged(it.id, Int.MAX_VALUE, null)
+                }
+                delay(ANNOUNCE_INTERVAL_MS)
+            }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onDestroy() {
+        carConnection.removeObserver(carObserver)
+        scope.cancel()
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
     }
 
-    private class PlaybackSessionCallback(
-        private val playback: LocalAudioPlayer,
-        private val previousCommand: SessionCommand,
-        private val nextCommand: SessionCommand,
-    ) : MediaSession.Callback {
-        override fun onConnectAsync(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-        ): ListenableFuture<MediaSession.ConnectionResult> {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                .add(previousCommand)
-                .add(nextCommand)
-                .build()
-            // The player's second item is only a preload: no controller may see it or skip to it
-            // past the app's own rules.
-            val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                .removeAll(
-                    Player.COMMAND_GET_TIMELINE,
-                    Player.COMMAND_SEEK_TO_MEDIA_ITEM,
-                    Player.COMMAND_SEEK_TO_NEXT,
-                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                )
-                .build()
-            return Futures.immediateFuture(
-                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                    .setAvailableSessionCommands(commands)
-                    .setAvailablePlayerCommands(playerCommands)
-                    .build(),
-            )
-        }
-
-        override fun onCustomCommand(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            customCommand: SessionCommand,
-            args: Bundle,
-        ): ListenableFuture<SessionResult> {
-            when (customCommand.customAction) {
-                ACTION_PREVIOUS -> playback.skipToPrevious()
-                ACTION_NEXT -> playback.skipToNext()
-            }
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-        }
-    }
-
-    companion object {
-        private const val TAG = "MusicPlaybackService"
-        const val ACTION_PREVIOUS = "com.musicbox.app.action.PREVIOUS"
-        const val ACTION_NEXT = "com.musicbox.app.action.NEXT"
+    private companion object {
+        const val TAG = "MusicPlaybackService"
+        const val ANNOUNCE_INTERVAL_MS = 2_000L
     }
 }

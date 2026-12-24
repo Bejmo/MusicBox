@@ -2,6 +2,7 @@ package com.musicbox.app
 
 import android.content.Context
 import com.musicbox.app.artwork.ArtworkPrefetcher
+import com.musicbox.app.car.PlayRequests
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
@@ -56,6 +57,7 @@ class AppContainer(private val context: Context) {
             widget.follow(it)
         }
     }
+    internal val playRequests by lazy { PlayRequests(player, repository) }
     val widgetSettings by lazy { WidgetSettings(context) }
     val widget by lazy {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))

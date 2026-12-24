@@ -47,7 +47,7 @@ ExoPlayer holds at most two items: the current track and the one `NextStep` says
 
 When ExoPlayer moves to the second item, `onMediaItemTransition` applies the step to the state (thread, queue, shuffle cycle, persistence, notification cover) and preloads the following one. A shuffle pick is reserved in `ShuffleCycle` until it plays, so the preload, the next button and the cover preload agree. The reservation is not saved: after a restart a new pick is made.
 
-The media session does not give controllers the timeline or the next and seek-to-item commands, so the preloaded item is not visible to them. The notification's previous and next buttons are custom commands handled by the app.
+The media session does not give controllers the timeline or the commands that change the items, so the preloaded item is not visible to them. `SessionPlayer` wraps ExoPlayer for the session: previous and next, from the notification, a headset or the steering wheel, always run the app's own rules.
 
 ### Queue
 
@@ -66,6 +66,16 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 `ui/player` holds two sheets, both a `SheetState` that follows the finger and settles with a spring: `PlayerSheetState` (mini player to full player) and `QueueSheetState` (the queue panel inside the full player, which leaves a compact header on top when open). `NavigationState.playerQueueVisible` says whether the queue should be open. The panel is closed by its tab, by Back, or by dragging down, also from the list once it is at its top.
 
 `SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
+
+## Android Auto
+
+There are no car screens to draw: Android Auto shows what `MusicPlaybackService`, a `MediaLibraryService`, lets it browse. `CarSessionCallback` answers it with `CarCatalog` (songs, favorites and playlists). `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list. Lists of more than 200 songs are split into folders, because Media3 cuts each answer at 256 KB.
+
+Android Auto blocks the main thread while it waits for the root, so `onGetLibraryRoot` must answer without suspending. A song picked in the car is started by `LocalAudioPlayer`; `onSetMediaItems` then fails on purpose so that Media3 leaves the ExoPlayer items alone. `PlayRequests` does the same for voice searches, which also reach `MainActivity` from the phone's assistant.
+
+The shuffle, favorite and repeat buttons are only set while `CarConnection` reports a car, since the phone notification shares the session. Covers go through `CarArtworkProvider`, exported and read-only, because Android Auto only loads `content://` images.
+
+To try it, use Google's Desktop Head Unit with a phone, and turn on "Unknown sources" in the developer settings of Android Auto: it hides apps that were not installed from the Play Store.
 
 ## Home screen widget
 
