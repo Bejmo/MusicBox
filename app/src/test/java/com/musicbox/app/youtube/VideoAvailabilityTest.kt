@@ -1,0 +1,20 @@
+package com.musicbox.app.youtube
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VideoAvailabilityTest {
+    @Test
+    fun `removed, blocked and sign-in videos are unavailable`() {
+        assertTrue(isVideoUnavailable("ERROR", "Video unavailable"))
+        assertTrue(isVideoUnavailable("UNPLAYABLE", "The uploader has not made this video available in your country"))
+        assertTrue(isVideoUnavailable("LOGIN_REQUIRED", "Please sign in"))
+    }
+
+    @Test
+    fun `refusals of the session can be tried again`() {
+        assertFalse(isVideoUnavailable("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
+        assertFalse(isVideoUnavailable("UNPLAYABLE", "The page needs to be reloaded."))
+    }
+}

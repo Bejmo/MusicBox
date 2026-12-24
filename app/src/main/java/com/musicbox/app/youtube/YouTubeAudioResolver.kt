@@ -116,8 +116,12 @@ class YouTubeAudioResolver(private val appContext: Context) {
             val errorCode = playability?.optInt("errorCode")
             Log.i(TAG, "Player response video=$videoId status=$status errorCode=$errorCode reason=$reason")
             if (status != "OK") {
-                val message = reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
-                if (status in UNAVAILABLE_STATUSES) throw VideoUnavailableException(message)
+                val unavailable = isVideoUnavailable(status, reason)
+                val message = when {
+                    unavailable && status == LOGIN_REQUIRED -> "YouTube exige iniciar sesión para esta canción"
+                    else -> reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
+                }
+                if (unavailable) throw VideoUnavailableException(message)
                 error(message)
             }
             val details = root.getJSONObject("videoDetails")
@@ -195,9 +199,19 @@ class YouTubeAudioResolver(private val appContext: Context) {
 
     private companion object {
         const val TAG = "YouTubeAudioResolver"
-        val UNAVAILABLE_STATUSES = setOf("ERROR", "UNPLAYABLE")
         const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
+}
+
+private const val LOGIN_REQUIRED = "LOGIN_REQUIRED"
+
+/** Tells a video this app can never play from a refusal that another attempt may not get. */
+internal fun isVideoUnavailable(status: String?, reason: String): Boolean = when (status) {
+    "ERROR" -> true
+    "UNPLAYABLE" -> !reason.contains("reloaded", ignoreCase = true)
+    // The bot check is about the session, not the video.
+    LOGIN_REQUIRED -> !reason.contains("not a bot", ignoreCase = true)
+    else -> false
 }
 
 internal fun extractMusicMetadata(root: JSONObject, details: JSONObject): Pair<String?, Int?> {
