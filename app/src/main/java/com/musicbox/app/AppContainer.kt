@@ -18,6 +18,8 @@ import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.player.LocalAudioPlayer
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubePlaylistService
+import com.musicbox.app.widget.PlaybackWidgetUpdater
+import com.musicbox.app.widget.WidgetSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +39,16 @@ class AppContainer(private val context: Context) {
         LyricsService(repository, LrcLibClient(), network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
     val lyricsSettings by lazy { LyricsSettings(context) }
-    val player by lazy { LocalAudioPlayer(context, repository).also { lyrics.follow(it.state) } }
+    val player by lazy {
+        LocalAudioPlayer(context, repository).also {
+            lyrics.follow(it.state)
+            widget.follow(it)
+        }
+    }
+    val widgetSettings by lazy { WidgetSettings(context) }
+    val widget by lazy {
+        PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
     val downloadSettings by lazy { DownloadSettings(context) }
     val downloads by lazy {

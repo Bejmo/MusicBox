@@ -27,6 +27,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `download/` | Download queue, retry, playlist synchronization |
 | `lyrics/` | Lyrics search (LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
+| `widget/` | Home screen widget: provider, drawing, settings screen |
 | `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
 
 ## To change X, go to Y
@@ -45,6 +46,8 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |
 | Lyrics screen and current verse | `ui/lyrics/` |
 | Which lyrics are accepted for a track | `lyrics/LyricsMatcher.kt` |
+| Home screen widget | `res/layout/widget_playback.xml`, drawn by `widget/PlaybackWidgetViews.kt` |
+| Widget colors and options | `widget/WidgetAppearance.kt`, `widget/WidgetSettingsScreen.kt` |
 | Download behaviour | `download/` |
 
 ## Invariants

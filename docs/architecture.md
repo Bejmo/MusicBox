@@ -67,6 +67,12 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
+## Home screen widget
+
+`PlaybackWidgetUpdater` follows `LocalAudioPlayer.state` and `WidgetSettings` and redraws every placed widget while the process lives; the last drawing stays on screen after that. `playbackWidgetViews` builds the `RemoteViews`, also for the preview in `WidgetSettingsActivity`, so both always match.
+
+The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the process: it waits for the saved session (`awaitRestored`) before running the command. Colors and options (`WidgetAppearance`) are shared by all the widgets. The background is transparent unless a color is chosen or the colors follow the cover. Without a cover the logo silhouette is shown in the primary color.
+
 ## Lyrics
 
 `LyricsService` finds the lyrics of the tracks that lack them and stores them in `track_lyrics`, so they work offline. It searches after each download, when a track without lyrics stays as the current one for two seconds (waiting for a connection if needed), after a manual edit, and for every track without lyrics on "Actualizar metadatos". Stored lyrics are never replaced. A search that finds nothing is stored too and not repeated on playback for a week; one that fails is not stored, and never makes a download fail.
@@ -89,6 +95,6 @@ Losing the connection pauses a playlist at the current track (`NetworkMonitor`) 
 
 ## Storage
 
-Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player and download preferences in `musicbox_player`.
+Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player, download and widget preferences in `musicbox_player`.
 
 Covers from the network are downloaded once to `cacheDir/artwork` (`ArtworkStore`), which Android may empty when space runs low. `ArtworkPrefetcher` stores those of the whole library one at a time while there is a connection. `ArtworkLoader` decodes them to the size they are shown at and keeps the result in memory, with a limit on simultaneous loads.

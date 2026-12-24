@@ -88,6 +88,9 @@ class LocalAudioPlayer(
 
     internal fun mediaSessionPlayer(): ExoPlayer = player
 
+    /** Waits until the saved session is loaded. Commands that arrive with the process, like the widget's, need it. */
+    suspend fun awaitRestored() = restorationComplete.await()
+
     // --- Playback commands ---
 
     fun playNow(track: MusicTrack, sourceType: String = PlaybackSource.LIBRARY, sourcePlaylistId: String? = null) {
