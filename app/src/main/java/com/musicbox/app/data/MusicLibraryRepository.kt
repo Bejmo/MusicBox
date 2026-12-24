@@ -127,9 +127,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun sourceTracks(sourceType: String, sourcePlaylistId: String?): List<MusicTrack> = when (sourceType) {
         PlaybackSource.FAVORITES -> dao.getFavoriteTracks()
-        PlaybackSource.PLAYLIST -> sourcePlaylistId?.let { id ->
-            dao.getPlaylistLinks(id).mapNotNull { dao.getTrack(it.trackId) }
-        }.orEmpty()
+        PlaybackSource.PLAYLIST -> sourcePlaylistId?.let { dao.getPlaylistTracks(it) }.orEmpty()
         PlaybackSource.LIBRARY -> dao.getTracks()
         else -> emptyList()
     }
