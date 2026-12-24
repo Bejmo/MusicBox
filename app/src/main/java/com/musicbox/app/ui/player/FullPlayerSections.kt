@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -30,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.RepeatMode
@@ -41,6 +44,13 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 import kotlinx.coroutines.flow.StateFlow
 
+/** Two lines of verse and one of title. Scales with the text. */
+private val TITLE_SLOT_HEIGHT = 80.sp
+
+/**
+ * The title slot is as tall with the verse as without it, so that the cover above never moves:
+ * the title gives up its second line while the verse is shown.
+ */
 @Composable
 internal fun TrackDetails(
     track: MusicTrack,
@@ -49,14 +59,20 @@ internal fun TrackDetails(
     verseAvailable: Boolean,
     verseVisible: Boolean,
     lyricsActions: LyricsActions,
+    verse: @Composable (Modifier) -> Unit,
 ) {
+    val verseShown = verseVisible && verseAvailable
+    val titleSlotHeight = with(LocalDensity.current) { TITLE_SLOT_HEIGHT.toDp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().height(titleSlotHeight), verticalArrangement = Arrangement.Bottom) {
+            if (verseShown) verse(Modifier.fillMaxWidth().weight(1f))
+            Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = if (verseShown) 1 else 2, overflow = TextOverflow.Ellipsis)
+        }
         Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // One line for album and year leaves the cover more height.
         val release = listOfNotNull(track.album.ifBlank { null }, track.year?.toString()).joinToString(" · ")
         Text(release, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DetailButton(
                 icon = MusicBoxIcon.Bookmark,
                 label = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
@@ -70,7 +86,7 @@ internal fun TrackDetails(
                     verseVisible -> "Ocultar el verso actual"
                     else -> "Mostrar el verso actual"
                 },
-                active = verseVisible && verseAvailable,
+                active = verseShown,
                 enabled = verseAvailable,
                 onClick = lyricsActions.toggleVerse,
             )
@@ -142,7 +158,7 @@ internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions) {
         }
         TransportButton(MusicBoxIcon.Next, "Siguiente canción", actions.next)
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         PlaybackModeButton(
             icon = MusicBoxIcon.Shuffle,
             label = if (shuffle) "Desactivar reproducción aleatoria" else "Activar reproducción aleatoria",

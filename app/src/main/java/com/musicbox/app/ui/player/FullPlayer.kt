@@ -43,9 +43,6 @@ import kotlinx.coroutines.flow.StateFlow
 private val COMPACT_HEADER_HEIGHT = 72.dp
 private val MAX_ARTWORK_SIZE = 340.dp
 
-/** Two lines of text, reserved so that the cover does not resize with each verse. */
-private val VERSE_HEIGHT = 52.dp
-
 /**
  * Cover, track details and controls over a gradient of the cover color, with the queue as a panel
  * that is pulled up from the bottom and leaves a compact header on top.
@@ -121,9 +118,9 @@ internal fun FullPlayer(
                         }
                     },
                 )
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = QUEUE_TAB_HEIGHT),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = QUEUE_TAB_HEIGHT),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             // The cover takes whatever height the details and controls leave.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -133,10 +130,9 @@ internal fun FullPlayer(
                 }
             }
             val synced = lyrics.content as? LyricsContent.Synced
-            if (verseVisible && synced != null) {
-                CurrentVerse(synced.lines, lyrics.offsetMs, position, Modifier.fillMaxWidth().height(VERSE_HEIGHT))
+            TrackDetails(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions) { modifier ->
+                if (synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
             }
-            TrackDetails(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions)
             SeekBar(track, position, actions.seekTo)
             PlaybackControls(playback, controls)
         }
