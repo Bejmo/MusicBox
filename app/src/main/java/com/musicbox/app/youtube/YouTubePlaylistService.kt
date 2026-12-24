@@ -178,7 +178,7 @@ class YouTubePlaylistService {
             val year = Regex("\\b(19|20)\\d{2}\\b").find(publishedText)?.value?.toIntOrNull()
             YouTubePlaylistItem(videoId, title, artist, durationMs, album, year)
         }.distinctBy { it.videoId }
-        val continuation = findContinuation(json)
+        val continuation = findPlaylistContinuation(json)
         return YouTubePlaylistPage(title, items, continuation)
     }
 
@@ -208,26 +208,6 @@ class YouTubePlaylistService {
             }
         }
         is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findNamedObject(value.opt(it), key) }
-        else -> null
-    }
-
-    private fun findContinuation(value: Any?): String? = when (value) {
-        is JSONObject -> {
-            val item = value.optJSONObject("continuationItemRenderer")
-                ?: value.optJSONObject("continuationItemViewModel")
-            val token = item?.optJSONObject("continuationEndpoint")
-                ?.optJSONObject("continuationCommand")?.optString("token")
-                ?: item?.optJSONObject("continuationCommand")?.optString("token")
-                ?: item?.optJSONObject("continuationCommand")?.optJSONObject("innertubeCommand")
-                    ?.optJSONObject("continuationCommand")?.optString("token")
-            token?.takeIf { it.isNotBlank() } ?: run {
-                val keys = value.keys()
-                var found: String? = null
-                while (keys.hasNext() && found == null) found = findContinuation(value.opt(keys.next()))
-                found
-            }
-        }
-        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findContinuation(value.opt(it)) }
         else -> null
     }
 
@@ -313,4 +293,21 @@ class YouTubePlaylistService {
         const val MAX_PAGES = 100
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
+}
+
+/** Token of the next page of a listing, or null on the last one. */
+internal fun findPlaylistContinuation(value: Any?): String? = when (value) {
+    is JSONObject -> {
+        val item = value.optJSONObject("continuationItemRenderer") ?: value.optJSONObject("continuationItemViewModel")
+        val command = item?.optJSONObject("continuationCommand")
+        // The outer command exists without a token when YouTube nests the real one, so blanks are skipped.
+        sequenceOf(
+            item?.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand"),
+            command,
+            command?.optJSONObject("innertubeCommand")?.optJSONObject("continuationCommand"),
+        ).mapNotNull { it?.optString("token") }.firstOrNull { it.isNotBlank() }
+            ?: value.keys().asSequence().firstNotNullOfOrNull { findPlaylistContinuation(value.opt(it)) }
+    }
+    is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findPlaylistContinuation(value.opt(it)) }
+    else -> null
 }
