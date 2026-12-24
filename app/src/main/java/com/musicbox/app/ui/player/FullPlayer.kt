@@ -29,15 +29,22 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.lyrics.LyricsContent
+import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.lyrics.CurrentVerse
+import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.flow.StateFlow
 
 private val COMPACT_HEADER_HEIGHT = 72.dp
 private val MAX_ARTWORK_SIZE = 340.dp
+
+/** Two lines of text, reserved so that the cover does not resize with each verse. */
+private val VERSE_HEIGHT = 52.dp
 
 /**
  * Cover, track details and controls over a gradient of the cover color, with the queue as a panel
@@ -52,6 +59,9 @@ internal fun FullPlayer(
     actions: PlayerActions,
     isFavorite: Boolean,
     onFavorite: (MusicTrack) -> Unit,
+    lyrics: LyricsState,
+    verseVisible: Boolean,
+    lyricsActions: LyricsActions,
     queueVisible: Boolean,
     onQueueVisibleChange: (Boolean) -> Unit,
     queueActions: QueueActions,
@@ -122,7 +132,11 @@ internal fun FullPlayer(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(shown, artworkSize.value.toInt()) }
                 }
             }
-            TrackDetails(track, isFavorite, onFavorite)
+            val synced = lyrics.content as? LyricsContent.Synced
+            if (verseVisible && synced != null) {
+                CurrentVerse(synced.lines, lyrics.offsetMs, position, Modifier.fillMaxWidth().height(VERSE_HEIGHT))
+            }
+            TrackDetails(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions)
             SeekBar(track, position, actions.seekTo)
             PlaybackControls(playback, controls)
         }

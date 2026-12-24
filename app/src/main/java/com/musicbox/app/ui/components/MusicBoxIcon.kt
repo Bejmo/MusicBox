@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 internal enum class MusicBoxIcon {
     Playlist, YouTubePlaylist, Bookmark, Star, Selection, Home, Library, Queue, Downloads,
     Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
-    RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings,
+    RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics,
 }
 
 @Composable
@@ -127,6 +127,17 @@ internal fun MusicBoxIcon(
                 MusicBoxIcon.Settings -> {
                     line(4f, 7f, 20f, 7f); circle(15f, 7f, 2.5f, fill = true)
                     line(4f, 17f, 20f, 17f); circle(9f, 17f, 2.5f, fill = true)
+                }
+                MusicBoxIcon.Verse -> {
+                    path(listOf(Offset(3f, 6f), Offset(21f, 6f), Offset(21f, 18f), Offset(3f, 18f)), closeShape = true)
+                    line(7.5f, 12f, 16.5f, 12f)
+                }
+                MusicBoxIcon.Lyrics -> {
+                    path(listOf(Offset(3f, 8f), Offset(3f, 3f), Offset(8f, 3f)))
+                    path(listOf(Offset(16f, 3f), Offset(21f, 3f), Offset(21f, 8f)))
+                    path(listOf(Offset(21f, 16f), Offset(21f, 21f), Offset(16f, 21f)))
+                    path(listOf(Offset(8f, 21f), Offset(3f, 21f), Offset(3f, 16f)))
+                    line(8f, 9f, 16f, 9f); line(8f, 12f, 14f, 12f); line(8f, 15f, 16f, 15f)
                 }
                 MusicBoxIcon.DragHandle -> { listOf(7f, 12f, 17f).forEach { y -> circle(9f, y, 1.2f, true); circle(15f, y, 1.2f, true) } }
             }

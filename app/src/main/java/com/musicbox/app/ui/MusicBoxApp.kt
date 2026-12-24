@@ -4,9 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -42,6 +45,8 @@ import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
+import com.musicbox.app.ui.lyrics.LyricsActions
+import com.musicbox.app.ui.lyrics.LyricsScreen
 import com.musicbox.app.ui.navigation.AppBottomNavigation
 import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.navigation.Destination
@@ -63,6 +68,8 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     val state by viewModel.uiState.collectAsState()
     val playback by viewModel.playback.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
+    val lyrics by viewModel.lyrics.collectAsState()
+    val verseVisible by viewModel.verseVisible.collectAsState()
     val navigation = state.navigation
     val destination = navigation.destination
     val backgroundDestination = navigation.backgroundDestination
@@ -95,7 +102,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         if (playerSheet.targetOpen != open) playerSheet.settle(open)
     }
     BackHandler(enabled = destination == Destination.PLAYER) {
-        if (navigation.playerQueueVisible) viewModel.showPlayerQueue(false) else viewModel.collapseFullPlayer()
+        when {
+            navigation.playerLyricsVisible -> viewModel.showPlayerLyrics(false)
+            navigation.playerQueueVisible -> viewModel.showPlayerQueue(false)
+            else -> viewModel.collapseFullPlayer()
+        }
     }
 
     // Load the neighbouring covers ahead of a skip.
@@ -136,6 +147,15 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         clear = viewModel::clearQueue,
     )
 
+    val lyricsActions = LyricsActions(
+        toggleVerse = viewModel::toggleVerse,
+        open = { viewModel.showPlayerLyrics(true) },
+        close = { viewModel.showPlayerLyrics(false) },
+        retry = viewModel::retryLyrics,
+        shift = viewModel::shiftLyrics,
+        resetOffset = viewModel::resetLyricsOffset,
+    )
+
     // Shared by every screen, so an undo offer survives changing screen.
     val snackbarHostState = remember { SnackbarHostState() }
     val pendingUndo by viewModel.pendingUndo.collectAsState()
@@ -148,6 +168,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = !navigation.playerLyricsVisible,
         drawerContent = {
             PlaylistDrawer(
                 playlists = state.playlists,
@@ -241,6 +262,9 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             actions = playerActions,
                             isFavorite = state.favorites.any { it.id == playback.track?.id },
                             onFavorite = viewModel::toggleFavorite,
+                            lyrics = lyrics,
+                            verseVisible = verseVisible,
+                            lyricsActions = lyricsActions,
                             queueVisible = navigation.playerQueueVisible,
                             onQueueVisibleChange = viewModel::showPlayerQueue,
                             queueActions = queueActions.copy(
@@ -251,6 +275,23 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                 }
                 // Last, so that messages show over the full player too.
                 SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter))
+            }
+        }
+        AnimatedVisibility(
+            visible = navigation.playerLyricsVisible,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 8 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 8 },
+        ) {
+            playback.track?.let { track ->
+                LyricsScreen(
+                    track = track,
+                    lyrics = lyrics,
+                    position = player.position,
+                    isPlaying = playback.isPlaying,
+                    onToggle = player::togglePlayback,
+                    onSeek = player::seekTo,
+                    actions = lyricsActions,
+                )
             }
         }
     }

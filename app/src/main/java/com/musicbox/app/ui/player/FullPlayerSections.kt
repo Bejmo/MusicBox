@@ -36,30 +36,60 @@ import com.musicbox.app.player.RepeatMode
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.TransportButton
 import com.musicbox.app.ui.components.formatDuration
+import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
-internal fun TrackDetails(track: MusicTrack, isFavorite: Boolean, onFavorite: (MusicTrack) -> Unit) {
+internal fun TrackDetails(
+    track: MusicTrack,
+    isFavorite: Boolean,
+    onFavorite: (MusicTrack) -> Unit,
+    verseAvailable: Boolean,
+    verseVisible: Boolean,
+    lyricsActions: LyricsActions,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // One line for album and year leaves the cover more height.
         val release = listOfNotNull(track.album.ifBlank { null }, track.year?.toString()).joinToString(" · ")
         Text(release, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val tint = if (isFavorite) AppAccent else Color.LightGray
-        Row(
-            Modifier.padding(top = 8.dp).clip(CircleShape)
-                .background(if (isFavorite) AppAccent.copy(alpha = 0.22f) else AppSurface)
-                .clickable { onFavorite(track) }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MusicBoxIcon(MusicBoxIcon.Bookmark, tint = tint, active = isFavorite, size = 22.dp)
-            Text(if (isFavorite) "En favoritos" else "Añadir a favoritos", color = tint)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            DetailButton(
+                icon = MusicBoxIcon.Bookmark,
+                label = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+                active = isFavorite,
+                onClick = { onFavorite(track) },
+            )
+            DetailButton(
+                icon = MusicBoxIcon.Verse,
+                label = when {
+                    !verseAvailable -> "Esta canción no tiene letra sincronizada"
+                    verseVisible -> "Ocultar el verso actual"
+                    else -> "Mostrar el verso actual"
+                },
+                active = verseVisible && verseAvailable,
+                enabled = verseAvailable,
+                onClick = lyricsActions.toggleVerse,
+            )
+            DetailButton(MusicBoxIcon.Lyrics, "Ver la letra a pantalla completa", active = false, onClick = lyricsActions.open)
         }
+    }
+}
+
+@Composable
+private fun DetailButton(icon: MusicBoxIcon, label: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = if (active) AppAccent else Color.LightGray
+    Box(
+        Modifier.size(48.dp).clip(CircleShape)
+            .background(if (active) AppAccent.copy(alpha = 0.22f) else AppSurface)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = if (enabled) tint else tint.copy(alpha = 0.3f), active = active, size = 28.dp)
     }
 }
 

@@ -8,13 +8,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.musicbox.app.AppContainer
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.youtube.AudioFormat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +49,8 @@ data class NavigationState(
     val destination: Destination = Destination.LIBRARY,
     val destinationBeforePlayer: Destination = Destination.LIBRARY,
     val playerQueueVisible: Boolean = false,
+    /** Whole lyrics over the full player. */
+    val playerLyricsVisible: Boolean = false,
     val selectedPlaylist: MusicPlaylist? = null,
     val dialog: AppDialog? = null,
 ) {
@@ -66,10 +74,19 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val importer = container.importer
     private val downloadManager = container.downloads
     private val downloadSettings = container.downloadSettings
+    private val lyricsService = container.lyrics
+    private val lyricsSettings = container.lyricsSettings
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
     val downloadFormat = downloadSettings.format
+    val verseVisible = lyricsSettings.verseVisible
+
+    /** Lyrics of the current track. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lyrics = playback.map { it.track?.id }.distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(LyricsState()) else lyricsService.observe(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LyricsState())
 
     private val navigation = MutableStateFlow(NavigationState())
     private val playlistMoves = Mutex()
@@ -111,10 +128,13 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         it.copy(
             destination = it.destinationBeforePlayer.takeIf { d -> d != Destination.PLAYER } ?: Destination.LIBRARY,
             playerQueueVisible = false,
+            playerLyricsVisible = false,
         )
     }
 
     fun showPlayerQueue(visible: Boolean) = navigation.update { it.copy(playerQueueVisible = visible) }
+
+    fun showPlayerLyrics(visible: Boolean) = navigation.update { it.copy(playerLyricsVisible = visible) }
 
     fun showDialog(dialog: AppDialog) = navigation.update { it.copy(dialog = dialog) }
 
@@ -147,6 +167,23 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
 
+    // --- Lyrics ---
+
+    fun toggleVerse() = lyricsSettings.setVerseVisible(!verseVisible.value)
+
+    fun retryLyrics() {
+        playback.value.track?.let { lyricsService.request(it.id) }
+    }
+
+    fun shiftLyrics(deltaMs: Long) = withCurrentTrack { repository.shiftLyrics(it, deltaMs) }
+
+    fun resetLyricsOffset() = withCurrentTrack { repository.resetLyricsOffset(it) }
+
+    private fun withCurrentTrack(action: suspend (trackId: String) -> Unit) {
+        val trackId = playback.value.track?.id ?: return
+        viewModelScope.launch { action(trackId) }
+    }
+
     // --- Library ---
 
     fun importAudio(uri: Uri) {
@@ -158,7 +195,11 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun saveTrack(track: MusicTrack) {
-        viewModelScope.launch { repository.saveTrack(track) }
+        viewModelScope.launch {
+            repository.saveTrack(track)
+            // The new title or artist may find the lyrics that were missing.
+            lyricsService.request(track.id)
+        }
         dismissDialog()
     }
 
