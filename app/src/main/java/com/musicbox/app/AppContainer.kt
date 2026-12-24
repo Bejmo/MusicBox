@@ -1,6 +1,7 @@
 package com.musicbox.app
 
 import android.content.Context
+import com.musicbox.app.artwork.ArtworkPrefetcher
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
@@ -28,6 +29,10 @@ class AppContainer(private val context: Context) {
 
     val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao()) }
     private val network by lazy { NetworkMonitor(context) }
+    private val artworkPrefetcher by lazy {
+        ArtworkPrefetcher(context, repository.tracks, network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+            .also { it.start() }
+    }
     val lyrics by lazy {
         LyricsService(repository, LrcLibClient(), network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
@@ -47,5 +52,10 @@ class AppContainer(private val context: Context) {
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             onStarted = { DownloadService.start(context) },
         )
+    }
+
+    /** Starts storing the missing covers. Calling it again does nothing. */
+    fun prefetchArtwork() {
+        artworkPrefetcher
     }
 }

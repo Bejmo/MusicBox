@@ -90,3 +90,5 @@ Losing the connection pauses a playlist at the current track (`NetworkMonitor`) 
 ## Storage
 
 Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player and download preferences in `musicbox_player`.
+
+Covers from the network are downloaded once to `cacheDir/artwork` (`ArtworkStore`), which Android may empty when space runs low. `ArtworkPrefetcher` stores those of the whole library one at a time while there is a connection. `ArtworkLoader` decodes them to the size they are shown at and keeps the result in memory, with a limit on simultaneous loads.

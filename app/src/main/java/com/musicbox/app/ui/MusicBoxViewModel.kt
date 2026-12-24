@@ -98,6 +98,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, MusicBoxUiState())
 
     init {
+        container.prefetchArtwork()
         viewModelScope.launch {
             downloadManager.playlistSynced.collect { (playlist, refreshingId) ->
                 navigation.update {
