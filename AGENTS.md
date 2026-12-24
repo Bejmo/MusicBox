@@ -24,6 +24,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `artwork/` | Cover loading, caching, cropping and notification artwork |
 | `youtube/` | Link parsing, audio and playlist resolution; `attestation/` (PoToken), `sabr/` (streaming protocol) |
 | `download/` | Download queue, retry, playlist synchronization |
+| `lyrics/` | Lyrics search (LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
 | `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
 
@@ -41,6 +42,8 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Shuffle | `player/ShuffleCycle.kt` |
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |
 | Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |
+| Lyrics screen and current verse | `ui/lyrics/` |
+| Which lyrics are accepted for a track | `lyrics/LyricsMatcher.kt` |
 | Download behaviour | `download/` |
 
 ## Invariants

@@ -9,6 +9,9 @@ graph TD
     VM --> Repo[data: MusicLibraryRepository]
     VM --> DM[download: DownloadManager]
     VM --> Player
+    VM --> Lyrics[lyrics: LyricsService]
+    DM --> Lyrics
+    Lyrics --> Repo
     DM --> Sync[YouTubePlaylistSynchronizer]
     DM --> TD[TrackDownloader]
     Sync --> TD
@@ -64,6 +67,14 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
+## Lyrics
+
+`LyricsService` finds the lyrics of the tracks that lack them and stores them in `track_lyrics`, so they work offline. It searches after each download, when a track without lyrics stays as the current one for two seconds (waiting for a connection if needed), after a manual edit, and for every track without lyrics on "Actualizar metadatos". Stored lyrics are never replaced. A search that finds nothing is stored too and not repeated on playback for a week; one that fails is not stored, and never makes a download fail.
+
+`LrcLibClient` reads lrclib.net, which needs no key: the title, artist, album and duration are sent, one request at a time. `LyricsMatcher` cleans YouTube titles and rejects results of another artist, version (live, remix) or with more than 15 seconds of difference.
+
+`LyricsState` is what the UI shows. The full player has the current verse under the cover (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over the drawer content. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track and added to the position.
+
 ## Downloads
 
 `DownloadManager` runs one request at a time (a video or a playlist) and publishes `DownloadState`. `TrackDownloader` resolves the video (`YouTubeAudioResolver`, which mints a PoToken in a hidden WebView), then `DirectAudioDownloader` fetches it, through SABR when the resolver returns a SABR stream and with a plain HTTP request otherwise. A rejected attestation is retried once with a fresh token.
@@ -78,4 +89,4 @@ Losing the connection pauses a playlist at the current track (`NetworkMonitor`) 
 
 ## Storage
 
-Everything is private to the app: Room database `musicbox.db`, audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player and download preferences in `musicbox_player`.
+Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player and download preferences in `musicbox_player`.
