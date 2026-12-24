@@ -289,7 +289,7 @@ class LocalAudioPlayer(
         val old = current.track ?: return
         val track = refreshed.track ?: return
         val notificationChanged = old.title != track.title || old.artist != track.artist ||
-            old.album != track.album || old.artworkUri != track.artworkUri
+            old.album != track.album || old.year != track.year || old.artworkUri != track.artworkUri
         if (!notificationChanged || player.currentMediaItem?.mediaId != track.id) return
         // Same file, so playback goes on while the notification metadata changes.
         player.replaceMediaItem(player.currentMediaItemIndex, mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)))

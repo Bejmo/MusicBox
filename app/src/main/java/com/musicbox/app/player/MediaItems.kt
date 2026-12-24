@@ -16,6 +16,9 @@ internal fun mediaItemFor(track: MusicTrack, artworkData: ByteArray?, artworkUri
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
+                // The two lines that Android Auto shows. The subtitle only counts next to a display title.
+                .setDisplayTitle(track.title)
+                .setSubtitle(subtitleFor(track))
                 .setArtworkUri(if (artworkData == null) artworkUri else null)
                 .apply {
                     artworkData?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
@@ -23,6 +26,10 @@ internal fun mediaItemFor(track: MusicTrack, artworkData: ByteArray?, artworkUri
                 .build(),
         )
         .build()
+
+/** Artist, album and year in one line, without those that are unknown. */
+internal fun subtitleFor(track: MusicTrack): String =
+    listOfNotNull(track.artist.ifBlank { null }, track.album.ifBlank { null }, track.year?.toString()).joinToString(" · ")
 
 internal fun MediaItem.withArtwork(artworkData: ByteArray): MediaItem =
     buildUpon()
