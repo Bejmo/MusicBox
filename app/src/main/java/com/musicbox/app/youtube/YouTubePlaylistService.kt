@@ -295,7 +295,10 @@ class YouTubePlaylistService {
     }
 }
 
-/** Token of the next page of a listing, or null on the last one. */
+/**
+ * Token of the next page of a listing, or null on the last one. The songs and their token go inside a
+ * section; a token next to the sections loads recommended playlists instead.
+ */
 internal fun findPlaylistContinuation(value: Any?): String? = when (value) {
     is JSONObject -> {
         val item = value.optJSONObject("continuationItemRenderer") ?: value.optJSONObject("continuationItemViewModel")
@@ -306,8 +309,19 @@ internal fun findPlaylistContinuation(value: Any?): String? = when (value) {
             command,
             command?.optJSONObject("innertubeCommand")?.optJSONObject("continuationCommand"),
         ).mapNotNull { it?.optString("token") }.firstOrNull { it.isNotBlank() }
-            ?: value.keys().asSequence().firstNotNullOfOrNull { findPlaylistContinuation(value.opt(it)) }
+            ?: value.keys().asSequence().firstNotNullOfOrNull { key ->
+                val child = value.opt(key)
+                if (key == "sectionListRenderer") findInSections(child as? JSONObject) else findPlaylistContinuation(child)
+            }
     }
     is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findPlaylistContinuation(value.opt(it)) }
     else -> null
+}
+
+private fun findInSections(sectionList: JSONObject?): String? {
+    val sections = sectionList?.optJSONArray("contents") ?: return null
+    return (0 until sections.length()).asSequence()
+        .mapNotNull { sections.optJSONObject(it) }
+        .filterNot { it.has("continuationItemRenderer") || it.has("continuationItemViewModel") }
+        .firstNotNullOfOrNull { findPlaylistContinuation(it) }
 }

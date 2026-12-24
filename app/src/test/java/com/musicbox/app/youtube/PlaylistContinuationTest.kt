@@ -24,6 +24,16 @@ class PlaylistContinuationTest {
     }
 
     @Test
+    fun `token of the recommended playlists is ignored`() {
+        val more = """{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"%s"}}}}"""
+        fun page(songs: String) =
+            """{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[$songs]}},${more.format("recommended")}]}}"""
+
+        assertNull(token(page("""{"lockupViewModel":{}}""")))
+        assertEquals("next", token(page("""{"lockupViewModel":{}},${more.format("next")}""")))
+    }
+
+    @Test
     fun `last page has no token`() {
         assertNull(token("""{"contents":[{"lockupViewModel":{}}]}"""))
     }
