@@ -12,8 +12,8 @@ internal class PlayRequests(
 ) {
     suspend fun search(query: String): List<CarEntry> {
         val playlist = CarSearch.playlist(query, repository.playlists.first())
-            ?.let { CarEntry(CarNode.Songs(PlaybackSource.PLAYLIST, it.id), it.name) }
-        val songs = CarSearch.tracks(query, repository.tracks.first()).take(CarCatalog.PART_SIZE)
+            ?.let(CarCatalog::playlistEntry)
+        val songs = CarSearch.tracks(query, repository.tracks.first()).take(MAX_RESULTS)
             .map { CarCatalog.songEntry(it, PlaybackSource.LIBRARY, null) }
         return listOfNotNull(playlist) + songs
     }
@@ -42,5 +42,9 @@ internal class PlayRequests(
             playback.state.value.track == null -> play(CarNode.LIBRARY)
             !playback.state.value.isPlaying -> playback.togglePlayback()
         }
+    }
+
+    private companion object {
+        const val MAX_RESULTS = 200
     }
 }

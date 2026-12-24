@@ -91,6 +91,9 @@ class LocalAudioPlayer(
     /** Waits until the saved session is loaded. Commands that arrive with the process, like the widget's, need it. */
     suspend fun awaitRestored() = restorationComplete.await()
 
+    /** Starts the media session, which otherwise waits for the first song to play. */
+    suspend fun connectSession() = serviceConnection.ensureReady()
+
     // --- Playback commands ---
 
     fun playNow(track: MusicTrack, sourceType: String = PlaybackSource.LIBRARY, sourcePlaylistId: String? = null) {

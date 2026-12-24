@@ -69,9 +69,11 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 ## Android Auto
 
-There are no car screens to draw: Android Auto shows what `MusicPlaybackService`, a `MediaLibraryService`, lets it browse. `CarSessionCallback` answers it with `CarCatalog` (songs, favorites and playlists). `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list. Lists of more than 200 songs are split into folders, because Media3 cuts each answer at 256 KB.
+There are no car screens to draw: Android Auto shows what `CarBrowserService` lets it browse and search, and plays through the media session of `MusicPlaybackService`. `CarCatalog` has the library, the favorites and the playlists. `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list.
 
-Android Auto blocks the main thread while it waits for the root, so `onGetLibraryRoot` must answer without suspending. A song picked in the car is started by `LocalAudioPlayer`; `onSetMediaItems` then fails on purpose so that Media3 leaves the ExoPlayer items alone. `PlayRequests` does the same for voice searches, which also reach `MainActivity` from the phone's assistant.
+The two services are apart because a Media3 library service silently cuts each list at 256 KB, about 450 songs. `CarBrowserService` extends `MediaBrowserServiceCompat`, which leaves the sending to Android, in pieces and without that limit.
+
+`CarSessionCallback` answers the session. A song picked in the car is started by `LocalAudioPlayer`; `onSetMediaItems` then fails on purpose so that Media3 leaves the ExoPlayer items alone. `PlayRequests` does the same for voice searches, which also reach `MainActivity` from the phone's assistant.
 
 The shuffle, favorite and repeat buttons are only set while `CarConnection` reports a car, since the phone notification shares the session. Covers go through `CarArtworkProvider`, exported and read-only, because Android Auto only loads `content://` images.
 

@@ -15,11 +15,12 @@ internal sealed interface CarNode {
         override val id = "playlists"
     }
 
-    /** The songs of a source, or only its [part] when there are too many for one screen. */
-    data class Songs(val sourceType: String, val playlistId: String? = null, val part: Int? = null) : CarNode {
-        override val id = "songs/$sourceType/${part ?: ""}/${playlistId.orEmpty()}"
+    /** The songs of a source. */
+    data class Songs(val sourceType: String, val playlistId: String? = null) : CarNode {
+        override val id = "songs/$sourceType/${playlistId.orEmpty()}"
     }
 
+    /** A song and the list it is in, which is what plays after it. */
     data class Song(val sourceType: String, val playlistId: String?, val trackId: String) : CarNode {
         override val id = "song/$sourceType/$trackId/${playlistId.orEmpty()}"
     }
@@ -29,18 +30,14 @@ internal sealed interface CarNode {
         val FAVORITES = Songs(PlaybackSource.FAVORITES)
 
         /** Null if [id] was not made by a node. */
-        fun parse(id: String): CarNode? {
-            if (id == Root.id) return Root
-            if (id == Playlists.id) return Playlists
-            val fields = id.split("/", limit = 4)
-            if (fields.size != 4) return null
-            val (kind, sourceType, detail, playlist) = fields
-            val playlistId = playlist.ifEmpty { null }
-            return when (kind) {
-                "songs" -> Songs(sourceType, playlistId, detail.toIntOrNull())
-                "song" -> Song(sourceType, playlistId, detail)
-                else -> null
-            }
+        fun parse(id: String): CarNode? = when (id.substringBefore('/')) {
+            Root.id -> Root
+            Playlists.id -> Playlists
+            "songs" -> id.split("/", limit = 3).takeIf { it.size == 3 }
+                ?.let { (_, sourceType, playlistId) -> Songs(sourceType, playlistId.ifEmpty { null }) }
+            "song" -> id.split("/", limit = 4).takeIf { it.size == 4 }
+                ?.let { (_, sourceType, trackId, playlistId) -> Song(sourceType, playlistId.ifEmpty { null }, trackId) }
+            else -> null
         }
     }
 }
@@ -50,6 +47,5 @@ internal data class CarEntry(
     val node: CarNode,
     val title: String,
     val subtitle: String = "",
-    val album: String = "",
     val songCover: MusicTrack? = null,
 )

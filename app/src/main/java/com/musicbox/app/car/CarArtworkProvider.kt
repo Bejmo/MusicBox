@@ -52,7 +52,7 @@ class CarArtworkProvider : ContentProvider() {
             .scheme("content")
             .authority(AUTHORITY)
             .appendPath(track.id)
-            .appendQueryParameter("v", track.artworkUri.hashCode().toString())
+            .appendQueryParameter("v", track.artworkUri.hashCode().toUInt().toString(36))
             .build()
     }
 }

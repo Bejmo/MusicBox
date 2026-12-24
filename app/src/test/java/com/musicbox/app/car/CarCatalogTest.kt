@@ -22,23 +22,24 @@ class CarCatalogTest {
             CarNode.Root,
             CarNode.Playlists,
             CarNode.LIBRARY,
-            CarNode.Songs(PlaybackSource.PLAYLIST, "a/b", part = 3),
+            CarNode.Songs(PlaybackSource.PLAYLIST, "a/b"),
             CarNode.Song(PlaybackSource.PLAYLIST, playlist.id, "dQw4w9WgXcQ"),
             CarNode.Song(PlaybackSource.LIBRARY, null, "x"),
         )
         nodes.forEach { assertEquals(it, CarNode.parse(it.id)) }
         assertNull(CarNode.parse("dQw4w9WgXcQ"))
+        assertNull(CarNode.parse("song/LIBRARY"))
         assertNull(CarNode.parse(""))
     }
 
     @Test
-    fun `the root has songs, favorites and playlists`() = runBlocking {
+    fun `the root has library, favorites and playlists`() = runBlocking {
         val root = catalog(emptyList()).children(CarNode.Root)
-        assertEquals(listOf("Canciones", "Favoritas", "Playlists"), root.map { it.title })
+        assertEquals(listOf("Biblioteca", "Favoritas", "Playlists"), root.map { it.title })
     }
 
     @Test
-    fun `songs remember the list they were opened from`() = runBlocking {
+    fun `songs keep their order and the list they were opened from`() = runBlocking {
         val catalog = catalog(listOf(track("b"), track("a")))
         val list = catalog.children(CarNode.Playlists).single()
         assertEquals("Viaje", list.title)
@@ -49,17 +50,8 @@ class CarCatalogTest {
     }
 
     @Test
-    fun `long lists are split without losing songs`() = runBlocking {
-        val tracks = List(CarCatalog.PART_SIZE * 2 + 1) { track("t$it") }
-        val catalog = catalog(tracks)
-        val parts = catalog.children(CarNode.LIBRARY)
-        assertEquals(listOf("Canciones 1–200", "Canciones 201–400", "Canciones 401–401"), parts.map { it.title })
-        assertEquals(tracks.map { it.id }, parts.flatMap { catalog.children(it.node) }.map { (it.node as CarNode.Song).trackId })
-        assertEquals(parts[1], catalog.entry(parts[1].node))
-    }
-
-    @Test
-    fun `a deleted playlist is not found`() = runBlocking {
-        assertNull(catalog(emptyList()).entry(CarNode.Songs(PlaybackSource.PLAYLIST, "gone")))
+    fun `long lists are not split`() = runBlocking {
+        val tracks = List(2_000) { track("t$it") }
+        assertEquals(tracks.map { it.title }, catalog(tracks).children(CarNode.LIBRARY).map { it.title })
     }
 }

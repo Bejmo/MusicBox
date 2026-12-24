@@ -1,6 +1,7 @@
 package com.musicbox.app
 
 import android.content.Context
+import android.media.session.MediaSession
 import com.musicbox.app.artwork.ArtworkPrefetcher
 import com.musicbox.app.car.PlayRequests
 import com.musicbox.app.data.LocalAudioImporter
@@ -29,6 +30,7 @@ import com.musicbox.app.widget.WidgetSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 /** Process-wide dependencies, created on first use. */
@@ -57,6 +59,8 @@ class AppContainer(private val context: Context) {
             widget.follow(it)
         }
     }
+    /** Media session of the running MusicPlaybackService. */
+    val sessionToken = MutableStateFlow<MediaSession.Token?>(null)
     internal val playRequests by lazy { PlayRequests(player, repository) }
     val widgetSettings by lazy { WidgetSettings(context) }
     val widget by lazy {
