@@ -16,6 +16,7 @@ import com.musicbox.app.artwork.darkenForText
 import com.musicbox.app.artwork.dominantColor
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
+import com.musicbox.app.ui.components.cachedArtwork
 import com.musicbox.app.ui.theme.AppBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +31,12 @@ internal fun rememberCoverColor(track: MusicTrack): State<Color> {
     val key = ArtworkLoader.cacheKey(track, LARGE_ARTWORK_DECODE_DP)
     val target by produceState(coverColors.get(key) ?: AppBackground, key) {
         value = coverColors.get(key) ?: run {
-            val bitmap = ArtworkLoader.load(context, track, LARGE_ARTWORK_DECODE_DP)
+            val bitmap = cachedArtwork(track, LARGE_ARTWORK_DECODE_DP)
+                ?: ArtworkLoader.load(context, track, LARGE_ARTWORK_DECODE_DP)
+                ?: run {
+                    value = AppBackground
+                    ArtworkLoader.retry(context, track, LARGE_ARTWORK_DECODE_DP)
+                }
             val color = bitmap?.let { withContext(Dispatchers.Default) { colorOf(it) } }
             color?.also { coverColors.put(key, it) } ?: AppBackground
         }

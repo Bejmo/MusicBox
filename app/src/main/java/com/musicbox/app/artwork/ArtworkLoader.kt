@@ -8,7 +8,11 @@ import android.util.LruCache
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.youtube.YouTubeIds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/** Waits before each new attempt at a cover that could not be downloaded. */
+private val RETRY_DELAYS_MS = longArrayOf(2_000, 5_000, 15_000)
 
 /** In-app cover art: decoded to the requested size and cached in memory. */
 internal object ArtworkLoader {
@@ -35,10 +39,21 @@ internal object ArtworkLoader {
         }
     }
 
+    /** Tries again after a failed [load]. Only covers from the network can start working by themselves. */
+    suspend fun retry(context: Context, track: MusicTrack, sizeDp: Int): Bitmap? {
+        if (sourceUri(track)?.scheme !in setOf("http", "https")) return null
+        for (wait in RETRY_DELAYS_MS) {
+            delay(wait)
+            load(context, track, sizeDp)?.let { return it }
+        }
+        return null
+    }
+
+    private fun sourceUri(track: MusicTrack): Uri? = track.artworkUri?.let(Uri::parse)
+        ?: track.id.takeIf(YouTubeIds::isVideoId)?.let { Uri.parse(YouTubeIds.thumbnailUrl(it)) }
+
     private fun decode(context: Context, track: MusicTrack, sizeDp: Int): Bitmap? {
-        val uri = track.artworkUri?.let(Uri::parse)
-            ?: track.id.takeIf(YouTubeIds::isVideoId)?.let { Uri.parse(YouTubeIds.thumbnailUrl(it)) }
-            ?: return null
+        val uri = sourceUri(track) ?: return null
         val bytes = openArtworkStream(context, uri)?.use { it.readBytes() } ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

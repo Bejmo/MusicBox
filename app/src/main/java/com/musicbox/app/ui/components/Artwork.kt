@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,15 +31,25 @@ internal const val LARGE_ARTWORK_DECODE_DP = 640
 internal const val SMALL_ARTWORK_DECODE_DP = 192
 private const val LARGE_ARTWORK_MIN_DP = 100
 
+/** The cover in memory at [decodeDp] or, failing that, at the other size. */
+internal fun cachedArtwork(track: MusicTrack, decodeDp: Int): Bitmap? {
+    val otherDp = if (decodeDp == LARGE_ARTWORK_DECODE_DP) SMALL_ARTWORK_DECODE_DP else LARGE_ARTWORK_DECODE_DP
+    return ArtworkLoader.cached(ArtworkLoader.cacheKey(track, decodeDp))
+        ?: ArtworkLoader.cached(ArtworkLoader.cacheKey(track, otherDp))
+}
+
 @Composable
 internal fun Artwork(track: MusicTrack, sizeDp: Int) {
     val context = LocalContext.current
     val large = sizeDp > LARGE_ARTWORK_MIN_DP
     val decodeDp = if (large) LARGE_ARTWORK_DECODE_DP else SMALL_ARTWORK_DECODE_DP
     val cacheKey = ArtworkLoader.cacheKey(track, decodeDp)
-    val artwork by produceState(ArtworkLoader.cached(cacheKey), cacheKey) {
+    val artwork by produceState(cachedArtwork(track, decodeDp), cacheKey) {
         // A new key (edited cover) keeps the old image only until the new one is read.
-        value = ArtworkLoader.cached(cacheKey) ?: ArtworkLoader.load(context, track, decodeDp)
+        cachedArtwork(track, decodeDp)?.let { value = it }
+        val loaded = ArtworkLoader.load(context, track, decodeDp)
+        value = loaded ?: cachedArtwork(track, decodeDp)
+        if (loaded == null) ArtworkLoader.retry(context, track, decodeDp)?.let { value = it }
     }
     val artworkImage = remember(artwork) { artwork?.asImageBitmap() }
     Surface(
