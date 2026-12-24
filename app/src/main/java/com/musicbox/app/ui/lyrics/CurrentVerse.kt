@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,8 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.musicbox.app.lyrics.LyricLine
 import com.musicbox.app.lyrics.indexAt
+import com.musicbox.app.ui.theme.AppAccent
 import kotlinx.coroutines.flow.StateFlow
 
 /** Shown where nobody sings. */
@@ -31,7 +35,10 @@ internal fun rememberCurrentLine(lines: List<LyricLine>, offsetMs: Long, positio
     return remember(lines, offsetMs, positionMs) { derivedStateOf { lines.indexAt(positionMs.value + offsetMs) } }
 }
 
-/** Only the line that sounds, for the full player. */
+/** A long verse shrinks until it fits whole in the space given, instead of asking for more. */
+private val VERSE_SIZE = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 0.5.sp)
+
+/** Only the line that sounds, for the full player. Colored to tell it from the title. */
 @Composable
 internal fun CurrentVerse(lines: List<LyricLine>, offsetMs: Long, position: StateFlow<Long>, modifier: Modifier = Modifier) {
     val index by rememberCurrentLine(lines, offsetMs, position)
@@ -40,10 +47,12 @@ internal fun CurrentVerse(lines: List<LyricLine>, offsetMs: Long, position: Stat
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text,
-                style = MaterialTheme.typography.titleMedium,
+                autoSize = VERSE_SIZE,
+                // Relative to the size, so that smaller text also takes shorter lines.
+                style = MaterialTheme.typography.titleMedium.copy(lineHeight = 1.2.em),
+                color = AppAccent,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
