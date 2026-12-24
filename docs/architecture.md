@@ -67,6 +67,8 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
+When the song changes, `TrackList` jumps to its row and centers it, unless it was picked from that list or the list is in selection or reorder mode.
+
 ## Android Auto
 
 There are no car screens to draw: Android Auto shows what `CarBrowserService` lets it browse and search, and plays through the media session of `MusicPlaybackService`. `CarCatalog` has the library, the favorites and the playlists. `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list.

@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import com.musicbox.app.ui.components.BRIEF_MESSAGE_MS
 import com.musicbox.app.ui.components.FastScroller
 import com.musicbox.app.ui.components.OptionsDialog
 import com.musicbox.app.ui.components.ReorderHandle
+import com.musicbox.app.ui.components.center
 import com.musicbox.app.ui.components.rememberReorderState
 import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.theme.AppAccent
@@ -124,15 +126,35 @@ internal fun TrackList(
         TrackListOrganizer.visibleTracks(tracks, state.query, state.sort)
     }
     val groupedTracks = remember(visibleTracks, state.group) { TrackListOrganizer.groups(visibleTracks, state.group) }
+
+    // Saved, so that a song that changed while another screen was open is also followed on return.
+    var followedTrackId by rememberSaveable { mutableStateOf(currentTrackId) }
+    LaunchedEffect(currentTrackId, tracks.isEmpty()) {
+        if (tracks.isEmpty() || currentTrackId == followedTrackId) return@LaunchedEffect
+        // Restoring the last session is not a song change.
+        val changed = followedTrackId != null
+        followedTrackId = currentTrackId
+        if (!changed || currentTrackId == null || state.selectionMode || state.reorderMode) return@LaunchedEffect
+        val index = TrackListOrganizer.rowIndex(groupedTracks, currentTrackId) ?: return@LaunchedEffect
+        // The controls are the first item.
+        listState.center(index + 1, animate = false)
+    }
+
     val selectedIds = state.selectedIds.toSet()
     val selectedTracks = remember(tracks, selectedIds) { tracks.filter { it.id in selectedIds } }
     val allVisibleSelected = visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }
     val canRemove = mode == TrackListMode.LOCAL_PLAYLIST
 
+    /** The song is already in sight, so the list stays where it is. */
+    fun playRow(track: MusicTrack) {
+        followedTrackId = track.id
+        actions.play(track)
+    }
+
     fun rowActions(track: MusicTrack) = TrackRowActions(
-        click = { if (state.selectionMode) state.toggle(track.id) else actions.play(track) },
+        click = { if (state.selectionMode) state.toggle(track.id) else playRow(track) },
         longClick = { state.select(track.id) },
-        play = { actions.play(track) },
+        play = { playRow(track) },
         playNext = { actions.playNext(track) },
         enqueue = { actions.enqueue(track) },
         swipeEnqueue = {

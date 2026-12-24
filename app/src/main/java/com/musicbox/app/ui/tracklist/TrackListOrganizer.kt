@@ -48,4 +48,16 @@ internal object TrackListOrganizer {
         TrackGroup.ALBUM -> tracks.groupBy { it.album.ifBlank { "Álbum desconocido" } }.toList()
         TrackGroup.YEAR -> tracks.groupBy { it.year?.toString() ?: "Año desconocido" }.toList()
     }
+
+    /** Position of a track among the rows, where each titled group takes one more row. Null if it is not listed. */
+    fun rowIndex(groups: List<Pair<String, List<MusicTrack>>>, trackId: String): Int? {
+        var row = 0
+        groups.forEach { (title, tracks) ->
+            if (title.isNotBlank()) row++
+            val index = tracks.indexOfFirst { it.id == trackId }
+            if (index >= 0) return row + index
+            row += tracks.size
+        }
+        return null
+    }
 }

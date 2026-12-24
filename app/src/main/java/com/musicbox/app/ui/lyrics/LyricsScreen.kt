@@ -5,8 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +56,7 @@ import com.musicbox.app.lyrics.LyricsContent
 import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.TransportButton
+import com.musicbox.app.ui.components.center
 import com.musicbox.app.ui.player.drawCoverGradient
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.theme.AppAccent
@@ -191,15 +189,6 @@ private fun SyncedLyrics(
             }
         }
     }
-}
-
-/** Brings the line to the middle of the screen. */
-private suspend fun LazyListState.center(index: Int, animate: Boolean) {
-    fun distance(): Float? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-        ?.let { it.offset + it.size / 2f - (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f }
-    if (distance() == null) if (animate) animateScrollToItem(index) else scrollToItem(index)
-    val distance = distance() ?: return
-    if (animate) animateScrollBy(distance, tween(450)) else scrollBy(distance)
 }
 
 @Composable

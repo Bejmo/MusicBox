@@ -34,4 +34,14 @@ class TrackListOrganizerTest {
         assertEquals(listOf("Sol", "Álbum desconocido"), TrackListOrganizer.groups(tracks, TrackGroup.ALBUM).map { it.first })
         assertEquals(listOf(""), TrackListOrganizer.groups(tracks, TrackGroup.NONE).map { it.first })
     }
+
+    @Test
+    fun `row index counts the group titles`() {
+        val plain = TrackListOrganizer.groups(tracks, TrackGroup.NONE)
+        val grouped = TrackListOrganizer.groups(tracks, TrackGroup.ALBUM)
+        assertEquals(1, TrackListOrganizer.rowIndex(plain, "2"))
+        assertEquals(1, TrackListOrganizer.rowIndex(grouped, "1"))
+        assertEquals(3, TrackListOrganizer.rowIndex(grouped, "2"))
+        assertEquals(null, TrackListOrganizer.rowIndex(plain, "missing"))
+    }
 }
