@@ -77,6 +77,7 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
 
     /** Ends a drag at [velocity] pixels per second. After a skip it waits for the new track. */
     fun release(velocity: Float, skipping: Boolean) {
+        android.util.Log.d("SWIPE", "release ${width.toInt()} ${scroll.value}") // TEMP-SWIPE
         dragging = false
         releaseVelocity = -velocity / width
         if (!skipping) return settle()
@@ -93,6 +94,7 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
             return
         }
         outgoing = current
+        android.util.Log.d("SWIPE", "show ${width.toInt()} ${scroll.value}") // TEMP-SWIPE
         current = Slide(track, entryId, current.slot + if (backward) -1 else 1)
         if (!dragging) settle()
     }
@@ -138,6 +140,7 @@ internal fun SwipeableTrack(
     val scope = rememberCoroutineScope()
     val strip = remember { TrackStrip(Slide(track, entryId, slot = 0), scope) }
     val currentActions by rememberUpdatedState(actions)
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { strip.scroll.value }.collect { android.util.Log.d("SWIPE", "pos ${strip.width.toInt()} $it") } } // TEMP-SWIPE
     LaunchedEffect(entryId, track) {
         val backward = isBackwardChange(playback.thread.map { it.entryId }, playback.threadCursor, strip.current.entryId)
         strip.show(track, entryId, backward)

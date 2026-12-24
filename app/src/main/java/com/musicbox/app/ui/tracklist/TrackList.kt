@@ -80,7 +80,8 @@ internal fun TrackList(
     refreshMessage: String = "",
     emptyText: String = "Tus canciones descargadas aparecerán aquí",
 ) {
-    val state = rememberTrackListState(if (mode == TrackListMode.LOCAL_PLAYLIST) TrackSort.ORIGINAL else TrackSort.RECENT)
+    val isPlaylist = mode == TrackListMode.LOCAL_PLAYLIST || mode == TrackListMode.YOUTUBE_PLAYLIST
+    val state = rememberTrackListState(if (isPlaylist) TrackSort.ORIGINAL else TrackSort.RECENT)
     var sortDialog by remember { mutableStateOf(false) }
     var groupDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
