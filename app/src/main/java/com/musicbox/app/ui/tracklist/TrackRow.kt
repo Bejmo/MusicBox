@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,7 +69,7 @@ internal val TRACK_ROW_HEIGHT = 72.dp
 
 private val ROW_SHAPE = RoundedCornerShape(10.dp)
 
-/** One song. Swiping it left adds it to the queue. */
+/** One song. Swiping it right adds it to the queue. */
 @Composable
 internal fun TrackRow(
     track: MusicTrack,
@@ -94,15 +93,14 @@ internal fun TrackRow(
         label = "enqueue-swipe-${track.id}",
     )
     Box(modifier.fillMaxWidth()) {
-        if (visualOffsetPx < -with(LocalDensity.current) { 8.dp.toPx() }) {
+        if (visualOffsetPx > with(LocalDensity.current) { 8.dp.toPx() }) {
             Row(
                 Modifier.matchParentSize().clip(ROW_SHAPE).background(AppAccent.copy(alpha = 0.32f)).padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Añadir a la cola", color = AppAccent, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.size(12.dp))
                 MusicBoxIcon(MusicBoxIcon.Queue, tint = AppAccent)
+                Spacer(Modifier.size(12.dp))
+                Text("Añadir a la cola", color = AppAccent, style = MaterialTheme.typography.titleSmall)
             }
         }
         val highlight = when {
@@ -123,10 +121,10 @@ internal fun TrackRow(
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-maxSwipePx, 0f)
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(0f, maxSwipePx)
                         },
                         onDragEnd = {
-                            val shouldEnqueue = dragOffsetPx <= -enqueueThresholdPx
+                            val shouldEnqueue = dragOffsetPx >= enqueueThresholdPx
                             isSwiping = false
                             if (shouldEnqueue) currentActions.swipeEnqueue()
                         },
