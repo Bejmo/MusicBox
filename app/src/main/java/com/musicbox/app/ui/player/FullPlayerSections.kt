@@ -1,11 +1,13 @@
 package com.musicbox.app.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,12 +46,12 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 import kotlinx.coroutines.flow.StateFlow
 
-/** Two lines of verse and one of title. Scales with the text. */
-private val TITLE_SLOT_HEIGHT = 80.sp
+/** Room for the verse. Scales with the text. */
+private val VERSE_SLOT_HEIGHT = 48.sp
 
 /**
- * The title slot is as tall with the verse as without it, so that the cover above never moves:
- * the title gives up its second line while the verse is shown.
+ * Always as tall, whatever the title and with the verse or without it, so that neither the cover
+ * nor the buttons move. A title that does not fit in its line slides.
  */
 @Composable
 internal fun TrackDetails(
@@ -62,19 +64,16 @@ internal fun TrackDetails(
     verse: @Composable (Modifier) -> Unit,
 ) {
     val verseShown = verseVisible && verseAvailable
-    val titleSlotHeight = with(LocalDensity.current) { TITLE_SLOT_HEIGHT.toDp() }
+    val verseSlotHeight = with(LocalDensity.current) { VERSE_SLOT_HEIGHT.toDp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.fillMaxWidth().height(titleSlotHeight), verticalArrangement = Arrangement.Bottom) {
-            if (verseShown) verse(Modifier.fillMaxWidth().weight(1f))
-            Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = if (verseShown) 1 else 2, overflow = TextOverflow.Ellipsis)
-        }
+        Text(track.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().basicMarquee(), textAlign = TextAlign.Center, maxLines = 1)
         Text(track.artist, style = MaterialTheme.typography.titleMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // One line for album and year leaves the cover more height.
         val release = listOfNotNull(track.album.ifBlank { null }, track.year?.toString()).joinToString(" · ")
         Text(release, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DetailButton(
-                icon = MusicBoxIcon.Bookmark,
+                icon = MusicBoxIcon.Heart,
                 label = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
                 active = isFavorite,
                 onClick = { onFavorite(track) },
@@ -91,6 +90,9 @@ internal fun TrackDetails(
                 onClick = lyricsActions.toggleVerse,
             )
             DetailButton(MusicBoxIcon.Lyrics, "Ver la letra a pantalla completa", active = false, onClick = lyricsActions.open)
+        }
+        Box(Modifier.fillMaxWidth().height(verseSlotHeight)) {
+            if (verseShown) verse(Modifier.fillMaxSize())
         }
     }
 }

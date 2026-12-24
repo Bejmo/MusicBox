@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal enum class MusicBoxIcon {
-    Playlist, YouTubePlaylist, Bookmark, Star, Selection, Home, Library, Queue, Downloads,
+    Playlist, YouTubePlaylist, Heart, Star, Selection, Home, Library, Queue, Downloads,
     Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
     RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics,
 }
@@ -62,9 +62,18 @@ internal fun MusicBoxIcon(
                         circle(15.5f, 17f, 1.5f, fill = true)
                     }
                 }
-                MusicBoxIcon.Bookmark -> {
-                    val points = listOf(Offset(6f, 3f), Offset(18f, 3f), Offset(18f, 21f), Offset(12f, 17f), Offset(6f, 21f))
-                    path(points, closeShape = true, fill = active)
+                MusicBoxIcon.Heart -> {
+                    val shape = Path().apply {
+                        moveTo(12f, 20.5f)
+                        cubicTo(5f, 15.5f, 2.5f, 12f, 2.5f, 8.5f)
+                        cubicTo(2.5f, 5.5f, 4.7f, 3.5f, 7.3f, 3.5f)
+                        cubicTo(9.2f, 3.5f, 11f, 4.6f, 12f, 6.4f)
+                        cubicTo(13f, 4.6f, 14.8f, 3.5f, 16.7f, 3.5f)
+                        cubicTo(19.3f, 3.5f, 21.5f, 5.5f, 21.5f, 8.5f)
+                        cubicTo(21.5f, 12f, 19f, 15.5f, 12f, 20.5f)
+                        close()
+                    }
+                    drawPath(shape, tint, style = if (active) androidx.compose.ui.graphics.drawscope.Fill else Stroke(strokeWidth, join = StrokeJoin.Round))
                 }
                 MusicBoxIcon.Star -> {
                     val points = listOf(Offset(12f, 2.5f), Offset(14.9f, 8.5f), Offset(21.5f, 9.4f), Offset(16.7f, 14.1f), Offset(17.8f, 21f), Offset(12f, 17.7f), Offset(6.2f, 21f), Offset(7.3f, 14.1f), Offset(2.5f, 9.4f), Offset(9.1f, 8.5f))

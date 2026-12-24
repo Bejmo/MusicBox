@@ -68,7 +68,7 @@ internal fun PlaylistDrawer(
                 item(key = "drawer-favorites") {
                     val selected = destination == Destination.FAVORITES
                     DrawerEntry("Favoritos · $favoritesCount", selected, leadingIcon = {
-                        MusicBoxIcon(MusicBoxIcon.Bookmark, tint = if (selected) AppAccent else Color.LightGray, active = true)
+                        MusicBoxIcon(MusicBoxIcon.Heart, tint = if (selected) AppAccent else Color.LightGray, active = true)
                     }, onClick = actions.openFavorites)
                 }
             }
