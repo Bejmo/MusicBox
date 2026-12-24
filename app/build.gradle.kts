@@ -21,6 +21,14 @@ android {
         versionName = "1.0.0"
     }
 
+    buildTypes {
+        release {
+            // Same key as debug, so that it installs over earlier APKs without losing the library.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

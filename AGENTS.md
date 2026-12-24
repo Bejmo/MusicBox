@@ -13,6 +13,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Compile | `.\gradlew.bat compileDebugKotlin` |
 | Unit tests | `.\gradlew.bat testDebugUnitTest` |
 | Debug APK | `.\gradlew.bat assembleDebug` |
+| Release APK, the one to install (signed with the debug key) | `.\gradlew.bat assembleRelease` |
 | Lint | `.\gradlew.bat lintDebug` |
 
 ## Package map (`app/src/main/java/com/musicbox/app`)
