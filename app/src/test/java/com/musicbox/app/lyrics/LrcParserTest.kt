@@ -29,9 +29,9 @@ class LrcParserTest {
     }
 
     @Test
-    fun fallsBackToPlainWhenTheSyncedTextHasNoTimes() {
+    fun neverShowsTextWithoutTimes() {
         val stored = TrackLyrics("id", synced = "sin tiempos", plain = "texto", instrumental = false, checkedAt = 0)
-        assertEquals(LyricsContent.Plain("texto"), LyricsState.of("id", stored, searching = false).content)
+        assertEquals(LyricsContent.NotFound, LyricsState.of("id", stored, searching = false).content)
     }
 
     @Test
@@ -41,5 +41,6 @@ class LrcParserTest {
         assertEquals(LyricsContent.Unavailable, LyricsState.of("id", null, searching = false).content)
         assertEquals(LyricsContent.Searching, LyricsState.of("id", none, searching = true).content)
         assertTrue(!none.found)
+        assertTrue(!none.copy(plain = "texto").found)
     }
 }

@@ -12,11 +12,16 @@ import com.musicbox.app.download.DownloadSettings
 import com.musicbox.app.download.NetworkMonitor
 import com.musicbox.app.download.TrackDownloader
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
+import com.musicbox.app.lyrics.FoundLyrics
 import com.musicbox.app.lyrics.LrcLibClient
+import com.musicbox.app.lyrics.LyricsFinder
+import com.musicbox.app.lyrics.LyricsMatcher
 import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.lyrics.LyricsSettings
+import com.musicbox.app.lyrics.YouTubeMusicLyrics
 import com.musicbox.app.player.LocalAudioPlayer
 import com.musicbox.app.youtube.YouTubeAudioResolver
+import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistService
 import com.musicbox.app.widget.PlaybackWidgetUpdater
 import com.musicbox.app.widget.WidgetSettings
@@ -36,7 +41,13 @@ class AppContainer(private val context: Context) {
             .also { it.start() }
     }
     val lyrics by lazy {
-        LyricsService(repository, LrcLibClient(), network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        val youTubeMusic = YouTubeMusicLyrics()
+        val lrcLib = LrcLibClient()
+        val finder = LyricsFinder(
+            youTubeMusic = { track -> track.id.takeIf(YouTubeIds::isVideoId)?.let { youTubeMusic.find(it) }?.let(::FoundLyrics) },
+            lrcLib = { track -> lrcLib.find(LyricsMatcher.queries(track))?.let { FoundLyrics(it.synced) } },
+        )
+        LyricsService(repository, finder, network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
     val lyricsSettings by lazy { LyricsSettings(context) }
     val player by lazy {

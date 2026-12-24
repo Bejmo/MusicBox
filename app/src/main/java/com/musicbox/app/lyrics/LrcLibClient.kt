@@ -25,12 +25,10 @@ data class LrcLibRecord(
     val artistName: String = "",
     val duration: Double? = null,
     val instrumental: Boolean = false,
-    val plainLyrics: String? = null,
     val syncedLyrics: String? = null,
 ) {
-    val synced: String? get() = syncedLyrics?.takeIf { it.isNotBlank() }
-    val plain: String? get() = plainLyrics?.takeIf { it.isNotBlank() }
-    val hasContent: Boolean get() = instrumental || synced != null || plain != null
+    val synced: String? get() = syncedLyrics?.takeIf(LrcParser::hasVerses)
+    val hasContent: Boolean get() = instrumental || synced != null
 }
 
 /** Reads lyrics from lrclib.net. Requests go one at a time: callers must not overlap them. */
@@ -38,17 +36,13 @@ class LrcLibClient {
     private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
     private var lastRequestAt = 0L
 
-    /** Returns null when there are no lyrics; throws when the search could not be made. */
+    /** Returns null when there are no lyrics with times; throws when the search could not be made. */
     suspend fun find(queries: List<LyricsQuery>): LrcLibRecord? {
-        var unsynced: LrcLibRecord? = null
         queries.forEach { query ->
-            val record = get(query)?.takeIf { it.hasContent }
-            if (record != null && (record.synced != null || record.instrumental)) return record
-            val best = LyricsMatcher.choose(query, search(query))
-            if (best?.synced != null) return best
-            unsynced = unsynced ?: record ?: best
+            get(query)?.takeIf { it.hasContent }?.let { return it }
+            LyricsMatcher.choose(query, search(query))?.let { return it }
         }
-        return unsynced
+        return null
     }
 
     private suspend fun get(query: LyricsQuery): LrcLibRecord? {

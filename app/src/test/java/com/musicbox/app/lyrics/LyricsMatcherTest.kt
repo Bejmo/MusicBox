@@ -9,7 +9,7 @@ class LyricsMatcherTest {
     private val query = LyricsQuery("Cielo", "Ana Pérez", "", 200)
 
     private fun record(title: String = "Cielo", artist: String = "Ana Perez", seconds: Double = 200.0, synced: String? = "[00:01.00]a") =
-        LrcLibRecord(title, artist, seconds, plainLyrics = "a", syncedLyrics = synced)
+        LrcLibRecord(title, artist, seconds, syncedLyrics = synced)
 
     @Test
     fun cleansYouTubeTitles() {
@@ -62,7 +62,7 @@ class LyricsMatcherTest {
         val near = record(seconds = 202.0)
         assertEquals(near, LyricsMatcher.choose(query, listOf(plain, far, near)))
         assertEquals(far, LyricsMatcher.choose(query, listOf(plain, far)))
-        assertEquals(plain, LyricsMatcher.choose(query, listOf(plain)))
+        assertNull(LyricsMatcher.choose(query, listOf(plain, record(synced = "sin tiempos"))))
     }
 
     @Test
@@ -77,8 +77,8 @@ class LyricsMatcherTest {
         val body = """[{"id":1,"trackName":"Cielo","artistName":"Ana","albumName":null,"duration":200.5,"instrumental":false,""" +
             """"plainLyrics":"a","syncedLyrics":null},{"id":2,"trackName":"Mar","artistName":"Ana","duration":90,"instrumental":true}]"""
         val (first, second) = LrcLibClient.parseResults(body)
-        assertEquals("a", first.plain)
         assertNull(first.synced)
+        assertEquals(false, first.hasContent)
         assertEquals(true, second.hasContent)
     }
 }

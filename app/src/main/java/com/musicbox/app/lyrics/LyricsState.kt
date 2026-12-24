@@ -9,7 +9,6 @@ sealed interface LyricsContent {
     data object Unavailable : LyricsContent
     data object NotFound : LyricsContent
     data object Instrumental : LyricsContent
-    data class Plain(val text: String) : LyricsContent
     data class Synced(val lines: List<LyricLine>) : LyricsContent
 }
 
@@ -24,7 +23,6 @@ data class LyricsState(
             val lines = stored?.synced?.let(LrcParser::parse).orEmpty()
             val content = when {
                 lines.any { it.text.isNotEmpty() } -> LyricsContent.Synced(lines)
-                stored?.plain != null -> LyricsContent.Plain(stored.plain)
                 stored?.instrumental == true -> LyricsContent.Instrumental
                 searching -> LyricsContent.Searching
                 stored != null -> LyricsContent.NotFound

@@ -75,7 +75,9 @@ The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the proc
 
 ## Lyrics
 
-`LyricsService` finds the lyrics of the tracks that lack them and stores them in `track_lyrics`, so they work offline. It searches after each download, when a track without lyrics stays as the current one for two seconds (waiting for a connection if needed), after a manual edit, and for every track without lyrics on "Actualizar metadatos". Stored lyrics are never replaced. A search that finds nothing is stored too and not repeated on playback for a week; one that fails is not stored, and never makes a download fail.
+`LyricsService` finds the lyrics of the tracks that lack them and stores them in `track_lyrics`, so they work offline. It searches after each download, when a track without lyrics stays as the current one for two seconds (waiting for a connection if needed), after a manual edit, and for every track without lyrics on "Actualizar metadatos". Only lyrics with times are accepted. Opening the lyrics screen always searches again and replaces the stored ones if others are found, which also resets their offset. A search that finds nothing is stored too and not repeated on playback for a week; one that fails is not stored, and never makes a download fail.
+
+`LyricsFinder` asks the sources in order. `YouTubeMusicLyrics` goes first, for tracks that come from YouTube: it reads the lyrics tab of the exact video through the private API of YouTube Music, without a key. Music videos often have their text without times there, which counts as not found. If it fails, LRCLIB is asked only when there are no stored lyrics with times.
 
 `LrcLibClient` reads lrclib.net, which needs no key: the title, artist, album and duration are sent, one request at a time. `LyricsMatcher` cleans YouTube titles and rejects results of another artist, version (live, remix) or with more than 15 seconds of difference.
 

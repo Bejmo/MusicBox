@@ -19,6 +19,9 @@ object LrcParser {
         .sortedBy { it.timeMs }
         .toList()
 
+    /** Whether [lrc] has any text with a time. */
+    fun hasVerses(lrc: String): Boolean = parse(lrc).any { it.text.isNotEmpty() }
+
     private fun timeMs(match: MatchResult): Long {
         val (minutes, seconds, fraction) = match.destructured
         // "5", "50" and "500" are all half a second.

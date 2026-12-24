@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,13 +88,7 @@ internal fun LyricsScreen(
     val safeDrawing = WindowInsets.safeDrawing
     val synced = lyrics.content as? LyricsContent.Synced
     var adjusting by remember { mutableStateOf(false) }
-    val lines = remember(lyrics.content) {
-        when (val content = lyrics.content) {
-            is LyricsContent.Synced -> content.lines.map { it.text }
-            is LyricsContent.Plain -> content.text.lines()
-            else -> emptyList()
-        }
-    }
+    val lines = remember(synced) { synced?.lines?.map { it.text }.orEmpty() }
     val search = remember(track.id, lines) { LyricsSearchState(lines) }
     // Goes before the one that closes the lyrics.
     BackHandler(enabled = search.active) { search.close() }
@@ -117,10 +110,9 @@ internal fun LyricsScreen(
             key(track.id) {
                 when (val content = lyrics.content) {
                     is LyricsContent.Synced -> SyncedLyrics(content.lines, lyrics.offsetMs, position, search, onSeek)
-                    is LyricsContent.Plain -> PlainLyrics(lines, search)
                     LyricsContent.Searching -> Message("Buscando la letra…")
                     LyricsContent.Instrumental -> Message("Esta canción es instrumental")
-                    LyricsContent.NotFound -> Message("No se ha encontrado la letra de esta canción", actions.retry)
+                    LyricsContent.NotFound -> Message("No se ha encontrado letra con tiempos para esta canción", actions.retry)
                     LyricsContent.Unavailable -> Message("La letra aún no se ha podido buscar. Hace falta conexión a internet.", actions.retry)
                 }
             }
@@ -208,20 +200,6 @@ private suspend fun LazyListState.center(index: Int, animate: Boolean) {
     if (distance() == null) if (animate) animateScrollToItem(index) else scrollToItem(index)
     val distance = distance() ?: return
     if (animate) animateScrollBy(distance, tween(450)) else scrollBy(distance)
-}
-
-@Composable
-private fun PlainLyrics(lines: List<String>, search: LyricsSearchState) {
-    val listState = rememberLazyListState()
-    val found = search.currentLine
-    // The notice is the first item of the list.
-    LaunchedEffect(found) { if (found != null) listState.center(found + 1, animate = true) }
-    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
-        item {
-            Text("Letra sin sincronizar", style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.padding(bottom = 16.dp))
-        }
-        items(lines) { Text(highlightLyrics(it, search.query), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-    }
 }
 
 @Composable

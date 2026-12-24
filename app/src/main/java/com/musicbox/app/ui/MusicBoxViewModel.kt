@@ -135,7 +135,11 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun showPlayerQueue(visible: Boolean) = navigation.update { it.copy(playerQueueVisible = visible) }
 
-    fun showPlayerLyrics(visible: Boolean) = navigation.update { it.copy(playerLyricsVisible = visible) }
+    /** Opening them also looks for a newer version. */
+    fun showPlayerLyrics(visible: Boolean) {
+        navigation.update { it.copy(playerLyricsVisible = visible) }
+        if (visible) playback.value.track?.let { lyricsService.refresh(it.id) }
+    }
 
     fun showDialog(dialog: AppDialog) = navigation.update { it.copy(dialog = dialog) }
 
