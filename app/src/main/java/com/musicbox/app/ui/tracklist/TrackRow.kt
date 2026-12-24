@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
@@ -65,7 +66,7 @@ internal data class TrackRowActions(
 )
 
 /** Height of a row; dragging to reorder moves one position per row. */
-internal val TRACK_ROW_HEIGHT = 60.dp
+internal val TRACK_ROW_HEIGHT = 72.dp
 
 private val ROW_SHAPE = RoundedCornerShape(10.dp)
 
@@ -142,20 +143,20 @@ internal fun TrackRow(
             }
             reorderHandle?.invoke()
             Box {
-                key(track.id) { Artwork(track, 48) }
+                key(track.id) { Artwork(track, 60) }
                 if (isCurrent) PlayingIndicator(isPlaying, Modifier.matchParentSize())
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(
                     track.title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
                     color = if (isCurrent) AppAccent else Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = Color.Gray,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
