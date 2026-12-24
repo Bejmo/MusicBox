@@ -51,7 +51,7 @@ internal fun RefreshMetadataDialog(playlist: MusicPlaylist, onRefresh: () -> Uni
         onDismissRequest = onDismiss,
         title = { Text("Actualizar metadatos") },
         text = {
-            Text("Se volverán a leer de YouTube los datos de todas las canciones de «${playlist.name}». Los cambios que hayas hecho a mano en título, artista, álbum, año o carátula se perderán.")
+            Text("Se volverán a leer de YouTube los datos de todas las canciones de «${playlist.name}». Los cambios que hayas hecho a mano en título, artista, álbum, año o carátula se perderán. También se buscará la letra de las que no la tengan.")
         },
         confirmButton = { Button(onClick = onRefresh) { Text("Actualizar") } },
         dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
