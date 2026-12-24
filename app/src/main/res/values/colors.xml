@@ -1,3 +1,5 @@
 <resources>
     <color name="musicbox_launcher_background">#073D20</color>
+    <!-- Same as AppBackground in ui/theme/Theme.kt. -->
+    <color name="musicbox_background">#111112</color>
 </resources>
