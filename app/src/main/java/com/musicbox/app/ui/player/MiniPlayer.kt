@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.player.PlaybackState
+import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.TransportButton
@@ -45,7 +47,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Bar shown under the lists while something is loaded. Dragging it up opens the full player. */
 @Composable
-internal fun MiniPlayer(playback: PlaybackState, position: StateFlow<Long>, sheet: PlayerSheetState, actions: PlayerActions) {
+internal fun MiniPlayer(
+    playback: PlaybackState,
+    neighbors: TrackNeighbors?,
+    position: StateFlow<Long>,
+    sheet: PlayerSheetState,
+    actions: PlayerActions,
+) {
     val track = playback.track ?: return
     val dragThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val currentOnSettle by rememberUpdatedState(actions.settle)
@@ -71,17 +79,17 @@ internal fun MiniPlayer(playback: PlaybackState, position: StateFlow<Long>, shee
             .padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
             .background(AppSurface),
     ) {
-        TrackBar(playback, actions, Modifier.clickable(onClick = actions.open).padding(10.dp))
+        TrackBar(playback, neighbors, actions, Modifier.clickable(onClick = actions.open).padding(10.dp))
         ProgressLine(position, track.durationMs)
     }
 }
 
 /** Cover, title and transport buttons in one row, used folded and above the open queue. */
 @Composable
-internal fun TrackBar(playback: PlaybackState, actions: PlayerActions, modifier: Modifier = Modifier) {
+internal fun TrackBar(playback: PlaybackState, neighbors: TrackNeighbors?, actions: PlayerActions, modifier: Modifier = Modifier) {
     val controls = actions.withHaptics()
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SwipeableTrack(playback, controls, Modifier.weight(1f)) { track ->
+        SwipeableTrack(playback, neighbors, controls, Modifier.weight(1f).clipToBounds()) { track ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(track, 48)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

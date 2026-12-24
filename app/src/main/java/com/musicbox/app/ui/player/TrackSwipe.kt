@@ -20,17 +20,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
+import com.musicbox.app.player.TrackNeighbors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Longest wait for a skip to change the track; at the end of the queue it never does. */
 private const val SKIP_WAIT_MS = 300L
@@ -61,6 +63,8 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
         settleJob?.cancel()
         releaseVelocity = null
         dragging = true
+        // Already out of sight: its place is for the neighbour.
+        outgoing?.let { if (abs(it.slot - scroll.value) >= 1f) outgoing = null }
         dragStart = scroll.value
     }
 
@@ -93,6 +97,17 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
         if (!dragging) settle()
     }
 
+    /** What is in the strip: the current track and one at each side, ready to be dragged into view. */
+    fun slides(neighbors: TrackNeighbors?): List<Slide> {
+        val known = neighbors?.takeIf { it.entryId == current.entryId }
+        val sides = listOfNotNull(
+            known?.previous?.let { Slide(it, "", current.slot - 1) },
+            known?.next?.let { Slide(it, "", current.slot + 1) },
+        )
+        // While a track is still leaving, it keeps its place.
+        return listOfNotNull(outgoing) + sides.filter { it.slot != outgoing?.slot } + current
+    }
+
     private fun settle() {
         settleJob?.cancel()
         val velocity = releaseVelocity ?: scroll.velocity
@@ -105,12 +120,14 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
 }
 
 /**
- * Shows [content] for the current track. It follows horizontal swipes, which skip to the previous
- * or next one, and slides sideways whenever the track changes.
+ * Shows [content] for the current track. It follows horizontal swipes, which bring the previous or
+ * next one of [neighbors] into view and skip to it, and slides sideways whenever the track changes.
+ * It draws outside its bounds: clip it where something is next to it.
  */
 @Composable
 internal fun SwipeableTrack(
     playback: PlaybackState,
+    neighbors: TrackNeighbors?,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
     content: @Composable (MusicTrack) -> Unit,
@@ -126,7 +143,7 @@ internal fun SwipeableTrack(
         strip.show(track, entryId, backward)
     }
     Box(
-        modifier.clipToBounds().onSizeChanged { strip.width = it.width.coerceAtLeast(1).toFloat() }.draggable(
+        modifier.onSizeChanged { strip.width = it.width.coerceAtLeast(1).toFloat() }.draggable(
             state = rememberDraggableState(strip::dragBy),
             orientation = Orientation.Horizontal,
             onDragStarted = { strip.startDrag() },
@@ -142,11 +159,13 @@ internal fun SwipeableTrack(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        listOfNotNull(strip.outgoing, strip.current).forEach { slide ->
-            key(slide.slot, slide.entryId) {
+        strip.slides(neighbors).forEach { slide ->
+            // A neighbour keeps its key when it becomes the current track, so its cover is not built again.
+            key(slide.slot, slide.track.id) {
                 // Read in the layer, so a moving strip neither recomposes nor lays out again.
                 Box(
-                    Modifier.fillMaxWidth().graphicsLayer { translationX = (slide.slot - strip.scroll.value) * size.width },
+                    Modifier.fillMaxWidth().graphicsLayer { translationX = (slide.slot - strip.scroll.value) * size.width }
+                        .then(if (slide.slot == strip.current.slot) Modifier else Modifier.clearAndSetSemantics {}),
                     contentAlignment = Alignment.Center,
                 ) { content(slide.track) }
             }

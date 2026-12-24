@@ -452,11 +452,11 @@ class LocalAudioPlayer(
         shuffle.ensure(type, playlistId, sourceTracks, ShuffleCycle.consumedIds(state, sourceTracks, type, playlistId))
     }
 
-    /** Previous and next tracks, so their covers can be loaded before they are needed. */
-    suspend fun artworkNeighborTracks(): List<MusicTrack> {
+    /** Previous and next tracks, so their covers can be loaded and shown before they are needed. */
+    suspend fun trackNeighbors(): TrackNeighbors? {
         val current = mutableState.value
-        val currentTrack = current.track ?: return emptyList()
-        val entry = PlaybackQueue.current(current) ?: return emptyList()
+        val currentTrack = current.track ?: return null
+        val entry = PlaybackQueue.current(current) ?: return null
         val repeatAll = current.repeatMode == RepeatMode.ALL
 
         val previousTrack = current.thread.getOrNull(current.threadCursor - 1)?.track
@@ -464,19 +464,17 @@ class LocalAudioPlayer(
                 null
             } else {
                 val source = repository.sourceTracks(entry.sourceType, entry.sourcePlaylistId)
-                SourceOrder.previous(source, currentTrack.id, repeatAll)
+                SourceOrder.previous(source, currentTrack.id, repeatAll)?.takeIf { it.id != currentTrack.id }
             }
 
         // The same decision as the next button, so a shuffle pick matches what will play.
         val nextTrack = when (val step = planStep(naturalEnd = false)) {
             is NextStep.Queued -> step.item.track
-            is NextStep.FromSource -> step.item.track
+            is NextStep.FromSource -> step.item.track.takeIf { it.id != currentTrack.id }
             else -> null
         }
 
-        return listOfNotNull(previousTrack, nextTrack)
-            .filter { it.id != currentTrack.id }
-            .distinctBy { it.id }
+        return TrackNeighbors(entry.entryId, previousTrack, nextTrack)
     }
 
     // --- Engine ---

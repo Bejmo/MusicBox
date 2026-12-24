@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -85,7 +85,8 @@ internal fun LyricsScreen(
 ) {
     val coverColor = rememberCoverColor(track)
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
-    val navigationBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    // The navigation bar or the keyboard, whichever is taller. Read only while drawing, as it moves with the keyboard.
+    val safeDrawing = WindowInsets.safeDrawing
     val synced = lyrics.content as? LyricsContent.Synced
     var adjusting by remember { mutableStateOf(false) }
     val lines = remember(lyrics.content) {
@@ -100,7 +101,7 @@ internal fun LyricsScreen(
     BackHandler(enabled = search.active) { search.close() }
     Column(
         Modifier.fillMaxSize()
-            .drawBehind { drawCoverGradient(coverColor.value, statusBar.toFloat(), navigationBar.toFloat()) }
+            .drawBehind { drawCoverGradient(coverColor.value, statusBar.toFloat(), safeDrawing.getBottom(this).toFloat()) }
             // Keeps touches from reaching the player underneath.
             .pointerInput(Unit) {},
     ) {

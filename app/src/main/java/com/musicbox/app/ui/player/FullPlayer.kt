@@ -36,6 +36,7 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.lyrics.LyricsContent
 import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.player.PlaybackState
+import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.lyrics.CurrentVerse
@@ -57,6 +58,7 @@ private val ArtworkAlignment = BiasAlignment(horizontalBias = 0f, verticalBias =
 @Composable
 internal fun FullPlayer(
     playback: PlaybackState,
+    neighbors: TrackNeighbors?,
     position: StateFlow<Long>,
     sheet: PlayerSheetState,
     actions: PlayerActions,
@@ -131,10 +133,11 @@ internal fun FullPlayer(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // The cover takes whatever height the details and controls leave.
+            // The cover takes whatever height the details and controls leave. Not clipped, so that the
+            // covers slide up to the edges of the screen.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val artworkSize = min(min(maxWidth, maxHeight), MAX_ARTWORK_SIZE)
-                SwipeableTrack(playback, controls, Modifier.fillMaxSize()) { shown ->
+                SwipeableTrack(playback, neighbors, controls, Modifier.fillMaxSize()) { shown ->
                     Box(Modifier.fillMaxSize(), contentAlignment = ArtworkAlignment) { Artwork(shown, artworkSize.value.toInt()) }
                 }
             }
@@ -150,6 +153,7 @@ internal fun FullPlayer(
         if (queueShown) {
             TrackBar(
                 playback = playback,
+                neighbors = neighbors,
                 actions = actions,
                 modifier = Modifier.height(COMPACT_HEADER_HEIGHT)
                     .graphicsLayer { alpha = (queueSheet.progress * 2f - 1f).coerceIn(0f, 1f) }

@@ -32,9 +32,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -49,6 +51,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.player.SleepTimerMode
+import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.lyrics.LyricsActions
@@ -117,8 +120,10 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         }
     }
 
-    // Load the neighbouring covers ahead of a skip.
+    // Load the neighbouring covers ahead of a skip, and show them as soon as the current one is dragged.
+    var neighbors by remember { mutableStateOf<TrackNeighbors?>(null) }
     LaunchedEffect(
+        state.tracks,
         playback.track?.id,
         playback.queue,
         playback.thread,
@@ -128,7 +133,9 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     ) {
         // The next track goes first: it is the most likely to be shown.
         // Each size is cached apart: the mini player shows the small one and the full player the large one.
-        player.artworkNeighborTracks().asReversed().forEach {
+        val found = player.trackNeighbors()
+        neighbors = found
+        listOfNotNull(found?.next, found?.previous).forEach {
             ArtworkLoader.load(context, it, SMALL_ARTWORK_DECODE_DP)
             ArtworkLoader.load(context, it, LARGE_ARTWORK_DECODE_DP)
         }
@@ -253,14 +260,14 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     queueActions = queueActions,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                                     snackbarHostState = snackbarHostState,
-                                    footer = { MiniPlayer(playback, player.position, playerSheet, playerActions) },
+                                    footer = { MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions) },
                                 )
                             }
                         }
                     }
 
                     // List screens place the mini player above their own toolbar.
-                    if (!backgroundDestination.hasTrackList) MiniPlayer(playback, player.position, playerSheet, playerActions)
+                    if (!backgroundDestination.hasTrackList) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
 
                     AppBottomNavigation(
                         destination = backgroundDestination,
@@ -275,6 +282,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     PlayerSheet(playerSheet) {
                         FullPlayer(
                             playback = playback,
+                            neighbors = neighbors,
                             position = player.position,
                             sheet = playerSheet,
                             actions = playerActions,

@@ -10,6 +10,9 @@ data class QueuedTrack(
     val entryId: String = UUID.randomUUID().toString(),
 )
 
+/** What the previous and next buttons lead to from the entry [entryId]. Null where they do not change the track. */
+data class TrackNeighbors(val entryId: String, val previous: MusicTrack?, val next: MusicTrack?)
+
 enum class RepeatMode(val storageValue: Int) {
     OFF(0),
     ONE(1),
