@@ -34,8 +34,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Longest wait for a skip to change the track; at the end of the queue it never does. */
+/** Longest wait for a skip to change the track when it is not known what follows. */
 private const val SKIP_WAIT_MS = 300L
+
+/** The same once the neighbour is already in place: only a skip that fails goes back. */
+private const val NEIGHBOR_WAIT_MS = 1_000L
 
 /** The threshold is in widths: the default one would end the slide with a visible jump. */
 private val SLIDE_SPRING = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.0005f)
@@ -57,10 +60,13 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
     private var dragging = false
     private var dragStart = 0f
     private var releaseVelocity: Float? = null
-    private var settleJob: Job? = null
+    private var slideJob: Job? = null
+    private var slideTarget = first.slot
+    private var waitJob: Job? = null
 
     fun startDrag() {
-        settleJob?.cancel()
+        waitJob?.cancel()
+        slideJob?.cancel()
         releaseVelocity = null
         dragging = true
         // Already out of sight: its place is for the neighbour.
@@ -75,14 +81,20 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
     /** Pixels the finger has moved the strip; negative is to the left. */
     fun dragOffset(): Float = (dragStart - scroll.value) * width
 
-    /** Ends a drag at [velocity] pixels per second. After a skip it waits for the new track. */
-    fun release(velocity: Float, skipping: Boolean) {
-        android.util.Log.d("SWIPE", "release ${width.toInt()} ${scroll.value}") // TEMP-SWIPE
+    /**
+     * Ends a drag at [velocity] pixels per second. A skip slides on to the neighbour at once, without
+     * waiting for the player to change the track.
+     */
+    fun release(velocity: Float, skip: Skip?, neighbors: TrackNeighbors?) {
         dragging = false
         releaseVelocity = -velocity / width
-        if (!skipping) return settle()
-        settleJob = scope.launch {
-            delay(SKIP_WAIT_MS)
+        val known = neighbors?.takeIf { it.entryId == current.entryId }
+        val neighbor = if (skip == Skip.NEXT) known?.next else known?.previous
+        // Nothing on that side: the queue ends here.
+        if (skip == null || (known != null && neighbor == null)) return settle()
+        if (neighbor != null) slideTo(current.slot + if (skip == Skip.NEXT) 1 else -1)
+        waitJob = scope.launch {
+            delay(if (neighbor != null) NEIGHBOR_WAIT_MS else SKIP_WAIT_MS)
             releaseVelocity = null
             settle()
         }
@@ -94,7 +106,6 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
             return
         }
         outgoing = current
-        android.util.Log.d("SWIPE", "show ${width.toInt()} ${scroll.value}") // TEMP-SWIPE
         current = Slide(track, entryId, current.slot + if (backward) -1 else 1)
         if (!dragging) settle()
     }
@@ -111,11 +122,19 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
     }
 
     private fun settle() {
-        settleJob?.cancel()
+        waitJob?.cancel()
+        slideTo(current.slot)
+    }
+
+    private fun slideTo(slot: Int) {
+        // Already on its way there: starting again would hold it for a frame.
+        if (slideJob?.isActive == true && slideTarget == slot) return
+        slideJob?.cancel()
+        slideTarget = slot
         val velocity = releaseVelocity ?: scroll.velocity
         releaseVelocity = null
-        settleJob = scope.launch {
-            scroll.animateTo(current.slot.toFloat(), SLIDE_SPRING, velocity)
+        slideJob = scope.launch {
+            scroll.animateTo(slot.toFloat(), SLIDE_SPRING, velocity)
             outgoing = null
         }
     }
@@ -140,7 +159,6 @@ internal fun SwipeableTrack(
     val scope = rememberCoroutineScope()
     val strip = remember { TrackStrip(Slide(track, entryId, slot = 0), scope) }
     val currentActions by rememberUpdatedState(actions)
-    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { strip.scroll.value }.collect { android.util.Log.d("SWIPE", "pos ${strip.width.toInt()} $it") } } // TEMP-SWIPE
     LaunchedEffect(entryId, track) {
         val backward = isBackwardChange(playback.thread.map { it.entryId }, playback.threadCursor, strip.current.entryId)
         strip.show(track, entryId, backward)
@@ -152,7 +170,7 @@ internal fun SwipeableTrack(
             onDragStarted = { strip.startDrag() },
             onDragStopped = { velocity ->
                 val skip = swipeSkip(strip.dragOffset(), velocity, threshold)
-                strip.release(velocity, skipping = skip != null)
+                strip.release(velocity, skip, neighbors)
                 when (skip) {
                     Skip.NEXT -> currentActions.next()
                     Skip.PREVIOUS -> currentActions.previous()
