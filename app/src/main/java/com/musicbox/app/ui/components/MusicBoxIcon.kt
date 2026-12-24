@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,6 +45,9 @@ internal fun MusicBoxIcon(
             }
             fun circle(x: Float, y: Float, radius: Float, fill: Boolean = false) {
                 drawCircle(tint, radius, Offset(x, y), style = if (fill) androidx.compose.ui.graphics.drawscope.Fill else Stroke(strokeWidth))
+            }
+            fun arc(startAngle: Float, sweepAngle: Float) {
+                drawArc(tint, startAngle, sweepAngle, useCenter = false, topLeft = Offset(3f, 3f), size = Size(18f, 18f), style = Stroke(strokeWidth, cap = StrokeCap.Round))
             }
             when (icon) {
                 MusicBoxIcon.Playlist, MusicBoxIcon.YouTubePlaylist -> {
@@ -99,7 +103,12 @@ internal fun MusicBoxIcon(
                 MusicBoxIcon.More -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
                 MusicBoxIcon.Menu -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 20f, 18f) }
                 MusicBoxIcon.Timer -> { circle(12f, 13f, 8f); line(12f, 13f, 12f, 8f); line(12f, 13f, 16f, 15f); line(9f, 2.5f, 15f, 2.5f); line(12f, 2.5f, 12f, 5f) }
-                MusicBoxIcon.Refresh -> { path(listOf(Offset(20f, 8f), Offset(20f, 3f), Offset(15f, 3f))); path(listOf(Offset(20f, 4f), Offset(16.5f, 7.5f), Offset(13.5f, 6f), Offset(11f, 5.5f), Offset(6f, 7f), Offset(4f, 11f))); path(listOf(Offset(4f, 16f), Offset(4f, 21f), Offset(9f, 21f))); path(listOf(Offset(4f, 20f), Offset(7.5f, 16.5f), Offset(11f, 18f), Offset(14f, 18.5f), Offset(18f, 17f), Offset(20f, 13f))) }
+                MusicBoxIcon.Refresh -> {
+                    arc(180f, 137f); path(listOf(Offset(18.6f, 5.9f), Offset(21f, 8f)))
+                    path(listOf(Offset(21f, 3f), Offset(21f, 8f), Offset(16f, 8f)))
+                    arc(0f, 137f); path(listOf(Offset(5.4f, 18.1f), Offset(3f, 16f)))
+                    path(listOf(Offset(3f, 21f), Offset(3f, 16f), Offset(8f, 16f)))
+                }
                 MusicBoxIcon.Previous -> { path(listOf(Offset(19f, 5f), Offset(9f, 12f), Offset(19f, 19f)), closeShape = true, fill = true); line(5f, 5f, 5f, 19f) }
                 MusicBoxIcon.Next -> { path(listOf(Offset(5f, 5f), Offset(15f, 12f), Offset(5f, 19f)), closeShape = true, fill = true); line(19f, 5f, 19f, 19f) }
                 MusicBoxIcon.Play -> path(listOf(Offset(8f, 4f), Offset(19f, 12f), Offset(8f, 20f)), closeShape = true, fill = true)
