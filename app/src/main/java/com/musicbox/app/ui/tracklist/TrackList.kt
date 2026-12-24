@@ -49,12 +49,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.ui.components.BRIEF_MESSAGE_MS
 import com.musicbox.app.ui.components.FastScroller
 import com.musicbox.app.ui.components.OptionsDialog
 import com.musicbox.app.ui.components.ReorderHandle
 import com.musicbox.app.ui.components.rememberReorderState
+import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.DestructiveRed
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The list screen shared by library, favorites and playlists, with search, sort and selection. */
@@ -102,8 +105,14 @@ internal fun TrackList(
     BackHandler(enabled = screenActive && state.selectionMode) { state.clearSelection() }
     LaunchedEffect(refreshMessage) {
         if (refreshMessage.isNotBlank()) {
-            snackbarHostState.showSnackbar(refreshMessage)
+            snackbarHostState.showBriefMessage(refreshMessage)
             actions.refreshMessageShown()
+        }
+    }
+    LaunchedEffect(state.actionMessage) {
+        if (state.actionMessage.isNotBlank()) {
+            delay(BRIEF_MESSAGE_MS)
+            state.actionMessage = ""
         }
     }
     LaunchedEffect(state.sort, state.group, state.query, state.selectionMode) {
@@ -127,7 +136,7 @@ internal fun TrackList(
         enqueue = { actions.enqueue(track) },
         swipeEnqueue = {
             actions.enqueue(track)
-            scope.launch { snackbarHostState.showSnackbar("Añadida a la cola") }
+            scope.launch { snackbarHostState.showBriefMessage("Añadida a la cola") }
         },
         edit = { actions.edit(track) },
         removeFromPlaylist = if (canRemove) ({ actions.removeFromPlaylist(listOf(track)) }) else null,
@@ -278,7 +287,7 @@ internal fun TrackList(
                 },
                 onToggleReorder = {
                     if (state.toggleReorderMode()) {
-                        scope.launch { snackbarHostState.showSnackbar("Mantén pulsada el asa y arrastra para reordenar") }
+                        scope.launch { snackbarHostState.showBriefMessage("Mantén pulsada el asa y arrastra para reordenar") }
                     }
                 },
                 onToggleSearch = state::toggleSearch,
