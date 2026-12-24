@@ -15,6 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.ui.components.MusicBoxIcon
@@ -61,7 +65,8 @@ internal fun AppTopBar(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (refreshing) AppSurface.copy(alpha = 0.5f) else AppSurface,
-                modifier = Modifier.clickable(enabled = !refreshing, onClick = onRefresh),
+                modifier = Modifier.clickable(enabled = !refreshing, onClick = onRefresh)
+                    .semantics { contentDescription = "Actualizar playlist"; role = Role.Button },
             ) {
                 Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     MusicBoxIcon(MusicBoxIcon.Refresh, tint = if (refreshing) Color.Gray else Color.White)

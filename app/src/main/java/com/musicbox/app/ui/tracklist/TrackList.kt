@@ -271,7 +271,6 @@ internal fun TrackList(
             TrackListToolbar(
                 mode = mode,
                 reorderMode = state.reorderMode,
-                refreshEnabled = refreshEnabled,
                 actions = actions,
                 onSelect = {
                     state.clearSelection()
