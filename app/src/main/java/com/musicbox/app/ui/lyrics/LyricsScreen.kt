@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.lyrics
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -13,17 +14,17 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,6 +82,16 @@ internal fun LyricsScreen(
     val coverColor = rememberCoverColor(track)
     val synced = lyrics.content as? LyricsContent.Synced
     var adjusting by remember { mutableStateOf(false) }
+    val lines = remember(lyrics.content) {
+        when (val content = lyrics.content) {
+            is LyricsContent.Synced -> content.lines.map { it.text }
+            is LyricsContent.Plain -> content.text.lines()
+            else -> emptyList()
+        }
+    }
+    val search = remember(track.id, lines) { LyricsSearchState(lines) }
+    // Goes before the one that closes the lyrics.
+    BackHandler(enabled = search.active) { search.close() }
     Column(
         Modifier.fillMaxSize()
             .drawBehind { drawRect(Brush.verticalGradient(listOf(coverColor.value, AppBackground))) }
@@ -99,8 +110,8 @@ internal fun LyricsScreen(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             key(track.id) {
                 when (val content = lyrics.content) {
-                    is LyricsContent.Synced -> SyncedLyrics(content.lines, lyrics.offsetMs, position, onSeek)
-                    is LyricsContent.Plain -> PlainLyrics(content.text)
+                    is LyricsContent.Synced -> SyncedLyrics(content.lines, lyrics.offsetMs, position, search, onSeek)
+                    is LyricsContent.Plain -> PlainLyrics(lines, search)
                     LyricsContent.Searching -> Message("Buscando la letra…")
                     LyricsContent.Instrumental -> Message("Esta canción es instrumental")
                     LyricsContent.NotFound -> Message("No se ha encontrado la letra de esta canción", actions.retry)
@@ -108,19 +119,38 @@ internal fun LyricsScreen(
                 }
             }
         }
-        Box(
-            Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp).size(64.dp).clip(CircleShape)
-                .background(AppAccent).clickable(onClick = onToggle)
-                .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
-            contentAlignment = Alignment.Center,
+        if (search.active) LyricsSearchBar(search)
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, size = 30.dp)
+            // As wide as the search button, to keep the play button in the middle.
+            Spacer(Modifier.size(58.dp))
+            Box(
+                Modifier.size(64.dp).clip(CircleShape).background(AppAccent).clickable(onClick = onToggle)
+                    .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, size = 30.dp)
+            }
+            if (lines.isNotEmpty()) {
+                TransportButton(MusicBoxIcon.Search, "Buscar en la letra") { if (search.active) search.close() else search.open() }
+            } else {
+                Spacer(Modifier.size(58.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LyricLine>, offsetMs: Long, position: StateFlow<Long>, onSeek: (Long) -> Unit) {
+private fun SyncedLyrics(
+    lines: List<LyricLine>,
+    offsetMs: Long,
+    position: StateFlow<Long>,
+    search: LyricsSearchState,
+    onSeek: (Long) -> Unit,
+) {
     val current by rememberCurrentLine(lines, offsetMs, position)
     val listState = rememberLazyListState()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
@@ -136,8 +166,10 @@ private fun SyncedLyrics(lines: List<LyricLine>, offsetMs: Long, position: State
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight
-        LaunchedEffect(current, following, height) {
-            if (!following) return@LaunchedEffect
+        val found = search.currentLine
+        LaunchedEffect(found, height) { if (found != null) listState.center(found, animate = true) }
+        LaunchedEffect(current, following, height, search.active) {
+            if (!following || search.active) return@LaunchedEffect
             listState.center(current.coerceAtLeast(0), animate = placed)
             placed = true
         }
@@ -146,13 +178,14 @@ private fun SyncedLyrics(lines: List<LyricLine>, offsetMs: Long, position: State
             itemsIndexed(lines) { index, line ->
                 val color by animateColorAsState(if (index == current) Color.White else DimmedLine, tween(250), label = "lyric-line")
                 Text(
-                    line.text.ifEmpty { GAP_TEXT },
+                    highlightLyrics(line.text.ifEmpty { GAP_TEXT }, search.query),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = color,
                     modifier = Modifier.fillMaxWidth()
                         .clickable(onClickLabel = "Ir a este verso") {
                             following = true
+                            search.close()
                             onSeek((line.timeMs - offsetMs).coerceAtLeast(0L))
                         }
                         .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -162,19 +195,26 @@ private fun SyncedLyrics(lines: List<LyricLine>, offsetMs: Long, position: State
     }
 }
 
-/** Offsets are measured from the end of the top padding, which is the middle of the screen. */
+/** Brings the line to the middle of the screen. */
 private suspend fun LazyListState.center(index: Int, animate: Boolean) {
-    fun distance(): Float? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let { it.offset + it.size / 2f }
+    fun distance(): Float? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        ?.let { it.offset + it.size / 2f - (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f }
     if (distance() == null) if (animate) animateScrollToItem(index) else scrollToItem(index)
     val distance = distance() ?: return
     if (animate) animateScrollBy(distance, tween(450)) else scrollBy(distance)
 }
 
 @Composable
-private fun PlainLyrics(text: String) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text("Letra sin sincronizar", style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.padding(bottom = 16.dp))
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+private fun PlainLyrics(lines: List<String>, search: LyricsSearchState) {
+    val listState = rememberLazyListState()
+    val found = search.currentLine
+    // The notice is the first item of the list.
+    LaunchedEffect(found) { if (found != null) listState.center(found + 1, animate = true) }
+    LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+        item {
+            Text("Letra sin sincronizar", style = MaterialTheme.typography.bodyMedium, color = Color.LightGray, modifier = Modifier.padding(bottom = 16.dp))
+        }
+        items(lines) { Text(highlightLyrics(it, search.query), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
     }
 }
 

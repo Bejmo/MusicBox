@@ -73,7 +73,7 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `LrcLibClient` reads lrclib.net, which needs no key: the title, artist, album and duration are sent, one request at a time. `LyricsMatcher` cleans YouTube titles and rejects results of another artist, version (live, remix) or with more than 15 seconds of difference.
 
-`LyricsState` is what the UI shows. The full player has the current verse under the cover (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over the drawer content. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track and added to the position.
+`LyricsState` is what the UI shows. The full player has the current verse above the seek bar (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over the drawer content. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track and added to the position. `LyricsScreen` can also search text in the lyrics (`findLyrics`, ignoring case and accents); it stops following the song meanwhile.
 
 ## Downloads
 
