@@ -35,6 +35,8 @@ internal class CarSessionCallback(
         return Futures.immediateFuture(
             MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(commands)
+                // By default, controllers that Android does not trust could not even play. SessionPlayer sets the limits.
+                .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
                 .build(),
         )
     }
