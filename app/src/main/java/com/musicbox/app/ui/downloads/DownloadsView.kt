@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.download.DownloadQueueItem
 import com.musicbox.app.download.DownloadState
+import com.musicbox.app.download.formatRemainingTime
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
@@ -44,6 +45,13 @@ internal fun DownloadsView(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
         )
+        state.remainingMs?.let {
+            Text(
+                "Tiempo restante aproximado: ${formatRemainingTime(it)}",
+                color = Color.LightGray,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+            )
+        }
         Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
             Spacer(Modifier.size(8.dp))

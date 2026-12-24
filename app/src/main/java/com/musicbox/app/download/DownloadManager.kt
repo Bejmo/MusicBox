@@ -1,5 +1,6 @@
 package com.musicbox.app.download
 
+import android.os.SystemClock
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
@@ -31,6 +32,8 @@ data class DownloadState(
     /** Tracks of the running request already dealt with, failed ones included, out of [totalCount]. */
     val finishedCount: Int = 0,
     val totalCount: Int = 0,
+    /** Approximate time left; null while it cannot be told. */
+    val remainingMs: Long? = null,
 ) {
     val pendingCount: Int get() = items.count { it.error == null }
     val retryableCount: Int get() = items.count { it.canRetry }
@@ -58,6 +61,7 @@ class DownloadManager(
     val playlistSynced = mutablePlaylistSynced.asSharedFlow()
 
     private val lastProgressUpdates = ConcurrentHashMap<String, Long>()
+    private val remainingTime = RemainingTimeEstimator()
     private var job: Job? = null
     private var cancelMessage = ""
 
@@ -102,6 +106,7 @@ class DownloadManager(
                 refreshingPlaylistId = refreshingId,
                 finishedCount = 0,
                 totalCount = 0,
+                remainingMs = null,
             )
         }
         onStarted()
@@ -119,7 +124,7 @@ class DownloadManager(
                 throw error
             } finally {
                 lastProgressUpdates.clear()
-                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null, refreshProgress = "") }
+                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null, refreshProgress = "", remainingMs = null) }
             }
         }
     }
@@ -229,9 +234,12 @@ class DownloadManager(
         if (refreshingId != null) mutableState.update { it.copy(refreshMessage = message) }
     }
 
-    private fun queue(items: List<DownloadQueueItem>) = mutableState.update { state ->
-        val ids = items.map { it.id }.toSet()
-        state.copy(items = state.items.filterNot { it.id in ids } + items, totalCount = state.totalCount + items.size)
+    private fun queue(items: List<DownloadQueueItem>) {
+        remainingTime.start(SystemClock.elapsedRealtime())
+        mutableState.update { state ->
+            val ids = items.map { it.id }.toSet()
+            state.copy(items = state.items.filterNot { it.id in ids } + items, totalCount = state.totalCount + items.size)
+        }
     }
 
     private fun updateItem(id: String, transform: (DownloadQueueItem) -> DownloadQueueItem) = mutableState.update { state ->
@@ -247,7 +255,14 @@ class DownloadManager(
                 unavailable = error is VideoUnavailableException,
             )
         }
-        mutableState.update { it.copy(finishedCount = it.finishedCount + 1) }
+        trackFinished(downloaded = false)
+    }
+
+    private fun trackFinished(downloaded: Boolean) {
+        remainingTime.trackFinished(SystemClock.elapsedRealtime(), downloaded)
+        mutableState.update {
+            it.copy(finishedCount = it.finishedCount + 1, remainingMs = remainingTime.remainingMs(it.pendingCount))
+        }
     }
 
     private fun reportProgress(id: String, downloaded: Long, total: Long) {
@@ -261,8 +276,9 @@ class DownloadManager(
 
     private fun complete(id: String) {
         mutableState.update { state ->
-            state.copy(items = state.items.filterNot { it.id == id }, finishedCount = state.finishedCount + 1)
+            state.copy(items = state.items.filterNot { it.id == id })
         }
+        trackFinished(downloaded = true)
         lastProgressUpdates.remove(id)
     }
 }

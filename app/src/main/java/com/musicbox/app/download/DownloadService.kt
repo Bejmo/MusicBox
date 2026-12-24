@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Keeps the process awake while [DownloadManager] works and shows its progress. It downloads nothing itself. */
@@ -43,7 +42,7 @@ class DownloadService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification(shown.finishedCount, shown.totalCount),
+            notification(shown),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
         wakeLock = getSystemService(PowerManager::class.java)
@@ -51,10 +50,11 @@ class DownloadService : Service() {
             .apply { acquire(MAX_RUN_MS) }
         scope.launch {
             downloads.state
-                .map { Triple(it.isDownloading, it.finishedCount, it.totalCount) }
-                .distinctUntilChanged()
-                .collect { (active, finished, total) ->
-                    if (active) notifications.notify(NOTIFICATION_ID, notification(finished, total)) else stopSelf()
+                .distinctUntilChanged { old, new ->
+                    old.isDownloading == new.isDownloading && old.finishedCount == new.finishedCount && old.totalCount == new.totalCount
+                }
+                .collect { state ->
+                    if (state.isDownloading) notifications.notify(NOTIFICATION_ID, notification(state)) else stopSelf()
                 }
         }
     }
@@ -76,7 +76,10 @@ class DownloadService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(finished: Int, total: Int): Notification {
+    private fun notification(state: DownloadState): Notification {
+        val finished = state.finishedCount
+        val total = state.totalCount
+        val remaining = state.remainingMs?.let { " · ${formatRemainingTime(it)}" }.orEmpty()
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PENDING_INTENT_FLAGS)
         val cancel = PendingIntent.getService(
             this,
@@ -87,7 +90,7 @@ class DownloadService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notification)
             .setContentTitle("Descargando música")
-            .setContentText(if (total > 0) "$finished de $total canciones" else "Preparando la lista…")
+            .setContentText(if (total > 0) "$finished de $total canciones$remaining" else "Preparando la lista…")
             .setProgress(total, finished, total == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
