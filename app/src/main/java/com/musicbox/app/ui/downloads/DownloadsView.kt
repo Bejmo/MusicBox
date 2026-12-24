@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,10 +32,15 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 
 @Composable
-internal fun DownloadsView(state: DownloadState, onDownload: () -> Unit) {
+internal fun DownloadsView(
+    state: DownloadState,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onRetryFailed: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Text(
-            if (state.isDownloading) "Descargas · ${state.items.size} pendientes" else "Descargas",
+            if (state.isDownloading) "Descargas · ${state.pendingCount} pendientes" else "Descargas",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
         )
@@ -42,6 +48,16 @@ internal fun DownloadsView(state: DownloadState, onDownload: () -> Unit) {
             MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
             Spacer(Modifier.size(8.dp))
             Text("Descargar de YouTube")
+        }
+        val retryable = state.retryableCount
+        if (state.isDownloading) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Cancelar descarga")
+            }
+        } else if (retryable > 0) {
+            OutlinedButton(onClick = onRetryFailed, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Reintentar fallidas ($retryable)")
+            }
         }
         if (state.items.isEmpty()) {
             Column(
@@ -77,11 +93,17 @@ private fun DownloadCard(item: DownloadQueueItem) {
             if (item.artist.isNotBlank()) Text(item.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.error ?: item.status, color = if (item.error != null) MaterialTheme.colorScheme.error else Color.LightGray,
+                val text = when {
+                    item.unavailable -> "No disponible · ${item.error}"
+                    item.error != null -> "Error · ${item.error}"
+                    else -> item.status
+                }
+                Text(text, color = if (item.canRetry) MaterialTheme.colorScheme.error else Color.LightGray,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 item.progress?.let { Text("${(it * 100).toInt()}%", style = MaterialTheme.typography.bodySmall) }
             }
             val progress = item.progress
+            if (item.error != null) return@Column
             if (progress == null) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = AppAccent)
             } else {

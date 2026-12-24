@@ -1,5 +1,9 @@
 package com.musicbox.app.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +30,19 @@ internal fun AppDialogs(
     val dismiss = viewModel::dismissDialog
     when (val dialog = state.navigation.dialog) {
         null -> Unit
-        is AppDialog.Download -> DownloadDialog(dialog.initialUrl, downloads, onDownload = { viewModel.download(it) }, onDismiss = dismiss)
+        is AppDialog.Download -> {
+            // The download runs with or without the permission; it only decides if the progress is shown.
+            val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            DownloadDialog(
+                dialog.initialUrl,
+                downloads,
+                onDownload = {
+                    if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    viewModel.download(it)
+                },
+                onDismiss = dismiss,
+            )
+        }
         AppDialog.SleepTimer -> SleepTimerDialog(
             activeMode = sleepTimerMode,
             onDismiss = dismiss,

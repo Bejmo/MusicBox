@@ -6,7 +6,9 @@ import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
+import com.musicbox.app.download.DownloadService
 import com.musicbox.app.download.DownloadSettings
+import com.musicbox.app.download.NetworkMonitor
 import com.musicbox.app.download.TrackDownloader
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
 import com.musicbox.app.player.LocalAudioPlayer
@@ -30,10 +32,11 @@ class AppContainer(private val context: Context) {
             downloadSettings.format.value
         }
         DownloadManager(
-            YouTubePlaylistSynchronizer(YouTubePlaylistService(), trackDownloader, repository),
+            YouTubePlaylistSynchronizer(YouTubePlaylistService(), trackDownloader, repository, NetworkMonitor(context)),
             trackDownloader,
             repository,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            onStarted = { DownloadService.start(context) },
         )
     }
 }

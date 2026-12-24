@@ -219,6 +219,9 @@ class SabrDownloadEngine {
                                 try {
                                     sessionState.playheadPositionMs = maxBufferedTimeMs.get()
                                     controller.requestNextSegments()
+                                    // The controller reports failed requests as events instead of throwing. Without a
+                                    // wait, a brief network cut would use up every attempt at once.
+                                    if (consecutiveErrors > 0) delay(1000L * consecutiveErrors)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

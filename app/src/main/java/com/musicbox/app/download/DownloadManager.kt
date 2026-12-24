@@ -4,8 +4,10 @@ import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.youtube.AudioFormat
+import com.musicbox.app.youtube.VideoUnavailableException
 import com.musicbox.app.youtube.YouTubeIds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 
 data class DownloadState(
     val items: List<DownloadQueueItem> = emptyList(),
@@ -25,17 +28,28 @@ data class DownloadState(
     val refreshMessage: String = "",
     /** Slow part of a refresh in place; empty while the listing is only being checked. */
     val refreshProgress: String = "",
-)
+    /** Tracks of the running request already dealt with, failed ones included, out of [totalCount]. */
+    val finishedCount: Int = 0,
+    val totalCount: Int = 0,
+) {
+    val pendingCount: Int get() = items.count { it.error == null }
+    val retryableCount: Int get() = items.count { it.canRetry }
+}
 
 /** A playlist was created or updated by a download; [refreshingId] is null for new downloads. */
 data class PlaylistSynced(val playlist: MusicPlaylist, val refreshingId: String?)
 
-/** Runs one video or playlist download at a time and publishes its progress. Outlives the UI. */
+/**
+ * Runs one video or playlist download at a time and publishes its progress. Outlives the UI.
+ *
+ * @param onStarted called when a download begins, to keep the process alive while it runs.
+ */
 class DownloadManager(
     private val playlistSynchronizer: YouTubePlaylistSynchronizer,
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
     private val scope: CoroutineScope,
+    private val onStarted: () -> Unit,
 ) {
     private val mutableState = MutableStateFlow(DownloadState())
     val state = mutableState.asStateFlow()
@@ -44,6 +58,8 @@ class DownloadManager(
     val playlistSynced = mutablePlaylistSynced.asSharedFlow()
 
     private val lastProgressUpdates = ConcurrentHashMap<String, Long>()
+    private var job: Job? = null
+    private var cancelMessage = ""
 
     fun showMessage(message: String) = mutableState.update { it.copy(message = message) }
 
@@ -56,24 +72,72 @@ class DownloadManager(
             if (refreshingId != null) mutableState.update { it.copy(refreshMessage = "Ya hay una descarga en marcha") }
             return false
         }
-        mutableState.update {
-            it.copy(isDownloading = true, message = "", refreshMessage = "", refreshProgress = "", refreshingPlaylistId = refreshingId)
-        }
-        scope.launch {
-            try {
-                if (YouTubeIds.extractPlaylistId(sourceUrl) != null) {
-                    syncPlaylist(sourceUrl, refreshingId, allMetadata)
-                } else {
-                    downloadVideo(sourceUrl, refreshingId)
-                }
-            } finally {
-                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null, refreshProgress = "") }
-            }
-        }
+        launchDownload(refreshingId) { run(sourceUrl, refreshingId, allMetadata) }
         return true
     }
 
-    private suspend fun syncPlaylist(sourceUrl: String, refreshingId: String?, allMetadata: Boolean) {
+    /** Downloads the failed tracks again, leaving out the ones YouTube does not offer. */
+    fun retryFailed() {
+        val state = mutableState.value
+        if (state.isDownloading) return
+        val sources = state.items.filter { it.canRetry }.map { it.sourceUrl }.distinct()
+        if (sources.isEmpty()) return
+        val unavailableIds = state.items.filter { it.unavailable }.map { it.id }.toSet()
+        launchDownload(refreshingId = null) { sources.forEach { run(it, skippedIds = unavailableIds) } }
+    }
+
+    /** Stops the running download. What is already saved stays. */
+    fun cancel(message: String = "Descarga cancelada") {
+        cancelMessage = message
+        job?.cancel()
+    }
+
+    private fun launchDownload(refreshingId: String?, block: suspend () -> Unit) {
+        mutableState.update {
+            it.copy(
+                isDownloading = true,
+                message = "",
+                refreshMessage = "",
+                refreshProgress = "",
+                refreshingPlaylistId = refreshingId,
+                finishedCount = 0,
+                totalCount = 0,
+            )
+        }
+        onStarted()
+        job = scope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                mutableState.update { state ->
+                    state.copy(
+                        items = state.items.filter { it.error != null },
+                        message = cancelMessage,
+                        refreshMessage = if (refreshingId != null) cancelMessage else "",
+                    )
+                }
+                throw error
+            } finally {
+                lastProgressUpdates.clear()
+                mutableState.update { it.copy(isDownloading = false, refreshingPlaylistId = null, refreshProgress = "") }
+            }
+        }
+    }
+
+    private suspend fun run(
+        sourceUrl: String,
+        refreshingId: String? = null,
+        allMetadata: Boolean = false,
+        skippedIds: Set<String> = emptySet(),
+    ) {
+        if (YouTubeIds.extractPlaylistId(sourceUrl) != null) {
+            syncPlaylist(sourceUrl, refreshingId, allMetadata, skippedIds)
+        } else {
+            downloadVideo(sourceUrl, refreshingId)
+        }
+    }
+
+    private suspend fun syncPlaylist(sourceUrl: String, refreshingId: String?, allMetadata: Boolean, skippedIds: Set<String>) {
         fun publish(playlist: MusicPlaylist) {
             mutablePlaylistSynced.tryEmit(PlaylistSynced(playlist, refreshingId))
         }
@@ -81,9 +145,10 @@ class DownloadManager(
             val result = playlistSynchronizer.sync(
                 sourceUrl = sourceUrl,
                 allMetadata = allMetadata,
+                skippedIds = skippedIds,
                 onProgress = ::showMessage,
                 onWork = { progress -> if (refreshingId != null) mutableState.update { it.copy(refreshProgress = progress) } },
-                onTrackQueued = ::queue,
+                onTracksQueued = { items -> queue(items.map { DownloadQueueItem(it.videoId, it.title, it.artist, sourceUrl = sourceUrl) }) },
                 onTrackStatus = { id, status -> updateItem(id) { it.copy(status = status) } },
                 onTrackProgress = ::reportProgress,
                 onTrackCompleted = ::complete,
@@ -105,6 +170,8 @@ class DownloadManager(
                 if (result.changed || errors > 0) "Playlist sincronizada: ${result.trackCount} canciones$warning" else notice,
             )
             if (refreshingId != null) mutableState.update { it.copy(refreshMessage = notice) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             fail(error, activeId = null, refreshingId)
         }
@@ -113,7 +180,7 @@ class DownloadManager(
     private suspend fun downloadVideo(sourceUrl: String, refreshingId: String?) {
         var activeId = sourceUrl.substringAfterLast("v=").substringBefore('&').ifBlank { sourceUrl }
         try {
-            queue(activeId, "Preparando canción…", "")
+            queue(listOf(DownloadQueueItem(activeId, "Preparando canción…", "", sourceUrl = sourceUrl)))
             updateItem(activeId) { it.copy(status = "Resolviendo audio…") }
             showMessage("Resolviendo audio con YouTube…")
             // A song already saved keeps its format: the player may hold the path of its file.
@@ -148,6 +215,8 @@ class DownloadManager(
             if (stored != null && stored.filePath != file.absolutePath) File(stored.filePath).delete()
             complete(activeId)
             showMessage("Descargada: ${audio.title}")
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             fail(error, activeId, refreshingId)
         }
@@ -156,19 +225,30 @@ class DownloadManager(
     private fun fail(error: Exception, activeId: String?, refreshingId: String?) {
         val message = error.message ?: "No se pudo descargar el audio"
         showMessage(message)
-        activeId?.let { markFailed(it, message) }
+        activeId?.let { markFailed(it, error) }
         if (refreshingId != null) mutableState.update { it.copy(refreshMessage = message) }
     }
 
-    private fun queue(id: String, title: String, artist: String) = mutableState.update { state ->
-        state.copy(items = state.items.filterNot { it.id == id } + DownloadQueueItem(id, title, artist))
+    private fun queue(items: List<DownloadQueueItem>) = mutableState.update { state ->
+        val ids = items.map { it.id }.toSet()
+        state.copy(items = state.items.filterNot { it.id in ids } + items, totalCount = state.totalCount + items.size)
     }
 
     private fun updateItem(id: String, transform: (DownloadQueueItem) -> DownloadQueueItem) = mutableState.update { state ->
         state.copy(items = state.items.map { if (it.id == id) transform(it) else it })
     }
 
-    private fun markFailed(id: String, message: String) = updateItem(id) { it.copy(status = "Error", error = message) }
+    private fun markFailed(id: String, error: Exception) {
+        updateItem(id) {
+            it.copy(
+                status = "Error",
+                progress = null,
+                error = error.message ?: "No se pudo descargar",
+                unavailable = error is VideoUnavailableException,
+            )
+        }
+        mutableState.update { it.copy(finishedCount = it.finishedCount + 1) }
+    }
 
     private fun reportProgress(id: String, downloaded: Long, total: Long) {
         val now = System.currentTimeMillis()
@@ -180,7 +260,9 @@ class DownloadManager(
     }
 
     private fun complete(id: String) {
-        mutableState.update { state -> state.copy(items = state.items.filterNot { it.id == id }) }
+        mutableState.update { state ->
+            state.copy(items = state.items.filterNot { it.id == id }, finishedCount = state.finishedCount + 1)
+        }
         lastProgressUpdates.remove(id)
     }
 }

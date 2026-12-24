@@ -34,21 +34,24 @@ class YouTubePlaylistSynchronizer(
     private val playlistService: YouTubePlaylistService,
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
+    private val network: NetworkMonitor,
 ) {
     /**
      * @param allMetadata reads the metadata of every track again, replacing manual edits.
+     * @param skippedIds tracks not to download even if they are missing.
      * @param onWork progress of the slow part; not called when there is nothing to fetch.
      */
     suspend fun sync(
         sourceUrl: String,
         allMetadata: Boolean = false,
+        skippedIds: Set<String> = emptySet(),
         onProgress: (String) -> Unit,
         onWork: (String) -> Unit = {},
-        onTrackQueued: (videoId: String, title: String, artist: String) -> Unit = { _, _, _ -> },
+        onTracksQueued: (List<YouTubePlaylistItem>) -> Unit = {},
         onTrackStatus: (videoId: String, status: String) -> Unit = { _, _ -> },
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
         onTrackCompleted: (videoId: String) -> Unit = {},
-        onTrackFailed: (videoId: String, message: String) -> Unit = { _, _ -> },
+        onTrackFailed: (videoId: String, error: Exception) -> Unit = { _, _ -> },
         onPlaylistReady: (MusicPlaylist) -> Unit = {},
     ): PlaylistSyncResult {
         onProgress("Leyendo playlist de YouTube…")
@@ -71,11 +74,12 @@ class YouTubePlaylistSynchronizer(
         val stored = repository.playlistLinks(playlist.id).associateBy { it.trackId }
         val diff = PlaylistDiff.between(stored.values.toList(), items)
         val library = items.associate { it.videoId to repository.getTrack(it.videoId) }
-        val (available, missing) = items.partition { item ->
+        val (available, absent) = items.partition { item ->
             library[item.videoId]?.filePath?.let(::File)?.exists() == true
         }
+        val missing = absent.filterNot { it.videoId in skippedIds }
         // Publish the full pending list immediately so the Downloads screen can show what remains.
-        missing.forEach { onTrackQueued(it.videoId, it.title, it.artist) }
+        onTracksQueued(missing)
 
         val changedIds = diff.changed.toSet()
         val stale = available.filter { allMetadata || it.videoId in changedIds }
@@ -94,7 +98,7 @@ class YouTubePlaylistSynchronizer(
             }
 
         // Tracks whose new data is still to be read keep the previous reference, to retry them later.
-        val pending = (stale.map { it.videoId } - updatedIds + missing.map { it.videoId }).toMutableSet()
+        val pending = (stale.map { it.videoId } - updatedIds + absent.map { it.videoId }).toMutableSet()
         // A stored track stays in place while its file is downloaded again.
         val linked = (available.map { it.videoId } + stored.keys).toMutableSet()
         suspend fun applyStep(changes: List<TrackUpdate> = emptyList()) {
@@ -112,12 +116,12 @@ class YouTubePlaylistSynchronizer(
             onProgress(message)
             onWork(message)
             val track = try {
-                download(item, onProgress, onTrackStatus, onTrackProgress)
+                downloadWhenOnline(item, onProgress, onTrackStatus, onTrackProgress)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 downloadErrors++
-                onTrackFailed(item.videoId, error.message ?: "No se pudo descargar")
+                onTrackFailed(item.videoId, error)
                 return@forEachIndexed
             }
             repository.saveTrack(track)
@@ -172,6 +176,28 @@ class YouTubePlaylistSynchronizer(
                 }
             }
         }.awaitAll().filterNotNull()
+    }
+
+    /** Losing the connection pauses the queue at this track; only failures while online are the track's own. */
+    private suspend fun downloadWhenOnline(
+        item: YouTubePlaylistItem,
+        onProgress: (String) -> Unit,
+        onTrackStatus: (videoId: String, status: String) -> Unit,
+        onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit,
+    ): MusicTrack {
+        while (true) {
+            if (!network.isOnline()) {
+                onTrackStatus(item.videoId, "Esperando conexión…")
+                network.awaitOnline()
+            }
+            try {
+                return download(item, onProgress, onTrackStatus, onTrackProgress)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (network.isOnline()) throw error
+            }
+        }
     }
 
     private suspend fun download(

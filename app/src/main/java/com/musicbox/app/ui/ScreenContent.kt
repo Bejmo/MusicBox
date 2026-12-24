@@ -116,7 +116,12 @@ internal fun ScreenContent(
             }
         }
         Destination.QUEUE -> QueueView(playback.queue, queueActions)
-        Destination.DOWNLOADS -> DownloadsView(downloads, onDownload = viewModel::openDownloadDialog)
+        Destination.DOWNLOADS -> DownloadsView(
+            downloads,
+            onDownload = viewModel::openDownloadDialog,
+            onCancel = viewModel::cancelDownload,
+            onRetryFailed = viewModel::retryFailedDownloads,
+        )
         Destination.SETTINGS -> {
             val downloadFormat by viewModel.downloadFormat.collectAsState()
             SettingsView(downloadFormat, onDownloadFormat = viewModel::setDownloadFormat)

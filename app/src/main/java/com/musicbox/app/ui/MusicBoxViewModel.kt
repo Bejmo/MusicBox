@@ -139,6 +139,10 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         dismissDialog()
     }
 
+    fun retryFailedDownloads() = downloadManager.retryFailed()
+
+    fun cancelDownload() = downloadManager.cancel()
+
     fun consumeRefreshMessage() = downloadManager.consumeRefreshMessage()
 
     fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)

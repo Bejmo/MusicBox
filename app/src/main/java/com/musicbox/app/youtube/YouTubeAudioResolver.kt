@@ -39,6 +39,9 @@ data class SabrAudioRequest(
     val cpn: String,
 )
 
+/** YouTube does not offer this video, whoever asks and however many times. */
+class VideoUnavailableException(message: String) : IllegalStateException(message)
+
 class YouTubeAudioResolver(private val appContext: Context) {
     private val pagePoToken = PagePoToken(appContext.applicationContext)
     private val client = OkHttpClient.Builder()
@@ -112,8 +115,10 @@ class YouTubeAudioResolver(private val appContext: Context) {
             val reason = playability?.optString("reason").orEmpty()
             val errorCode = playability?.optInt("errorCode")
             Log.i(TAG, "Player response video=$videoId status=$status errorCode=$errorCode reason=$reason")
-            check(status == "OK") {
-                reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
+            if (status != "OK") {
+                val message = reason.ifBlank { "YouTube no permite reproducir este vídeo (status=$status, errorCode=$errorCode)" }
+                if (status in UNAVAILABLE_STATUSES) throw VideoUnavailableException(message)
+                error(message)
             }
             val details = root.getJSONObject("videoDetails")
             val metadata = extractMusicMetadata(root, details)
@@ -190,6 +195,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
 
     private companion object {
         const val TAG = "YouTubeAudioResolver"
+        val UNAVAILABLE_STATUSES = setOf("ERROR", "UNPLAYABLE")
         const val WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
 }
