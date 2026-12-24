@@ -115,6 +115,27 @@ interface MusicBoxDao {
     @Query("UPDATE tracks SET isFavorite = :isFavorite WHERE id = :trackId")
     suspend fun setFavorite(trackId: String, isFavorite: Boolean)
 
+    @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId")
+    fun observeLyrics(trackId: String): Flow<TrackLyrics?>
+
+    @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId")
+    suspend fun getLyrics(trackId: String): TrackLyrics?
+
+    @Upsert
+    suspend fun upsertLyrics(lyrics: TrackLyrics)
+
+    /** The track may have been deleted during the search. */
+    @Transaction
+    suspend fun saveLyrics(lyrics: TrackLyrics) {
+        if (getTrack(lyrics.trackId) != null) upsertLyrics(lyrics)
+    }
+
+    @Query("UPDATE track_lyrics SET offsetMs = offsetMs + :deltaMs WHERE trackId = :trackId")
+    suspend fun shiftLyrics(trackId: String, deltaMs: Long)
+
+    @Query("UPDATE track_lyrics SET offsetMs = 0 WHERE trackId = :trackId")
+    suspend fun resetLyricsOffset(trackId: String)
+
     @Query("DELETE FROM playback_queue")
     suspend fun clearPlaybackQueue()
 

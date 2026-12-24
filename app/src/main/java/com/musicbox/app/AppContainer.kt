@@ -11,6 +11,9 @@ import com.musicbox.app.download.DownloadSettings
 import com.musicbox.app.download.NetworkMonitor
 import com.musicbox.app.download.TrackDownloader
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
+import com.musicbox.app.lyrics.LrcLibClient
+import com.musicbox.app.lyrics.LyricsService
+import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.player.LocalAudioPlayer
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -24,7 +27,12 @@ class AppContainer(private val context: Context) {
     private val musicDirectory by lazy { File(context.filesDir, "music") }
 
     val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao()) }
-    val player by lazy { LocalAudioPlayer(context, repository) }
+    private val network by lazy { NetworkMonitor(context) }
+    val lyrics by lazy {
+        LyricsService(repository, LrcLibClient(), network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
+    val lyricsSettings by lazy { LyricsSettings(context) }
+    val player by lazy { LocalAudioPlayer(context, repository).also { lyrics.follow(it.state) } }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
     val downloadSettings by lazy { DownloadSettings(context) }
     val downloads by lazy {
@@ -32,9 +40,10 @@ class AppContainer(private val context: Context) {
             downloadSettings.format.value
         }
         DownloadManager(
-            YouTubePlaylistSynchronizer(YouTubePlaylistService(), trackDownloader, repository, NetworkMonitor(context)),
+            YouTubePlaylistSynchronizer(YouTubePlaylistService(), trackDownloader, repository, network, lyrics),
             trackDownloader,
             repository,
+            lyrics,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             onStarted = { DownloadService.start(context) },
         )

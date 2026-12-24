@@ -6,6 +6,7 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.TrackUpdate
+import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -35,9 +36,11 @@ class YouTubePlaylistSynchronizer(
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
     private val network: NetworkMonitor,
+    private val lyrics: LyricsService,
 ) {
     /**
-     * @param allMetadata reads the metadata of every track again, replacing manual edits.
+     * @param allMetadata reads the metadata of every track again, replacing manual edits, and searches for the lyrics
+     *   that are missing.
      * @param skippedIds tracks not to download even if they are missing.
      * @param onWork progress of the slow part; not called when there is nothing to fetch.
      */
@@ -109,6 +112,12 @@ class YouTubePlaylistSynchronizer(
             check(repository.applyPlaylistSync(playlist.id, links, changes)) { "La playlist se quitó de MusicBox" }
         }
         applyStep(updates + albumUpdates)
+        if (allMetadata) {
+            fetchLyrics(available.map { it.videoId }) { message ->
+                onProgress(message)
+                onWork(message)
+            }
+        }
 
         var downloadErrors = 0
         missing.forEachIndexed { index, item ->
@@ -128,6 +137,8 @@ class YouTubePlaylistSynchronizer(
             linked += track.id
             pending -= track.id
             applyStep()
+            onTrackStatus(track.id, "Buscando letra…")
+            lyrics.fetchIfMissing(track.id)
             onTrackCompleted(item.videoId)
         }
 
@@ -140,6 +151,17 @@ class YouTubePlaylistSynchronizer(
             downloadErrors = downloadErrors,
             metadataErrors = metadataErrors,
         )
+    }
+
+    /** Gives up after several failures in a row: the service is down or there is no connection. */
+    private suspend fun fetchLyrics(trackIds: List<String>, onProgress: (String) -> Unit) {
+        val missing = trackIds.filter { lyrics.isMissing(it) }
+        var failures = 0
+        missing.forEachIndexed { index, trackId ->
+            if (failures == MAX_LYRICS_FAILURES) return
+            onProgress("Buscando letras ${index + 1} de ${missing.size}…")
+            failures = if (lyrics.fetchIfMissing(trackId, force = true)) 0 else failures + 1
+        }
     }
 
     /** Reads several videos at once. The ones that fail are left out. */
@@ -235,5 +257,6 @@ class YouTubePlaylistSynchronizer(
 
     private companion object {
         const val METADATA_CONCURRENCY = 4
+        const val MAX_LYRICS_FAILURES = 3
     }
 }

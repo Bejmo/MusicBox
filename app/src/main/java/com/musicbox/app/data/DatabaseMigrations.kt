@@ -103,6 +103,15 @@ private val MIGRATION_10_11 =
         }
     }
 
+private val MIGRATION_11_12 =
+    object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS track_lyrics (trackId TEXT NOT NULL, synced TEXT, plain TEXT, instrumental INTEGER NOT NULL, offsetMs INTEGER NOT NULL, checkedAt INTEGER NOT NULL, PRIMARY KEY(trackId), FOREIGN KEY(trackId) REFERENCES tracks(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+        }
+    }
+
 internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -114,4 +123,5 @@ internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_8_9,
     MIGRATION_9_10,
     MIGRATION_10_11,
+    MIGRATION_11_12,
 )

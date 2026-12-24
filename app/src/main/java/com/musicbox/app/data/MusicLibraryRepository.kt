@@ -105,6 +105,16 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
 
     suspend fun getTrack(trackId: String): MusicTrack? = dao.getTrack(trackId)
 
+    fun observeLyrics(trackId: String): Flow<TrackLyrics?> = dao.observeLyrics(trackId)
+
+    suspend fun lyrics(trackId: String): TrackLyrics? = dao.getLyrics(trackId)
+
+    suspend fun saveLyrics(lyrics: TrackLyrics) = dao.saveLyrics(lyrics)
+
+    suspend fun shiftLyrics(trackId: String, deltaMs: Long) = dao.shiftLyrics(trackId, deltaMs)
+
+    suspend fun resetLyricsOffset(trackId: String) = dao.resetLyricsOffset(trackId)
+
     suspend fun playbackQueue(): List<PlaybackQueueEntry> = dao.getPlaybackQueue()
 
     suspend fun playbackSession(): PlaybackSessionEntity? = dao.getPlaybackSession()

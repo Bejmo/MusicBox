@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.VideoUnavailableException
 import com.musicbox.app.youtube.YouTubeIds
@@ -51,6 +52,7 @@ class DownloadManager(
     private val playlistSynchronizer: YouTubePlaylistSynchronizer,
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
+    private val lyrics: LyricsService,
     private val scope: CoroutineScope,
     private val onStarted: () -> Unit,
 ) {
@@ -218,6 +220,8 @@ class DownloadManager(
             )
             // Only differs if YouTube stopped offering the stored format.
             if (stored != null && stored.filePath != file.absolutePath) File(stored.filePath).delete()
+            updateItem(activeId) { it.copy(status = "Buscando letra…", progress = null) }
+            lyrics.fetchIfMissing(audio.videoId)
             complete(activeId)
             showMessage("Descargada: ${audio.title}")
         } catch (error: CancellationException) {
