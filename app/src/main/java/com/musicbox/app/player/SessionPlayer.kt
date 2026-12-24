@@ -18,6 +18,18 @@ internal class SessionPlayer(private val playback: LocalAudioPlayer) :
         val state = super.getState()
         val commands = state.availableCommands.buildUpon()
             .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS)
+            // The second item is only a preload: nobody may see it, skip to it or change the items, the
+            // repeat mode or the shuffle mode past the app's own rules. Limited here and not per
+            // controller, because Android would publish it as a queue until the first song plays.
+            .removeAll(
+                Player.COMMAND_GET_TIMELINE,
+                Player.COMMAND_CHANGE_MEDIA_ITEMS,
+                Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_SET_REPEAT_MODE,
+                Player.COMMAND_SET_SHUFFLE_MODE,
+            )
             .build()
         return state.buildUpon().setAvailableCommands(commands).build()
     }
