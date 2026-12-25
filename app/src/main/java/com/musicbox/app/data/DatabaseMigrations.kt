@@ -112,6 +112,14 @@ private val MIGRATION_11_12 =
         }
     }
 
+/** Lyrics show half a second earlier by default. Those that the user had adjusted stay as they are. */
+private val MIGRATION_12_13 =
+    object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("UPDATE track_lyrics SET offsetMs = 500 WHERE offsetMs = 0")
+        }
+    }
+
 internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -124,4 +132,5 @@ internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_9_10,
     MIGRATION_10_11,
     MIGRATION_11_12,
+    MIGRATION_12_13,
 )

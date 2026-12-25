@@ -136,7 +136,7 @@ interface MusicBoxDao {
     @Query("UPDATE track_lyrics SET offsetMs = offsetMs + :deltaMs WHERE trackId = :trackId")
     suspend fun shiftLyrics(trackId: String, deltaMs: Long)
 
-    @Query("UPDATE track_lyrics SET offsetMs = 0 WHERE trackId = :trackId")
+    @Query("UPDATE track_lyrics SET offsetMs = $DEFAULT_LYRICS_OFFSET_MS WHERE trackId = :trackId")
     suspend fun resetLyricsOffset(trackId: String)
 
     @Query("DELETE FROM playback_queue")

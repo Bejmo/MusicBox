@@ -1,5 +1,6 @@
 package com.musicbox.app.lyrics
 
+import com.musicbox.app.data.DEFAULT_LYRICS_OFFSET_MS
 import com.musicbox.app.data.TrackLyrics
 
 sealed interface LyricsContent {
@@ -16,7 +17,7 @@ sealed interface LyricsContent {
 data class LyricsState(
     val trackId: String? = null,
     val content: LyricsContent = LyricsContent.Unavailable,
-    val offsetMs: Long = 0L,
+    val offsetMs: Long = DEFAULT_LYRICS_OFFSET_MS,
 ) {
     companion object {
         fun of(trackId: String, stored: TrackLyrics?, searching: Boolean): LyricsState {
@@ -28,7 +29,7 @@ data class LyricsState(
                 stored != null -> LyricsContent.NotFound
                 else -> LyricsContent.Unavailable
             }
-            return LyricsState(trackId, content, stored?.offsetMs ?: 0L)
+            return LyricsState(trackId, content, stored?.offsetMs ?: DEFAULT_LYRICS_OFFSET_MS)
         }
     }
 }

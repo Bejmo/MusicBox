@@ -1,5 +1,6 @@
 package com.musicbox.app.lyrics
 
+import com.musicbox.app.data.DEFAULT_LYRICS_OFFSET_MS
 import com.musicbox.app.data.TrackLyrics
 import com.musicbox.app.track
 import kotlinx.coroutines.runBlocking
@@ -12,7 +13,7 @@ import java.io.IOException
 class LyricsFinderTest {
     private val youTube = FoundLyrics("[00:01.00]youtube")
     private val lrcLib = FoundLyrics("[00:01.00]lrclib")
-    private val stored = TrackLyrics("1", synced = "[00:01.00]guardada", plain = "texto", instrumental = false, offsetMs = 500, checkedAt = 0)
+    private val stored = TrackLyrics("1", synced = "[00:01.00]guardada", plain = "texto", instrumental = false, offsetMs = 1_500, checkedAt = 0)
 
     private fun find(youTube: () -> FoundLyrics?, lrcLib: () -> FoundLyrics?, stored: TrackLyrics? = null) =
         runBlocking { LyricsFinder({ youTube() }, { lrcLib() }).find(track("1"), stored) }
@@ -46,7 +47,7 @@ class LyricsFinderTest {
         assertNull(lyricsToSave("1", stored, FoundLyrics(stored.synced)))
         val saved = lyricsToSave("1", stored, youTube)!!
         assertEquals(youTube.synced, saved.synced)
-        assertEquals(0L, saved.offsetMs)
+        assertEquals(DEFAULT_LYRICS_OFFSET_MS, saved.offsetMs)
     }
 
     @Test

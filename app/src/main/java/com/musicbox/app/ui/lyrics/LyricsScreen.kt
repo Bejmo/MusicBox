@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.musicbox.app.data.DEFAULT_LYRICS_OFFSET_MS
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.lyrics.LyricLine
 import com.musicbox.app.lyrics.LyricsContent
@@ -205,7 +206,7 @@ private fun OffsetControls(offsetMs: Long, actions: LyricsActions) {
         Text(offsetLabel(offsetMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { actions.shift(-OFFSET_STEP_MS) }) { Text("−0,5 s") }
-            TextButton(onClick = actions.resetOffset, enabled = offsetMs != 0L) { Text("Restablecer") }
+            TextButton(onClick = actions.resetOffset, enabled = offsetMs != DEFAULT_LYRICS_OFFSET_MS) { Text("Restablecer") }
             TextButton(onClick = { actions.shift(OFFSET_STEP_MS) }) { Text("+0,5 s") }
         }
     }
