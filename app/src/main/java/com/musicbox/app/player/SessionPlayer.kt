@@ -11,7 +11,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * follow the app's own rules, not the two items ExoPlayer holds.
  */
 @UnstableApi
-internal class SessionPlayer(private val playback: LocalAudioPlayer) :
+internal open class SessionPlayer(private val playback: LocalAudioPlayer) :
     ForwardingSimpleBasePlayer(playback.mediaSessionPlayer()) {
 
     override fun getState(): State {

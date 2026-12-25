@@ -14,6 +14,7 @@ import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.R
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.PlaybackSource
+import com.musicbox.app.player.PlaybackQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -35,10 +37,7 @@ import kotlinx.coroutines.launch
  */
 class CarBrowserService : MediaBrowserServiceCompat() {
     private val container get() = (application as MusicBoxApplication).container
-    private val catalog by lazy {
-        val repository = container.repository
-        CarCatalog({ repository.playlists.first() }, repository::sourceTracks)
-    }
+    private val catalog get() = container.carCatalog
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -49,6 +48,7 @@ class CarBrowserService : MediaBrowserServiceCompat() {
             sessionToken = MediaSessionCompat.Token.fromToken(container.sessionToken.filterNotNull().first())
         }
         scope.launch { announceLibraryChanges(container.repository) }
+        scope.launch { announceQueueChanges() }
     }
 
     override fun onDestroy() {
@@ -91,8 +91,23 @@ class CarBrowserService : MediaBrowserServiceCompat() {
             .conflate()
             .collect { (_, playlists, _) ->
                 val lists = playlists.map { CarNode.Songs(PlaybackSource.PLAYLIST, it.id) }
-                (listOf(CarNode.LIBRARY, CarNode.FAVORITES, CarNode.Playlists) + lists).forEach { notifyChildrenChanged(it.id) }
+                (listOf(CarNode.LIBRARY, CarNode.FAVORITES, CarNode.Playlists) + lists).forEach {
+                    notifyChildrenChanged(it.id)
+                    notifyChildrenChanged(CarNode.Adding(it).id)
+                }
                 delay(ANNOUNCE_INTERVAL_MS)
+            }
+    }
+
+    private suspend fun announceQueueChanges() {
+        container.player.state
+            .map { PlaybackQueue.current(it) to it.queue }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect {
+                notifyChildrenChanged(CarNode.Queue.id)
+                val lists = container.repository.playlists.first().map { CarNode.Songs(PlaybackSource.PLAYLIST, it.id) }
+                (listOf(CarNode.LIBRARY, CarNode.FAVORITES) + lists).forEach { notifyChildrenChanged(CarNode.Adding(it).id) }
             }
     }
 
@@ -103,7 +118,8 @@ class CarBrowserService : MediaBrowserServiceCompat() {
             .setSubtitle(subtitle.ifEmpty { null })
             .setIconUri(songCover?.let(CarArtworkProvider::uriFor) ?: node.icon()?.let(::resourceUri))
             .build()
-        return MediaItem(description, if (node is CarNode.Song) MediaItem.FLAG_PLAYABLE else MediaItem.FLAG_BROWSABLE)
+        val playable = node is CarNode.Song || node is CarNode.Queued || (node as? CarNode.Adding)?.node is CarNode.Song
+        return MediaItem(description, if (playable) MediaItem.FLAG_PLAYABLE else MediaItem.FLAG_BROWSABLE)
     }
 
     @DrawableRes
@@ -111,6 +127,8 @@ class CarBrowserService : MediaBrowserServiceCompat() {
         CarNode.LIBRARY -> R.drawable.ic_music_notification
         CarNode.FAVORITES -> R.drawable.ic_widget_heart
         CarNode.Playlists -> R.drawable.ic_car_playlists
+        CarNode.Queue -> R.drawable.ic_car_queue
+        is CarNode.Adding -> if (node == CarNode.Root) R.drawable.ic_car_queue_add else node.icon()
         else -> null
     }
 

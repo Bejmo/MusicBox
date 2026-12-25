@@ -50,6 +50,8 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Which LRCLIB lyrics are accepted for a track | `lyrics/LyricsMatcher.kt` |
 | Home screen widget | `res/layout/widget_playback.xml`, drawn by `widget/PlaybackWidgetViews.kt` |
 | Widget colors and options | `widget/WidgetAppearance.kt`, `widget/WidgetSettingsScreen.kt` |
+| Screens and song buttons in Android Auto | `car/screens/` |
+| Lyrics in the Android Auto player | `car/screens/CarPlayer.kt`, cut by `car/CarVerses.kt` |
 | What Android Auto lists and its order | `car/CarCatalog.kt`; voice and search in `car/CarSearch.kt` and `car/PlayRequests.kt` |
 | Download behaviour | `download/` |
 

@@ -3,7 +3,9 @@ package com.musicbox.app
 import android.content.Context
 import android.media.session.MediaSession
 import com.musicbox.app.artwork.ArtworkPrefetcher
+import com.musicbox.app.car.CarCatalog
 import com.musicbox.app.car.PlayRequests
+import com.musicbox.app.car.screens.CarPlayer
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
@@ -31,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 /** Process-wide dependencies, created on first use. */
@@ -62,6 +65,18 @@ class AppContainer(private val context: Context) {
     /** Media session of the running MusicPlaybackService. */
     val sessionToken = MutableStateFlow<MediaSession.Token?>(null)
     internal val playRequests by lazy { PlayRequests(player, repository) }
+    internal val carCatalog by lazy {
+        CarCatalog(
+            playlists = { repository.playlists.first() },
+            playback = {
+                player.awaitRestored()
+                player.state.value
+            },
+            sourceTracks = repository::sourceTracks,
+        )
+    }
+    /** One for the whole process: it listens to the player for as long as that lives. */
+    internal val carPlayer by lazy { CarPlayer(player) }
     val widgetSettings by lazy { WidgetSettings(context) }
     val widget by lazy {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))

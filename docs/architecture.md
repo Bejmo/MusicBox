@@ -71,11 +71,19 @@ When the song changes, `TrackList` jumps to its row and centers it, unless it wa
 
 ## Android Auto
 
-There are no car screens to draw: Android Auto shows what `CarBrowserService` lets it browse and search, and plays through the media session of `MusicPlaybackService`. `CarCatalog` has the library, the favorites and the playlists. `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list.
+MusicBox has two interfaces in the car, both playing through `LocalAudioPlayer`.
+
+`car/screens` has the one that Android Auto shows when it supports Car App API 8: screens made with the templates of the Car App Library, which is the only way to have a button on each song to add it to the queue, or to remove it in the queue tab. `CarList` turns the entries of `CarCatalog` into rows and follows their changes, and `CarPage` splits the lists that go over the row limit of the car. Every list has a floating button to the player while there is a song, and the library, the favorites and each playlist can be searched on their own. Google has media apps with templates in beta: on the Play Store they can only be in the internal and closed testing tracks.
+
+The player screen has a button for the lyrics mode, a saved preference (`LyricsSettings`). Android Auto draws that screen from a media session and leaves no room for lyrics, so `CarPlayer` puts them in the metadata: the current verse as the title, the next one as the subtitle, and the cover with the title and artist drawn under it as the artwork. It has its own media session, so none of this reaches the phone notification. `CarVerses` cuts the verses that do not fit. The mode only works while the screen is in view, and songs without timed lyrics keep the normal player.
+
+`CarBrowserService` is the plain interface: Android Auto draws what it lets it browse and search. `CarCatalog` has the library, the favorites, the playlists and the queue. `CarNode` turns each row into a media ID that keeps the list it came from, so playback goes on through that list.
 
 The two services are apart because a Media3 library service silently cuts each list at 256 KB, about 450 songs. `CarBrowserService` extends `MediaBrowserServiceCompat`, which leaves the sending to Android, in pieces and without that limit.
 
 `CarSessionCallback` answers the session. A song picked in the car is started by `LocalAudioPlayer`; `onSetMediaItems` then fails on purpose so that Media3 leaves the ExoPlayer items alone. `PlayRequests` does the same for voice searches, which also reach `MainActivity` from the phone's assistant.
+
+In the plain interface the queue has "Añadir canciones", which opens the same lists wrapped in `CarNode.Adding`: there, picking a song adds it to the queue instead of playing it. Its rows cannot have buttons: Android Auto 18.2 does not announce support for custom browse actions in its root hints.
 
 The shuffle, favorite and repeat buttons are only set while `CarConnection` reports a car, since the phone notification shares the session. Covers go through `CarArtworkProvider`, exported and read-only, because Android Auto only loads `content://` images.
 
