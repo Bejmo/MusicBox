@@ -48,9 +48,10 @@ private data class Slide(val track: MusicTrack, val entryId: String, val slot: I
 /**
  * Tracks side by side in a strip, one per slot. [scroll], in widths, is the only thing that moves,
  * so a drag, its release and the slide to the new track are one continuous movement.
+ * Without [slideOnChange], a track that changes without a swipe is replaced where it is.
  */
 @Stable
-private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
+private class TrackStrip(first: Slide, private val slideOnChange: Boolean, private val scope: CoroutineScope) {
     val scroll = Animatable(first.slot.toFloat())
     var current by mutableStateOf(first)
         private set
@@ -105,6 +106,12 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
             current = current.copy(track = track)
             return
         }
+        // Still waiting after a release: the change comes from that swipe.
+        val swiped = dragging || waitJob?.isActive == true
+        if (!slideOnChange && !swiped) {
+            current = Slide(track, entryId, current.slot)
+            return
+        }
         outgoing = current
         current = Slide(track, entryId, current.slot + if (backward) -1 else 1)
         if (!dragging) settle()
@@ -142,7 +149,8 @@ private class TrackStrip(first: Slide, private val scope: CoroutineScope) {
 
 /**
  * Shows [content] for the current track. It follows horizontal swipes, which bring the previous or
- * next one of [neighbors] into view and skip to it, and slides sideways whenever the track changes.
+ * next one of [neighbors] into view and skip to it, and slides sideways whenever the track changes
+ * or, without [slideOnChange], only when a swipe changes it.
  * It draws outside its bounds: clip it where something is next to it.
  */
 @Composable
@@ -151,13 +159,14 @@ internal fun SwipeableTrack(
     neighbors: TrackNeighbors?,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
+    slideOnChange: Boolean = true,
     content: @Composable (MusicTrack) -> Unit,
 ) {
     val track = playback.track ?: return
     val entryId = playback.thread.getOrNull(playback.threadCursor)?.entryId ?: track.id
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val scope = rememberCoroutineScope()
-    val strip = remember { TrackStrip(Slide(track, entryId, slot = 0), scope) }
+    val strip = remember { TrackStrip(Slide(track, entryId, slot = 0), slideOnChange, scope) }
     val currentActions by rememberUpdatedState(actions)
     LaunchedEffect(entryId, track) {
         val backward = isBackwardChange(playback.thread.map { it.entryId }, playback.threadCursor, strip.current.entryId)

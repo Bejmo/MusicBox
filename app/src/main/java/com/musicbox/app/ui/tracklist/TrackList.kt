@@ -129,15 +129,20 @@ internal fun TrackList(
 
     // Saved, so that a song that changed while another screen was open is also followed on return.
     var followedTrackId by rememberSaveable { mutableStateOf(currentTrackId) }
+    // On return the list opens at the song; only a change in sight moves it there.
+    var opened by remember { mutableStateOf(false) }
     LaunchedEffect(currentTrackId, tracks.isEmpty()) {
-        if (tracks.isEmpty() || currentTrackId == followedTrackId) return@LaunchedEffect
+        if (tracks.isEmpty()) return@LaunchedEffect
+        val animate = opened
+        opened = true
+        if (currentTrackId == followedTrackId) return@LaunchedEffect
         // Restoring the last session is not a song change.
         val changed = followedTrackId != null
         followedTrackId = currentTrackId
         if (!changed || currentTrackId == null || state.selectionMode || state.reorderMode) return@LaunchedEffect
         val index = TrackListOrganizer.rowIndex(groupedTracks, currentTrackId) ?: return@LaunchedEffect
         // The controls are the first item.
-        listState.center(index + 1, animate = false)
+        listState.center(index + 1, animate)
     }
 
     val selectedIds = state.selectedIds.toSet()

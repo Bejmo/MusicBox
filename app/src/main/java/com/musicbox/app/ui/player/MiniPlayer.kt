@@ -79,17 +79,23 @@ internal fun MiniPlayer(
             .padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
             .background(AppSurface),
     ) {
-        TrackBar(playback, neighbors, actions, Modifier.clickable(onClick = actions.open).padding(10.dp))
+        TrackBar(playback, neighbors, actions, Modifier.clickable(onClick = actions.open).padding(10.dp), slideOnChange = false)
         ProgressLine(position, track.durationMs)
     }
 }
 
 /** Cover, title and transport buttons in one row, used folded and above the open queue. */
 @Composable
-internal fun TrackBar(playback: PlaybackState, neighbors: TrackNeighbors?, actions: PlayerActions, modifier: Modifier = Modifier) {
+internal fun TrackBar(
+    playback: PlaybackState,
+    neighbors: TrackNeighbors?,
+    actions: PlayerActions,
+    modifier: Modifier = Modifier,
+    slideOnChange: Boolean = true,
+) {
     val controls = actions.withHaptics()
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SwipeableTrack(playback, neighbors, controls, Modifier.weight(1f).clipToBounds()) { track ->
+        SwipeableTrack(playback, neighbors, controls, Modifier.weight(1f).clipToBounds(), slideOnChange) { track ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(track, 48)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

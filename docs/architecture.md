@@ -65,9 +65,9 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 `ui/player` holds two sheets, both a `SheetState` that follows the finger and settles with a spring: `PlayerSheetState` (mini player to full player) and `QueueSheetState` (the queue panel inside the full player, which leaves a compact header on top when open). `NavigationState.playerQueueVisible` says whether the queue should be open. The panel is closed by its tab, by Back, or by dragging down, also from the list once it is at its top.
 
-`SwipeableTrack` skips tracks on horizontal swipes and slides on every track change. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
+`SwipeableTrack` skips tracks on horizontal swipes and slides on every track change, except in the mini player, where only a swipe slides. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
-When the song changes, `TrackList` jumps to its row and centers it, unless it was picked from that list or the list is in selection or reorder mode.
+When the song changes, `TrackList` scrolls smoothly to its row and centers it (without animation when the change happened while the list was closed), unless it was picked from that list or the list is in selection or reorder mode.
 
 ## Android Auto
 
