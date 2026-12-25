@@ -216,9 +216,9 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                 } else {
                     null
                 },
-                refreshing = downloads.isDownloading,
+                refreshing = selectedPlaylist?.sourcePlaylistId?.let { downloads.queue[it] }?.isActive == true,
                 onRefresh = if (destination == Destination.PLAYLIST && selectedPlaylist?.sourceUrl != null) {
-                    { viewModel.download(selectedPlaylist.sourceUrl, selectedPlaylist.id) }
+                    { viewModel.download(selectedPlaylist.sourceUrl, inPlace = true) }
                 } else {
                     null
                 },

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 internal enum class MusicBoxIcon {
     Playlist, YouTubePlaylist, Heart, Star, Selection, Home, Library, Queue, Downloads,
     Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
-    RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics,
+    RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics, Expand, Collapse,
 }
 
 @Composable
@@ -133,6 +133,8 @@ internal fun MusicBoxIcon(
                 MusicBoxIcon.Delete -> { path(listOf(Offset(5f, 7f), Offset(19f, 7f))); path(listOf(Offset(8f, 7f), Offset(9f, 20f), Offset(15f, 20f), Offset(16f, 7f))); path(listOf(Offset(10f, 4f), Offset(14f, 4f))); line(10f, 10f, 10.5f, 17f); line(14f, 10f, 13.5f, 17f) }
                 MusicBoxIcon.MoveUp -> { path(listOf(Offset(12f, 5f), Offset(7f, 10f))); path(listOf(Offset(12f, 5f), Offset(17f, 10f))); line(12f, 5f, 12f, 19f) }
                 MusicBoxIcon.MoveDown -> { path(listOf(Offset(12f, 19f), Offset(7f, 14f))); path(listOf(Offset(12f, 19f), Offset(17f, 14f))); line(12f, 5f, 12f, 19f) }
+                MusicBoxIcon.Expand -> path(listOf(Offset(6f, 9f), Offset(12f, 15f), Offset(18f, 9f)))
+                MusicBoxIcon.Collapse -> path(listOf(Offset(6f, 15f), Offset(12f, 9f), Offset(18f, 15f)))
                 MusicBoxIcon.Settings -> {
                     line(4f, 7f, 20f, 7f); circle(15f, 7f, 2.5f, fill = true)
                     line(4f, 17f, 20f, 17f); circle(9f, 17f, 2.5f, fill = true)

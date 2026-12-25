@@ -100,10 +100,10 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     init {
         container.prefetchArtwork()
         viewModelScope.launch {
-            downloadManager.playlistSynced.collect { (playlist, refreshingId) ->
+            downloadManager.playlistSynced.collect { playlist ->
                 navigation.update {
-                    // A refresh must not yank the user back if they already opened another playlist.
-                    if (refreshingId == null || it.selectedPlaylist?.id == refreshingId) it.copy(selectedPlaylist = playlist) else it
+                    // Only the playlist on screen: a download must not take the user to another one.
+                    if (it.selectedPlaylist?.id == playlist.id) it.copy(selectedPlaylist = playlist) else it
                 }
             }
         }
@@ -148,27 +148,34 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     // --- Downloads ---
 
     fun openDownloadDialog() {
-        downloadManager.showMessage("")
+        // While paused the message tells why.
+        if (!downloads.value.isPaused) downloadManager.showMessage("")
         showDialog(AppDialog.Download())
     }
 
-    /** With [refreshingId] the playlist is updated without leaving its screen. */
-    fun download(url: String, refreshingId: String? = null) {
-        if (!downloadManager.start(url, refreshingId)) return
-        if (refreshingId == null) navigation.update { it.copy(dialog = null, destination = Destination.DOWNLOADS) }
+    /** With [inPlace] the playlist is updated without leaving its screen. */
+    fun download(url: String, inPlace: Boolean = false) {
+        if (!downloadManager.enqueue(url, inPlace)) return
+        if (!inPlace) navigation.update { it.copy(dialog = null, destination = Destination.DOWNLOADS) }
     }
 
     /** Reads every track of a YouTube playlist again, replacing manual edits. */
     fun refreshMetadata(playlist: MusicPlaylist) {
-        downloadManager.start(playlist.sourceUrl.orEmpty(), playlist.id, allMetadata = true)
+        downloadManager.enqueue(playlist.sourceUrl.orEmpty(), inPlace = true, allMetadata = true)
         dismissDialog()
     }
 
     fun retryFailedDownloads() = downloadManager.retryFailed()
 
-    fun cancelDownload() = downloadManager.cancel()
+    fun cancelDownloads() = downloadManager.cancelAll()
 
-    fun consumeRefreshMessage() = downloadManager.consumeRefreshMessage()
+    fun resumeDownloads() = downloadManager.resume()
+
+    fun removeDownload(requestId: String) = downloadManager.remove(requestId)
+
+    fun moveDownload(requestId: String, steps: Int) = downloadManager.move(requestId, steps)
+
+    fun consumeRefreshNotice() = downloadManager.consumeRefreshNotice()
 
     fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
 
@@ -240,6 +247,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun deletePlaylist(playlist: MusicPlaylist) {
+        // Otherwise its download would create it again.
+        playlist.sourcePlaylistId?.let(downloadManager::remove)
         viewModelScope.launch { repository.deletePlaylistAndPruneOrphans(playlist.id) }
         navigation.update {
             if (it.selectedPlaylist?.id == playlist.id) {

@@ -27,6 +27,11 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as MusicBoxApplication).container
     private val viewModel: MusicBoxViewModel by viewModels { MusicBoxViewModel.factory(container) }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.resumeDownloads()
+    }
+
     override fun onStop() {
         container.player.checkpointPlaybackState()
         super.onStop()

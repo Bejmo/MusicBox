@@ -51,7 +51,8 @@ class DownloadService : Service() {
         scope.launch {
             downloads.state
                 .distinctUntilChanged { old, new ->
-                    old.isDownloading == new.isDownloading && old.finishedCount == new.finishedCount && old.totalCount == new.totalCount
+                    old.isDownloading == new.isDownloading && old.finishedCount == new.finishedCount &&
+                        old.totalCount == new.totalCount && old.queue.running?.title == new.queue.running?.title
                 }
                 .collect { state ->
                     if (state.isDownloading) notifications.notify(NOTIFICATION_ID, notification(state)) else stopSelf()
@@ -60,13 +61,13 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) downloads.cancel()
+        if (intent?.action == ACTION_CANCEL) downloads.cancelAll()
         return START_NOT_STICKY
     }
 
     /** Android 15 and later limit how long this kind of service may run each day. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        downloads.cancel("Android ha detenido la descarga por tiempo. Vuelve a sincronizar para seguir")
+        downloads.pause("Android ha detenido la descarga por tiempo. Seguirá al volver a abrir MusicBox")
         stopSelf()
     }
 
@@ -79,7 +80,7 @@ class DownloadService : Service() {
     private fun notification(state: DownloadState): Notification {
         val finished = state.finishedCount
         val total = state.totalCount
-        val remaining = state.remainingMs?.let { " · ${formatRemainingTime(it)}" }.orEmpty()
+        val remaining = state.remainingMs()?.let { " · ${formatRemainingTime(it)}" }.orEmpty()
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PENDING_INTENT_FLAGS)
         val cancel = PendingIntent.getService(
             this,
@@ -89,7 +90,7 @@ class DownloadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notification)
-            .setContentTitle("Descargando música")
+            .setContentTitle(state.queue.running?.title?.ifEmpty { null } ?: "Descargando música")
             .setContentText(if (total > 0) "$finished de $total canciones$remaining" else "Preparando la lista…")
             .setProgress(total, finished, total == 0)
             .setOngoing(true)

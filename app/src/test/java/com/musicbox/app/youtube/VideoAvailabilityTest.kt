@@ -13,6 +13,13 @@ class VideoAvailabilityTest {
     }
 
     @Test
+    fun `only the bot check stops every download`() {
+        assertTrue(isBotCheck("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
+        assertFalse(isBotCheck("LOGIN_REQUIRED", "Please sign in"))
+        assertFalse(isBotCheck("UNPLAYABLE", "The page needs to be reloaded."))
+    }
+
+    @Test
     fun `refusals of the session can be tried again`() {
         assertFalse(isVideoUnavailable("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
         assertFalse(isVideoUnavailable("UNPLAYABLE", "The page needs to be reloaded."))

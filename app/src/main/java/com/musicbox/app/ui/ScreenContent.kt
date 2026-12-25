@@ -8,8 +8,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.download.DownloadState
+import com.musicbox.app.download.RequestStatus
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.downloads.DownloadsActions
 import com.musicbox.app.ui.downloads.DownloadsView
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
@@ -85,7 +87,8 @@ internal fun ScreenContent(
             }
             val playlistTracks by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }
                 .collectAsState(initial = emptyList())
-            val refreshingThis = downloads.refreshingPlaylistId == playlist.id
+            val request = playlist.sourcePlaylistId?.let { downloads.queue[it] }?.takeIf { it.isActive }
+            val refreshing = request?.status == RequestStatus.RUNNING
             // Keyed by playlist only: a refresh keeps scroll, search and selection.
             key(playlist.id) {
                 TrackList(
@@ -99,28 +102,39 @@ internal fun ScreenContent(
                     localPlaylists = state.localPlaylists,
                     actions = listActions(PlaybackSource.PLAYLIST, playlist.id).copy(
                         addTracks = { viewModel.showDialog(AppDialog.AddTracks(playlist)) },
-                        refreshPlaylist = { viewModel.download(playlist.sourceUrl.orEmpty(), playlist.id) },
+                        refreshPlaylist = { viewModel.download(playlist.sourceUrl.orEmpty(), inPlace = true) },
                         refreshMetadata = { viewModel.showDialog(AppDialog.RefreshMetadata(playlist)) },
-                        refreshMessageShown = viewModel::consumeRefreshMessage,
+                        refreshMessageShown = viewModel::consumeRefreshNotice,
                         renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(playlist)) },
                         deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(playlist)) },
                         moveTrack = { track, steps -> viewModel.moveTrack(playlist.id, track.id, steps) },
                         removeFromPlaylist = { viewModel.removeFromPlaylist(it, playlist.id) },
                     ),
                     bottomPlayer = footer,
-                    isRefreshing = refreshingThis && downloads.refreshProgress.isEmpty(),
-                    refreshEnabled = !downloads.isDownloading,
-                    refreshProgress = if (refreshingThis) downloads.refreshProgress else "",
-                    refreshMessage = downloads.refreshMessage,
+                    isRefreshing = refreshing && request.work.isEmpty(),
+                    refreshEnabled = request == null,
+                    refreshProgress = when {
+                        request == null -> ""
+                        refreshing -> request.work
+                        downloads.isDownloading -> "En la cola de descargas"
+                        else -> "Descargas en pausa"
+                    },
+                    refreshMessage = downloads.refreshNotice
+                        ?.takeIf { it.sourcePlaylistId == playlist.sourcePlaylistId }?.message.orEmpty(),
                 )
             }
         }
         Destination.QUEUE -> QueueView(playback.queue, queueActions)
         Destination.DOWNLOADS -> DownloadsView(
             downloads,
-            onDownload = viewModel::openDownloadDialog,
-            onCancel = viewModel::cancelDownload,
-            onRetryFailed = viewModel::retryFailedDownloads,
+            DownloadsActions(
+                add = viewModel::openDownloadDialog,
+                cancelAll = viewModel::cancelDownloads,
+                resume = viewModel::resumeDownloads,
+                retryFailed = viewModel::retryFailedDownloads,
+                remove = viewModel::removeDownload,
+                move = viewModel::moveDownload,
+            ),
         )
         Destination.SETTINGS -> {
             val downloadFormat by viewModel.downloadFormat.collectAsState()

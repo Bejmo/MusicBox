@@ -10,6 +10,11 @@ class RemainingTimeEstimator {
         lastMarkMs = nowMs
     }
 
+    /** Leaves out of the next track the time spent on something else until now. */
+    fun mark(nowMs: Long) {
+        lastMarkMs = nowMs
+    }
+
     /** Failed tracks only move the clock on: they say nothing about how long a download takes. */
     fun trackFinished(nowMs: Long, downloaded: Boolean) {
         if (downloaded) {

@@ -54,6 +54,8 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Lyrics in the Android Auto player | `car/screens/CarPlayer.kt`, cut by `car/CarVerses.kt` |
 | What Android Auto lists and its order | `car/CarCatalog.kt`; voice and search in `car/CarSearch.kt` and `car/PlayRequests.kt` |
 | Download behaviour | `download/` |
+| Download queue: order, duplicates, cancel, retry | `download/DownloadQueue.kt` (pure), run by `download/DownloadManager.kt` |
+| Downloads screen | `ui/downloads/` |
 
 ## Invariants
 

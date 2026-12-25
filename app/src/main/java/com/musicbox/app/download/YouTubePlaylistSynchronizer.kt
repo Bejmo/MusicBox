@@ -7,6 +7,7 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.TrackUpdate
 import com.musicbox.app.lyrics.LyricsService
+import com.musicbox.app.youtube.BotCheckException
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -27,6 +28,28 @@ data class PlaylistSyncResult(
     val metadataErrors: Int,
 )
 
+/** Current content of a YouTube playlist and which of its songs are not on the device. */
+class PlaylistListing(
+    val title: String,
+    val items: List<YouTubePlaylistItem>,
+    /** Stored tracks by video ID, whether or not their file exists. */
+    val library: Map<String, MusicTrack?>,
+    skippedIds: Set<String>,
+) {
+    val available: List<YouTubePlaylistItem>
+    val absent: List<YouTubePlaylistItem>
+
+    /** Songs to download: the absent ones that are not skipped. */
+    val missing: List<YouTubePlaylistItem>
+
+    init {
+        val (available, absent) = items.partition { library[it.videoId]?.filePath?.let(::File)?.exists() == true }
+        this.available = available
+        this.absent = absent
+        missing = absent.filterNot { it.videoId in skippedIds }
+    }
+}
+
 /**
  * Mirrors a YouTube playlist touching only what differs: the stored playlist is never emptied,
  * and metadata is read only for tracks whose listing changed.
@@ -38,28 +61,39 @@ class YouTubePlaylistSynchronizer(
     private val network: NetworkMonitor,
     private val lyrics: LyricsService,
 ) {
+    /** Reads the playlist from YouTube without changing anything. */
+    suspend fun read(sourceUrl: String, skippedIds: Set<String> = emptySet()): PlaylistListing {
+        val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
+        return PlaylistListing(
+            title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim(),
+            items = items,
+            library = items.associate { it.videoId to repository.getTrack(it.videoId) },
+            skippedIds = skippedIds,
+        )
+    }
+
     /**
      * @param allMetadata reads the metadata of every track again, replacing manual edits, and searches for the lyrics
      *   that are missing.
      * @param skippedIds tracks not to download even if they are missing.
+     * @param onListed called as soon as it is known what remains to download.
      * @param onWork progress of the slow part; not called when there is nothing to fetch.
      */
     suspend fun sync(
         sourceUrl: String,
         allMetadata: Boolean = false,
         skippedIds: Set<String> = emptySet(),
-        onProgress: (String) -> Unit,
         onWork: (String) -> Unit = {},
-        onTracksQueued: (List<YouTubePlaylistItem>) -> Unit = {},
+        onListed: (PlaylistListing) -> Unit = {},
         onTrackStatus: (videoId: String, status: String) -> Unit = { _, _ -> },
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
         onTrackCompleted: (videoId: String) -> Unit = {},
         onTrackFailed: (videoId: String, error: Exception) -> Unit = { _, _ -> },
         onPlaylistReady: (MusicPlaylist) -> Unit = {},
     ): PlaylistSyncResult {
-        onProgress("Leyendo playlist de YouTube…")
-        val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
-        val title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim()
+        val listing = read(sourceUrl, skippedIds)
+        val title = listing.title
+        val items = listing.items
         val playlistSourceId = YouTubeIds.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
         val previous = repository.playlistBySourceId(playlistSourceId)
@@ -76,32 +110,26 @@ class YouTubePlaylistSynchronizer(
 
         val stored = repository.playlistLinks(playlist.id).associateBy { it.trackId }
         val diff = PlaylistDiff.between(stored.values.toList(), items)
-        val library = items.associate { it.videoId to repository.getTrack(it.videoId) }
-        val (available, absent) = items.partition { item ->
-            library[item.videoId]?.filePath?.let(::File)?.exists() == true
-        }
-        val missing = absent.filterNot { it.videoId in skippedIds }
-        // Publish the full pending list immediately so the Downloads screen can show what remains.
-        onTracksQueued(missing)
+        val available = listing.available
+        val missing = listing.missing
+        onListed(listing)
 
         val changedIds = diff.changed.toSet()
         val stale = available.filter { allMetadata || it.videoId in changedIds }
         val updates = fetchUpdates(stale, resetArtwork = allMetadata) { done ->
-            val message = "Actualizando metadatos $done de ${stale.size}…"
-            onProgress(message)
-            onWork(message)
+            onWork("Actualizando metadatos $done de ${stale.size}…")
         }
         val updatedIds = updates.map { it.trackId }.toSet()
         val metadataErrors = stale.size - updates.size
         // Tracks that already were in the library take the album name of an album playlist.
         val albumUpdates = available.filter { it.videoId !in stored && it.videoId !in updatedIds }
             .mapNotNull { item ->
-                item.album?.takeIf { library[item.videoId]?.album.isNullOrBlank() }
+                item.album?.takeIf { listing.library[item.videoId]?.album.isNullOrBlank() }
                     ?.let { TrackUpdate(item.videoId, album = it) }
             }
 
         // Tracks whose new data is still to be read keep the previous reference, to retry them later.
-        val pending = (stale.map { it.videoId } - updatedIds + absent.map { it.videoId }).toMutableSet()
+        val pending = (stale.map { it.videoId } - updatedIds + listing.absent.map { it.videoId }).toMutableSet()
         // A stored track stays in place while its file is downloaded again.
         val linked = (available.map { it.videoId } + stored.keys).toMutableSet()
         suspend fun applyStep(changes: List<TrackUpdate> = emptyList()) {
@@ -113,20 +141,18 @@ class YouTubePlaylistSynchronizer(
         }
         applyStep(updates + albumUpdates)
         if (allMetadata) {
-            fetchLyrics(available.map { it.videoId }) { message ->
-                onProgress(message)
-                onWork(message)
-            }
+            fetchLyrics(available.map { it.videoId }, onWork)
         }
 
         var downloadErrors = 0
         missing.forEachIndexed { index, item ->
-            val message = "Descargando canción ${index + 1} de ${missing.size}: ${item.title}"
-            onProgress(message)
-            onWork(message)
+            onWork("Descargando canción ${index + 1} de ${missing.size}: ${item.title}")
             val track = try {
-                downloadWhenOnline(item, onProgress, onTrackStatus, onTrackProgress)
+                downloadWhenOnline(item, onTrackStatus, onTrackProgress)
             } catch (error: CancellationException) {
+                throw error
+            } catch (error: BotCheckException) {
+                // The rest would fail too.
                 throw error
             } catch (error: Exception) {
                 downloadErrors++
@@ -203,7 +229,6 @@ class YouTubePlaylistSynchronizer(
     /** Losing the connection pauses the queue at this track; only failures while online are the track's own. */
     private suspend fun downloadWhenOnline(
         item: YouTubePlaylistItem,
-        onProgress: (String) -> Unit,
         onTrackStatus: (videoId: String, status: String) -> Unit,
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit,
     ): MusicTrack {
@@ -213,7 +238,7 @@ class YouTubePlaylistSynchronizer(
                 network.awaitOnline()
             }
             try {
-                return download(item, onProgress, onTrackStatus, onTrackProgress)
+                return download(item, onTrackStatus, onTrackProgress)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -224,7 +249,6 @@ class YouTubePlaylistSynchronizer(
 
     private suspend fun download(
         item: YouTubePlaylistItem,
-        onProgress: (String) -> Unit,
         onTrackStatus: (videoId: String, status: String) -> Unit,
         onTrackProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit,
     ): MusicTrack {
@@ -232,10 +256,7 @@ class YouTubePlaylistSynchronizer(
         val (resolved, file) = trackDownloader.download(
             input = item.videoId,
             onResolved = { onTrackStatus(item.videoId, "Descargando…") },
-            onRetry = {
-                onProgress("Renovando la atestación para ${item.title}…")
-                onTrackStatus(item.videoId, "Renovando acceso…")
-            },
+            onRetry = { onTrackStatus(item.videoId, "Renovando acceso…") },
             onProgress = onTrackProgress,
         )
         // Read after downloading: the favorite mark may have changed meanwhile.
