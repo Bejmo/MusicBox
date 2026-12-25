@@ -36,7 +36,6 @@ internal fun TrackListToolbar(
     actions: TrackListActions,
     onSelect: () -> Unit,
     onToggleReorder: () -> Unit,
-    onToggleSearch: () -> Unit,
     onSort: () -> Unit,
     onGroup: () -> Unit,
 ) {
@@ -65,7 +64,6 @@ internal fun TrackListToolbar(
                 MusicBoxIcon(MusicBoxIcon.DragHandle, tint = if (reorderMode) AppAccent else Color.LightGray, size = 26.dp)
             }
         }
-        Box(Modifier.clickable(onClick = onToggleSearch).padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.Search, tint = AppAccent, size = 26.dp) }
         Box {
             Box(Modifier.clickable { moreMenu = true }.padding(horizontal = 8.dp)) { MusicBoxIcon(MusicBoxIcon.More, tint = AppAccent) }
             DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {

@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +46,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,7 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.ui.components.BRIEF_MESSAGE_MS
 import com.musicbox.app.ui.components.FastScroller
+import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.OptionsDialog
 import com.musicbox.app.ui.components.ReorderHandle
 import com.musicbox.app.ui.components.center
@@ -61,6 +65,9 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.DestructiveRed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Room below the last song, so that the search button does not cover its menu. */
+private val SEARCH_BUTTON_SPACE = 88.dp
 
 /** The list screen shared by library, favorites and playlists, with search, sort and selection. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,7 +182,7 @@ internal fun TrackList(
         if (tracks.isEmpty()) {
             EmptyList(emptyText)
         } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 4.dp, bottom = 12.dp)) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 4.dp, bottom = SEARCH_BUTTON_SPACE)) {
                 item(key = "list-controls", contentType = "controls") {
                     Column {
                         val matches = if (state.query.isBlank()) null else "${visibleTracks.size} coincidencias"
@@ -233,6 +240,9 @@ internal fun TrackList(
                     }
                 }
             }
+        }
+        if (tracks.isNotEmpty() && !state.selectionMode) {
+            SearchButton(state.searchVisible, state::toggleSearch, Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
         if (tracks.isNotEmpty()) FastScroller(listState, Modifier.align(Alignment.CenterEnd))
     }
@@ -318,7 +328,6 @@ internal fun TrackList(
                         scope.launch { snackbarHostState.showBriefMessage("Mantén pulsada el asa y arrastra para reordenar") }
                     }
                 },
-                onToggleSearch = state::toggleSearch,
                 onSort = { sortDialog = true },
                 onGroup = { groupDialog = true },
             )
@@ -351,6 +360,19 @@ internal fun TrackList(
             },
             dismissButton = { Button(onClick = { confirmDelete = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+@Composable
+private fun SearchButton(searchVisible: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = if (searchVisible) "Cerrar búsqueda" else "Buscar canciones"
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = label },
+        containerColor = AppAccent,
+        contentColor = Color.White,
+    ) {
+        MusicBoxIcon(if (searchVisible) MusicBoxIcon.Close else MusicBoxIcon.Search, size = 26.dp)
     }
 }
 
