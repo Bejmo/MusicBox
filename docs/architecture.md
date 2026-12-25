@@ -128,3 +128,7 @@ When YouTube takes the device for a bot (`BotCheckException`) it refuses every v
 Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player, download and widget preferences in `musicbox_player`.
 
 Covers from the network are downloaded once to `cacheDir/artwork` (`ArtworkStore`), which Android may empty when space runs low. `ArtworkPrefetcher` stores those of the whole library one at a time while there is a connection. `ArtworkLoader` decodes them to the size they are shown at and keeps the result in memory, with a limit on simultaneous loads.
+
+## Updates
+
+`UpdateManager` reads `version.json` from the latest GitHub release, at most once a day when the app opens and whenever the user asks in the settings. If its `versionCode` is higher than the installed one, it downloads the APK to the cache, compares its SHA-256 and opens the Android installer, which always asks the user. Android closes the app to update it; the download queue goes on when it is opened again. MusicBox Dev does not look for updates. See [releasing.md](releasing.md) for how a version is published.

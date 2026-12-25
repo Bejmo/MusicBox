@@ -6,12 +6,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="androidx.car.app.MEDIA_TEMPLATES" />
     <application
         android:name=".MusicBoxApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="MusicBox"
+        android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.MusicBox">
@@ -48,7 +49,7 @@
         <receiver
             android:name=".widget.PlaybackWidgetProvider"
             android:exported="false"
-            android:label="MusicBox">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -79,7 +80,7 @@
             android:name=".car.screens.CarScreensService"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="MusicBox">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.MEDIA" />
@@ -90,6 +91,16 @@
             android:name=".car.CarArtworkProvider"
             android:authorities="${applicationId}.artwork"
             android:exported="true" />
+        <!-- Hands the downloaded update to the Android installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
         <service
             android:name=".download.DownloadService"
             android:exported="false"

@@ -2,6 +2,14 @@
 
 An Android music player that imports your audio files and downloads songs and playlists from YouTube for offline listening.
 
+## Install
+
+1. Open this link on your Android phone (8.0 or later): [download MusicBox](https://github.com/Bejmo/MusicBox/releases/latest/download/MusicBox.apk).
+2. Open the downloaded file and, if Android asks, allow installing apps from your browser.
+3. Google Play Protect may not know the app yet and offer to scan it. Accept the scan and the installation goes on if it finds nothing.
+
+MusicBox tells you when there is a new version. You can also look for it in the settings, under "Actualizaciones". Updating keeps your songs.
+
 ## Features
 
 - Local library with search, sorting, grouping, multiple selection and metadata editing.
@@ -27,7 +35,7 @@ Both write `musicbox.apk` to the repository root. See [AGENTS.md](AGENTS.md) for
 
 - [AGENTS.md](AGENTS.md): package map, where to change things, invariants.
 - [docs/architecture.md](docs/architecture.md): how the pieces interact.
-- [docs/future_features.md](docs/future_features.md): ideas not built yet.
+- [docs/releasing.md](docs/releasing.md): branches and how to publish a version.
 
 ## License
 

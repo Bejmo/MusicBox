@@ -84,3 +84,8 @@ backend/storage/
 build/
 app/build/
 local.properties
+
+# Release files
+dist/
+*.keystore
+*.jks

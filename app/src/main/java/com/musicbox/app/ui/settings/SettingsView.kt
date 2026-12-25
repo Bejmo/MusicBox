@@ -20,10 +20,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.update.UpdateState
 import com.musicbox.app.youtube.AudioFormat
 
 @Composable
-internal fun SettingsView(downloadFormat: AudioFormat, onDownloadFormat: (AudioFormat) -> Unit) {
+internal fun SettingsView(
+    downloadFormat: AudioFormat,
+    onDownloadFormat: (AudioFormat) -> Unit,
+    updateState: UpdateState,
+    updateActions: UpdateActions,
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
         Text("Formato de descarga", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -53,5 +59,6 @@ internal fun SettingsView(downloadFormat: AudioFormat, onDownloadFormat: (AudioF
                 }
             }
         }
+        UpdateSection(updateState, updateActions, Modifier.padding(top = 24.dp))
     }
 }

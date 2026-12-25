@@ -17,6 +17,7 @@ import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
 import com.musicbox.app.ui.settings.SettingsView
+import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListMode
@@ -138,7 +139,17 @@ internal fun ScreenContent(
         )
         Destination.SETTINGS -> {
             val downloadFormat by viewModel.downloadFormat.collectAsState()
-            SettingsView(downloadFormat, onDownloadFormat = viewModel::setDownloadFormat)
+            val updateState by viewModel.updateState.collectAsState()
+            SettingsView(
+                downloadFormat,
+                onDownloadFormat = viewModel::setDownloadFormat,
+                updateState = updateState,
+                updateActions = UpdateActions(
+                    check = viewModel::checkUpdates,
+                    download = viewModel::downloadUpdate,
+                    install = viewModel::installUpdate,
+                ),
+            )
         }
         Destination.PLAYER -> Unit
     }

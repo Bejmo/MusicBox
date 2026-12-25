@@ -180,6 +180,17 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         val result = snackbarHostState.showSnackbar(pending.message, actionLabel = "Deshacer", duration = SnackbarDuration.Long)
         viewModel.resolveUndo(pending, result == SnackbarResult.ActionPerformed)
     }
+    val updateNotice by viewModel.updateNotice.collectAsState()
+    LaunchedEffect(updateNotice) {
+        val update = updateNotice ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            "MusicBox ${update.versionName} disponible",
+            actionLabel = "Ver",
+            duration = SnackbarDuration.Long,
+        )
+        viewModel.consumeUpdateNotice()
+        if (result == SnackbarResult.ActionPerformed) viewModel.navigate(Destination.SETTINGS)
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,

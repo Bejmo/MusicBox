@@ -25,6 +25,7 @@ import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.lyrics.YouTubeMusicLyrics
 import com.musicbox.app.player.LocalAudioPlayer
+import com.musicbox.app.update.UpdateManager
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -101,6 +102,8 @@ class AppContainer(private val context: Context) {
             onStarted = { DownloadService.start(context) },
         )
     }
+
+    val updates by lazy { UpdateManager(context, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
 
     /** Starts storing the missing covers. Calling it again does nothing. */
     fun prefetchArtwork() {

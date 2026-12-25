@@ -5,6 +5,16 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Comes from the tag of the release (v1.2.3), so that publishing needs no other change.
+val appVersion: String = providers.gradleProperty("appVersion").orElse(
+    providers.exec {
+        commandLine("git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim().removePrefix("v").ifEmpty { "1.0.0" } },
+).get()
+val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: -1 }
+require(versionParts.size == 3 && versionParts.all { it in 0..99 }) { "Version must be like 1.2.3, each number up to 99: $appVersion" }
+
 android {
     namespace = "com.musicbox.app"
     compileSdk {
@@ -17,11 +27,17 @@ android {
         applicationId = "com.musicbox.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
+        versionName = appVersion
+        buildConfigField("String", "UPDATE_URL", "\"https://github.com/Bejmo/MusicBox/releases/latest/download/version.json\"")
     }
 
     buildTypes {
+        // MusicBox Dev: installs next to MusicBox, with its own library. Name and icon color in src/debug/res.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             // Same key as debug, so that it installs over earlier APKs without losing the library.
             signingConfig = signingConfigs.getByName("debug")

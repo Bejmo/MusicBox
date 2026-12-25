@@ -76,10 +76,13 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val downloadSettings = container.downloadSettings
     private val lyricsService = container.lyrics
     private val lyricsSettings = container.lyricsSettings
+    private val updateManager = container.updates
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
     val downloadFormat = downloadSettings.format
+    val updateState = updateManager.state
+    val updateNotice = updateManager.notice
     val verseVisible = lyricsSettings.verseVisible
 
     /** Lyrics of the current track. */
@@ -178,6 +181,18 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun consumeRefreshNotice() = downloadManager.consumeRefreshNotice()
 
     fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
+
+    // --- Updates ---
+
+    fun checkUpdates() = updateManager.check()
+
+    fun checkUpdatesDaily() = updateManager.checkDaily()
+
+    fun downloadUpdate() = updateManager.download()
+
+    fun installUpdate() = updateManager.install()
+
+    fun consumeUpdateNotice() = updateManager.consumeNotice()
 
     // --- Lyrics ---
 

@@ -1,0 +1,49 @@
+# Publishes MusicBox when a tag like v1.2.3 is pushed. The version of the app is the one in the tag.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Android only installs an update signed with the same key as the installed app.
+      CERTIFICATE_SHA256: 803c6e2e8c95d0dd29d7b85358adf9f2a2e201bf5d1e28e2da73b671bcd3721c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check that the tag is in main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Restore the signing key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "Missing secret SIGNING_KEYSTORE_BASE64"; exit 1; }
+          mkdir -p ~/.android
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > ~/.android/debug.keystore
+
+      - name: Test and build
+        run: ./gradlew testDebugUnitTest assembleRelease "-PappVersion=${GITHUB_REF_NAME#v}"
+
+      - name: Check the signature and describe the version
+        run: bash .github/describe_release.sh "$GITHUB_REF_NAME" "$CERTIFICATE_SHA256"
+
+      # The release stays as a draft until both files are uploaded, so the app never finds half a version.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/MusicBox.apk dist/version.json --verify-tag --title "MusicBox ${GITHUB_REF_NAME#v}" --generate-notes

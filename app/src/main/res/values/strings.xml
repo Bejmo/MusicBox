@@ -1,3 +1,4 @@
 <resources>
+    <string name="app_name">MusicBox</string>
     <string name="widget_description">Canción actual y controles de reproducción</string>
 </resources>

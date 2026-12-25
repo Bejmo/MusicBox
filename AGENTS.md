@@ -12,7 +12,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | --- | --- |
 | Compile | `.\gradlew.bat compileDebugKotlin` |
 | Unit tests | `.\gradlew.bat testDebugUnitTest` |
-| Debug APK | `.\gradlew.bat assembleDebug` |
+| Debug APK: MusicBox Dev, installs next to MusicBox | `.\gradlew.bat assembleDebug` |
 | Release APK, the one to install (signed with the debug key) | `.\gradlew.bat assembleRelease` |
 | Lint | `.\gradlew.bat lintDebug` |
 
@@ -29,6 +29,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
 | `car/` | Android Auto: browsable catalog, search, buttons and covers for the media session |
 | `widget/` | Home screen widget: provider, drawing, settings screen |
+| `update/` | Finds, downloads and installs the versions published on GitHub |
 | `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
 
 ## To change X, go to Y
@@ -56,9 +57,13 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Download behaviour | `download/` |
 | Download queue: order, duplicates, cancel, retry | `download/DownloadQueue.kt` (pure), run by `download/DownloadManager.kt` |
 | Downloads screen | `ui/downloads/` |
+| Updates | `update/UpdateManager.kt`, shown by `ui/settings/UpdateSection.kt` |
+| Publishing a version | `docs/releasing.md`, `.github/workflows/release.yml` |
 
 ## Invariants
 
+- Work in `dev`; `main` only gets what is ready to publish. Never set the version by hand: it comes from the tag.
+- Keep the signing key: an APK signed with another one cannot update the installed app.
 - Keep `applicationId`, `MainActivity` and `player.MusicPlaybackService` names.
 - Never edit an existing migration. A schema change needs a new migration and a version bump.
 - Persisted locations: database `musicbox.db`, preferences `musicbox_player`, audio in `filesDir/music`, custom covers in `filesDir/artwork`.
