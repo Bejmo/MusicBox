@@ -33,6 +33,8 @@ graph TD
 
 The app opens on the home screen (`ui/home`): shortcuts to favorites and the first playlists, and the songs listened to and added lately. `PlayHistory` records a song in `track_plays` once it has sounded for ten seconds in a row. The bottom bar leads to the home screen, the search of the whole library (`ui/search`), the library and the downloads; the settings open from the home screen. The library has tabs for songs, playlists, artists and albums; playlists, favorites, artists and albums open on top of it, and `NavigationState.origins` remembers where each one was opened from, so Back and the back button return there. Artists and albums are not stored: `TrackCollections` groups the songs by name, and playback started from one keeps that name as its source.
 
+The search screen looks in the library and, unless only the library is chosen, on YouTube. `YouTubeSearch` asks the private API of the website, without a key, and `YouTubeSearcher` waits for a pause in the typing before each request. Results are matched by ID with the library and with `DownloadQueue`, which tells if they are saved or how their download goes.
+
 The artists of a song are stored as one text. `ArtistNames` splits it at commas, semicolons and "feat.", so the song is listed under each of them; "&" and "x" are left alone because they are also part of group names.
 
 ## Playback

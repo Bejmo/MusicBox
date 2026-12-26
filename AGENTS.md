@@ -46,7 +46,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Library tabs: playlists, artists, albums | `ui/library/`; what they contain, `data/TrackCollections.kt` and `data/PlaylistSummary.kt` |
 | Home screen | `ui/home/HomeView.kt`; which songs count as listened to, `player/PlayHistory.kt` |
 | How several artists of a song are told apart | `data/ArtistNames.kt` |
-| Search tab | `ui/search/SearchView.kt` |
+| Search tab | `ui/search/SearchView.kt`; what is read from YouTube, `youtube/YouTubeSearch.kt` |
 | Title, search and menu of a list | `ui/components/SearchTopBar.kt` |
 | What changes with the phone on its side | whoever calls `isLowAndWide()` (`ui/components/WindowShape.kt`) |
 | Header of a playlist, artist or album | `ui/tracklist/TrackListHeader.kt` |

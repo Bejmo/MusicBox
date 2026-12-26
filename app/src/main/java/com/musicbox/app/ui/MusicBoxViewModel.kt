@@ -16,7 +16,13 @@ import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.ui.navigation.NavigationState
 import com.musicbox.app.ui.navigation.Place
+import com.musicbox.app.ui.search.YouTubeSearcher
 import com.musicbox.app.youtube.AudioFormat
+import com.musicbox.app.youtube.YouTubeResult
+import com.musicbox.app.youtube.YouTubeSearch
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,9 +40,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.sign
 
 /** The dialog on screen, if any. */
 sealed interface AppDialog {
@@ -101,6 +104,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, MusicBoxUiState())
 
     val played = repository.played.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    internal val youTubeSearcher = YouTubeSearcher(YouTubeSearch(), viewModelScope)
 
     val playlistSummaries = combine(repository.tracks, repository.allPlaylistLinks, ::playlistSummaries)
         .flowOn(Dispatchers.Default)
@@ -176,6 +181,11 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun download(url: String, inPlace: Boolean = false) {
         if (!downloadManager.enqueue(url, inPlace)) return
         if (!inPlace) navigation.update { it.switchTo(Destination.DOWNLOADS).copy(dialog = null) }
+    }
+
+    /** The search shows how it goes, so it stays on screen. */
+    fun downloadFound(result: YouTubeResult) {
+        downloadManager.enqueue(result.url)
     }
 
     /** Reads every track of a YouTube playlist again, replacing manual edits. */

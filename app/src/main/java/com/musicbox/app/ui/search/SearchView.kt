@@ -3,15 +3,20 @@ package com.musicbox.app.ui.search
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,20 +26,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistSummary
+import com.musicbox.app.download.DownloadQueue
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.components.PillTabs
 import com.musicbox.app.ui.components.SearchField
 import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.navigation.AppTopBar
+import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListOrganizer
 import com.musicbox.app.ui.tracklist.TrackMenuSheet
@@ -42,12 +52,35 @@ import com.musicbox.app.ui.tracklist.TrackRow
 import com.musicbox.app.ui.tracklist.TrackRowActions
 import com.musicbox.app.ui.tracklist.TrackSort
 import com.musicbox.app.ui.tracklist.menuActions
+import com.musicbox.app.youtube.YouTubeResult
 import kotlinx.coroutines.launch
 
-/** Searches the songs of the whole library. */
+/** In "Todo", what is shown of each place before asking for the rest. */
+private const val LIBRARY_PREVIEW = 3
+private const val YOUTUBE_PREVIEW = 8
+
+internal enum class SearchFilter(val label: String) {
+    ALL("Todo"),
+    LIBRARY("Mi biblioteca"),
+    YOUTUBE("YouTube"),
+}
+
+internal data class YouTubeSearchActions(
+    val search: (String) -> Unit,
+    /** Reads more results, or tries again what failed. */
+    val loadMore: () -> Unit,
+    val download: (YouTubeResult) -> Unit,
+    val cancel: (YouTubeResult) -> Unit,
+    val openPlaylist: (MusicPlaylist) -> Unit,
+)
+
+/** Searches the songs of the whole library, and YouTube to download from it. */
 @Composable
 internal fun SearchView(
     tracks: List<MusicTrack>,
+    playlists: List<MusicPlaylist>,
+    youTube: YouTubeSearchState,
+    downloads: DownloadQueue,
     currentTrackId: String?,
     isPlaying: Boolean,
     favoriteIds: Set<String>,
@@ -55,16 +88,22 @@ internal fun SearchView(
     playlistSummaries: Map<String, PlaylistSummary>,
     snackbarHostState: SnackbarHostState,
     actions: TrackListActions,
+    youTubeActions: YouTubeSearchActions,
 ) {
     // Saved, to find the results again on return from an artist or an album.
     var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var menuTrack by remember { mutableStateOf<MusicTrack?>(null) }
     val found = remember(tracks, query) {
         if (query.isBlank()) emptyList() else TrackListOrganizer.visibleTracks(tracks, query, TrackSort.RECENT)
     }
+    val songs = remember(tracks) { tracks.associateBy { it.id } }
+    // What is typed is only sent to YouTube when its results are asked for.
+    LaunchedEffect(query, filter) { if (filter != SearchFilter.LIBRARY) youTubeActions.search(query) }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val listState = rememberLazyListState()
+    // Another search or filter starts at the top; on return to the screen the list stays where it was.
+    val listState = rememberSaveable(query, filter, saver = LazyListState.Saver) { LazyListState() }
     val scope = rememberCoroutineScope()
     fun notify(message: String) {
         scope.launch { snackbarHostState.showBriefMessage(message) }
@@ -86,20 +125,25 @@ internal fun SearchView(
             onClear = if (query.isEmpty()) null else ({ query = "" }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focusRequester),
         )
+        PillTabs(SearchFilter.entries, filter, SearchFilter::label) { filter = it }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                query.isBlank() -> EmptyState("Busca entre las canciones de tu biblioteca")
-                found.isEmpty() -> EmptyState("No hay coincidencias")
+                query.isBlank() -> EmptyState(if (filter == SearchFilter.LIBRARY) "Busca entre las canciones de tu biblioteca" else "Busca en tu biblioteca y en YouTube")
+                filter == SearchFilter.LIBRARY && found.isEmpty() -> EmptyState("No hay coincidencias")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 8.dp)) {
-                    item(key = "library") {
-                        Text(
-                            "En tu biblioteca",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                        )
+                    if (filter != SearchFilter.YOUTUBE) {
+                        item(key = "library") {
+                            val more = "Ver las ${found.size}".takeIf { filter == SearchFilter.ALL && found.size > LIBRARY_PREVIEW }
+                            SectionTitle("En tu biblioteca", more) { filter = SearchFilter.LIBRARY }
+                        }
+                        if (found.isEmpty()) item(key = "library-empty") { Note("No hay coincidencias") }
                     }
-                    items(found, key = { it.id }) { track ->
+                    val shownSongs = when (filter) {
+                        SearchFilter.ALL -> found.take(LIBRARY_PREVIEW)
+                        SearchFilter.LIBRARY -> found
+                        SearchFilter.YOUTUBE -> emptyList()
+                    }
+                    items(shownSongs, key = { it.id }) { track ->
                         val openMenu = {
                             keyboard?.hide()
                             menuTrack = track
@@ -126,6 +170,47 @@ internal fun SearchView(
                             modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                         )
                     }
+                    if (filter != SearchFilter.LIBRARY) {
+                        val all = filter == SearchFilter.YOUTUBE
+                        item(key = "youtube") {
+                            val more = "Ver más".takeIf { !all && youTube.results.size > YOUTUBE_PREVIEW }
+                            SectionTitle("En YouTube", more) { filter = SearchFilter.YOUTUBE }
+                        }
+                        // A song of the library may be here too, so the keys are told apart.
+                        items(if (all) youTube.results else youTube.results.take(YOUTUBE_PREVIEW), key = { "youtube:${it.id}" }) { result ->
+                            val song = songs[result.id]
+                            val playlist = playlists.firstOrNull { it.sourcePlaylistId == result.id }
+                            YouTubeResultRow(
+                                result = result,
+                                request = downloads[result.id],
+                                onOpen = when {
+                                    song != null -> ({ keyboard?.hide(); actions.play(song) })
+                                    playlist != null -> ({ youTubeActions.openPlaylist(playlist) })
+                                    else -> null
+                                },
+                                onDownload = {
+                                    keyboard?.hide()
+                                    youTubeActions.download(result)
+                                },
+                                onCancel = { youTubeActions.cancel(result) },
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                            )
+                        }
+                        item(key = "youtube-end") {
+                            when {
+                                youTube.loading -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(28.dp), color = AppAccent)
+                                }
+                                youTube.failed -> Column {
+                                    Note("No se ha podido buscar en YouTube. Comprueba la conexión.")
+                                    TextButton(onClick = youTubeActions.loadMore, Modifier.padding(start = 4.dp)) { Text("Reintentar") }
+                                }
+                                youTube.results.isEmpty() -> Note("No hay coincidencias")
+                                all && youTube.continuation != null ->
+                                    TextButton(onClick = youTubeActions.loadMore, Modifier.fillMaxWidth()) { Text("Cargar más resultados") }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -143,3 +228,14 @@ internal fun SearchView(
         )
     }
 }
+
+@Composable
+private fun SectionTitle(title: String, more: String?, onMore: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (more != null) TextButton(onClick = onMore) { Text(more) }
+    }
+}
+
+@Composable
+private fun Note(text: String) = Text(text, color = Color.Gray, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

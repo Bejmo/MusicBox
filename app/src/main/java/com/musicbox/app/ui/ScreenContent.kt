@@ -1,5 +1,9 @@
 package com.musicbox.app.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,6 +28,7 @@ import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
 import com.musicbox.app.ui.search.SearchView
+import com.musicbox.app.ui.search.YouTubeSearchActions
 import com.musicbox.app.ui.settings.SettingsView
 import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
@@ -87,16 +92,34 @@ internal fun ScreenContent(
                 ),
             )
         }
-        Destination.SEARCH -> SearchView(
-            tracks = state.tracks,
-            currentTrackId = currentTrackId,
-            isPlaying = playback.isPlaying,
-            favoriteIds = favoriteIds,
-            localPlaylists = state.localPlaylists,
-            playlistSummaries = summaries,
-            snackbarHostState = snackbarHostState,
-            actions = listActions(PlaybackSource.LIBRARY),
-        )
+        Destination.SEARCH -> {
+            val youTube by viewModel.youTubeSearcher.state.collectAsState()
+            // The download runs with or without the permission; it only decides if the progress is shown.
+            val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            SearchView(
+                tracks = state.tracks,
+                playlists = state.playlists,
+                youTube = youTube,
+                downloads = downloads.queue,
+                currentTrackId = currentTrackId,
+                isPlaying = playback.isPlaying,
+                favoriteIds = favoriteIds,
+                localPlaylists = state.localPlaylists,
+                playlistSummaries = summaries,
+                snackbarHostState = snackbarHostState,
+                actions = listActions(PlaybackSource.LIBRARY),
+                youTubeActions = YouTubeSearchActions(
+                    search = viewModel.youTubeSearcher::search,
+                    loadMore = viewModel.youTubeSearcher::loadMore,
+                    download = {
+                        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        viewModel.downloadFound(it)
+                    },
+                    cancel = { viewModel.removeDownload(it.id) },
+                    openPlaylist = viewModel::openPlaylist,
+                ),
+            )
+        }
         Destination.LIBRARY -> LibraryView(
             tab = state.navigation.libraryTab,
             onTab = viewModel::selectLibraryTab,
