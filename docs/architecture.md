@@ -59,7 +59,7 @@ The queue follows AIMP. `PlaybackState.thread` holds the tracks actually played 
 - The queue screen and panel only list the pending tracks; the thread is not shown.
 - "Play next", "add to queue", reordering and "clear" only touch the pending tracks.
 
-Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread.
+Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread. If it is the current track or a pending one, `OrphanTracks` remembers it and it is deleted once the player lets it go.
 
 ## Player UI
 

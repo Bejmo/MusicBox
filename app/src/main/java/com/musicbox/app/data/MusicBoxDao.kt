@@ -84,8 +84,13 @@ interface MusicBoxDao {
         return replacePlaylistTracks(playlistId, available)
     }
 
-    @Query("SELECT NOT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) AND NOT EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1) AND NOT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId AND isCompleted = 0) AND NOT EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
-    suspend fun canPruneTrack(trackId: String): Boolean
+    /** Whether a playlist or the favorites have the track. */
+    @Query("SELECT EXISTS(SELECT 1 FROM playlist_tracks WHERE trackId = :trackId) OR EXISTS(SELECT 1 FROM tracks WHERE id = :trackId AND isFavorite = 1)")
+    suspend fun isTrackKept(trackId: String): Boolean
+
+    /** Whether the track is the current one or is pending in the queue. */
+    @Query("SELECT EXISTS(SELECT 1 FROM playback_queue WHERE trackId = :trackId AND isCompleted = 0) OR EXISTS(SELECT 1 FROM playback_session WHERE currentTrackId = :trackId)")
+    suspend fun isTrackInPlayer(trackId: String): Boolean
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteTrack(trackId: String)

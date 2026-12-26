@@ -3,7 +3,7 @@ package com.musicbox.app.data
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
-class MusicLibraryRepository(private val dao: MusicBoxDao) {
+class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: OrphanTracks) {
     val tracks: Flow<List<MusicTrack>> = dao.observeTracks()
     val playlists: Flow<List<MusicPlaylist>> = dao.observePlaylists()
     val favorites: Flow<List<MusicTrack>> = dao.observeFavorites()
@@ -11,7 +11,10 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
     /** Emits when the content or order of any playlist changes. */
     val allPlaylistLinks: Flow<List<PlaylistTrack>> = dao.observeAllPlaylistLinks()
 
-    suspend fun saveTrack(track: MusicTrack) = dao.saveTrack(track)
+    suspend fun saveTrack(track: MusicTrack) {
+        orphans.remove(track.id)
+        dao.saveTrack(track)
+    }
 
     suspend fun deleteTracks(trackIds: List<String>) {
         val uniqueIds = trackIds.distinct()
@@ -76,6 +79,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
     }
 
     suspend fun addTracksToPlaylist(playlistId: String, tracks: List<MusicTrack>) {
+        tracks.forEach { orphans.remove(it.id) }
         val links = dao.getPlaylistLinks(playlistId)
         val existingIds = links.map { it.trackId }.toHashSet()
         var position = (links.maxOfOrNull { it.position } ?: -1) + 1
@@ -99,7 +103,10 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
     }
 
-    suspend fun setFavorite(trackId: String, isFavorite: Boolean) = dao.setFavorite(trackId, isFavorite)
+    suspend fun setFavorite(trackId: String, isFavorite: Boolean) {
+        if (isFavorite) orphans.remove(trackId)
+        dao.setFavorite(trackId, isFavorite)
+    }
 
     fun tracksInPlaylist(playlistId: String): Flow<List<MusicTrack>> = dao.observePlaylistTracks(playlistId)
 
@@ -132,10 +139,24 @@ class MusicLibraryRepository(private val dao: MusicBoxDao) {
         else -> emptyList()
     }
 
+    /** Whether the track goes away as soon as the player lets it go. */
+    fun isOrphan(trackId: String): Boolean = trackId in orphans.ids
+
+    /** Deletes the orphans that are neither in [inPlayer] nor in the saved playback. */
+    suspend fun pruneReleasedTracks(inPlayer: Set<String>) {
+        (orphans.ids - inPlayer).forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
+    }
+
     private suspend fun pruneTrackIfUnreferenced(trackId: String) {
-        if (!dao.canPruneTrack(trackId)) return
-        val orphan = dao.getTrack(trackId) ?: return
-        dao.deleteTrack(trackId)
-        File(orphan.filePath).delete()
+        val track = dao.getTrack(trackId)
+        if (track != null && !dao.isTrackKept(trackId)) {
+            if (dao.isTrackInPlayer(trackId)) {
+                orphans.add(trackId)
+                return
+            }
+            dao.deleteTrack(trackId)
+            File(track.filePath).delete()
+        }
+        orphans.remove(trackId)
     }
 }

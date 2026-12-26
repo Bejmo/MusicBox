@@ -65,7 +65,7 @@ internal fun DeletePlaylistDialog(playlist: MusicPlaylist, onDelete: () -> Unit,
         title = { Text("Quitar playlist de MusicBox") },
         text = {
             val youtubeNote = if (playlist.sourcePlaylistId != null) "La playlist original de YouTube no se modificará. " else ""
-            Text("${youtubeNote}Se quitará «${playlist.name}» de MusicBox. También se borrarán los archivos de las canciones que no estén en otra playlist, Favoritos, la cola o en reproducción.")
+            Text("${youtubeNote}Se quitará «${playlist.name}» de MusicBox. También se borrarán los archivos de las canciones que no estén en otra playlist ni en Favoritos; las que estén sonando o en la cola, cuando acaben.")
         },
         confirmButton = {
             Button(onClick = onDelete, colors = ButtonDefaults.buttonColors(containerColor = DestructiveRed)) { Text("Eliminar") }

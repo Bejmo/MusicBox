@@ -8,6 +8,7 @@ import com.musicbox.app.car.screens.CarPlayer
 import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
+import com.musicbox.app.data.OrphanTracks
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
 import com.musicbox.app.download.DownloadQueueStore
@@ -40,7 +41,7 @@ import java.io.File
 class AppContainer(private val context: Context) {
     private val musicDirectory by lazy { File(context.filesDir, "music") }
 
-    val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao()) }
+    val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao(), OrphanTracks.stored(context)) }
     private val network by lazy { NetworkMonitor(context) }
     private val artworkPrefetcher by lazy {
         ArtworkPrefetcher(context, repository.tracks, network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
@@ -75,9 +76,9 @@ class AppContainer(private val context: Context) {
     }
     /** One for the whole process: it listens to the player for as long as that lives. */
     internal val carPlayer by lazy { CarPlayer(player) }
-    val widgetSettings by lazy { WidgetSettings(context) }
     /** The same for the player that Android Auto draws, which can be connected at the same time. */
     internal val carBrowserPlayer by lazy { CarPlayer(player) }
+    val widgetSettings by lazy { WidgetSettings(context) }
     val widget by lazy {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }

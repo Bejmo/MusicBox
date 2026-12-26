@@ -315,6 +315,11 @@ class LocalAudioPlayer(
                     }
                     NextStep.SleepStop -> stopForSleepTimer()
                     NextStep.End -> {
+                        // Its playlist was deleted while it played: it goes away with it.
+                        current.track?.id?.takeIf(repository::isOrphan)?.let {
+                            forgetTracks(setOf(it))
+                            return@launch
+                        }
                         player.pause()
                         audioFocus.abandon()
                         player.seekTo(0L)
@@ -565,7 +570,11 @@ class LocalAudioPlayer(
 
     private fun persist(positionMs: Long = player.currentPosition, includeQueue: Boolean = false) {
         val snapshot = mutableState.value
-        scope.launch { sessionStore.save(snapshot, positionMs, shuffle, includeQueue) }
+        scope.launch {
+            sessionStore.save(snapshot, positionMs, shuffle, includeQueue)
+            val latest = mutableState.value
+            repository.pruneReleasedTracks(latest.queue.mapTo(HashSet()) { it.track.id } + setOfNotNull(latest.track?.id))
+        }
     }
 
     private fun startPositionPersistence() {
