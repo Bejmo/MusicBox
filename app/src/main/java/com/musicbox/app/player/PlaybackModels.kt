@@ -45,6 +45,8 @@ enum class SleepTimerMode {
 data class PlaybackState(
     val track: MusicTrack? = null,
     val isPlaying: Boolean = false,
+    /** It is going to play, but the audio of YouTube has not arrived yet. */
+    val isLoading: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
     val shuffleEnabled: Boolean = false,
     val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,

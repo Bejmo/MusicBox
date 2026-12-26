@@ -36,6 +36,8 @@ internal object YouTubeSignatureTimestamp {
             .getOrNull()
     }
 
+    /** One at a time, so that two songs do not download it twice. */
+    @Synchronized
     fun playerScript(): String? {
         cachedPlayerJs?.let { return it }
         return runCatching {

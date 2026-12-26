@@ -9,6 +9,9 @@ object PlaybackSource {
     const val ARTIST = "ARTIST"
     const val ALBUM = "ALBUM"
 
+    /** Songs that are not in the library, alone or in the YouTube playlist whose ID is kept. */
+    const val YOUTUBE = "YOUTUBE"
+
     fun of(kind: CollectionKind): String = when (kind) {
         CollectionKind.ARTIST -> ARTIST
         CollectionKind.ALBUM -> ALBUM

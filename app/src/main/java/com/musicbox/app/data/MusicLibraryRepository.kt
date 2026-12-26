@@ -1,9 +1,13 @@
 package com.musicbox.app.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import java.io.File
 
 class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: OrphanTracks) {
+    /** What is played without being in the library. */
+    val streamed = StreamedTracks()
+
     val tracks: Flow<List<MusicTrack>> = dao.observeTracks()
     val playlists: Flow<List<MusicPlaylist>> = dao.observePlaylists()
     val favorites: Flow<List<MusicTrack>> = dao.observeFavorites()
@@ -19,6 +23,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
     suspend fun saveTrack(track: MusicTrack) {
         orphans.remove(track.id)
         dao.saveTrack(track)
+        streamed.takeLyrics(track.id)?.let { dao.saveLyrics(it) }
     }
 
     suspend fun deleteTracks(trackIds: List<String>) {
@@ -119,15 +124,27 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
 
     suspend fun getTrack(trackId: String): MusicTrack? = dao.getTrack(trackId)
 
-    fun observeLyrics(trackId: String): Flow<TrackLyrics?> = dao.observeLyrics(trackId)
+    /** Also finds those that are played without being in the library. */
+    suspend fun findTrack(trackId: String): MusicTrack? = dao.getTrack(trackId) ?: streamed[trackId]
 
-    suspend fun lyrics(trackId: String): TrackLyrics? = dao.getLyrics(trackId)
+    fun observeLyrics(trackId: String): Flow<TrackLyrics?> =
+        combine(dao.observeLyrics(trackId), streamed.observeLyrics(trackId)) { saved, temporary -> saved ?: temporary }
 
-    suspend fun saveLyrics(lyrics: TrackLyrics) = dao.saveLyrics(lyrics)
+    suspend fun lyrics(trackId: String): TrackLyrics? = dao.getLyrics(trackId) ?: streamed.lyrics(trackId)
 
-    suspend fun shiftLyrics(trackId: String, deltaMs: Long) = dao.shiftLyrics(trackId, deltaMs)
+    suspend fun saveLyrics(lyrics: TrackLyrics) {
+        if (streamed[lyrics.trackId] != null && dao.getTrack(lyrics.trackId) == null) streamed.saveLyrics(lyrics) else dao.saveLyrics(lyrics)
+    }
 
-    suspend fun resetLyricsOffset(trackId: String) = dao.resetLyricsOffset(trackId)
+    suspend fun shiftLyrics(trackId: String, deltaMs: Long) {
+        streamed.changeLyrics(trackId) { it.copy(offsetMs = it.offsetMs + deltaMs) }
+        dao.shiftLyrics(trackId, deltaMs)
+    }
+
+    suspend fun resetLyricsOffset(trackId: String) {
+        streamed.changeLyrics(trackId) { it.copy(offsetMs = DEFAULT_LYRICS_OFFSET_MS) }
+        dao.resetLyricsOffset(trackId)
+    }
 
     suspend fun playbackQueue(): List<PlaybackQueueEntry> = dao.getPlaybackQueue()
 
@@ -145,7 +162,15 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         PlaybackSource.LIBRARY -> dao.getTracks()
         PlaybackSource.ARTIST -> collectionTracks(CollectionKind.ARTIST, sourcePlaylistId)
         PlaybackSource.ALBUM -> collectionTracks(CollectionKind.ALBUM, sourcePlaylistId)
+        PlaybackSource.YOUTUBE -> streamedPlaylist(sourcePlaylistId)
         else -> emptyList()
+    }
+
+    /** With the saved copy of the songs that were downloaded meanwhile. */
+    private suspend fun streamedPlaylist(id: String?): List<MusicTrack> {
+        val content = streamed.playlist(id).ifEmpty { return emptyList() }
+        val saved = dao.getTracks().associateBy { it.id }
+        return content.map { saved[it.id] ?: it }
     }
 
     private suspend fun collectionTracks(kind: CollectionKind, name: String?): List<MusicTrack> =

@@ -1,7 +1,7 @@
 package com.musicbox.app.ui.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,17 +38,19 @@ internal fun CoverRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleIcon: MusicBoxIcon? = null,
+    onLongClick: (() -> Unit)? = null,
+    highlighted: Boolean = false,
     cover: @Composable () -> Unit,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).heightIn(min = 72.dp)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = onLongClick, onClick = onClick).heightIn(min = 72.dp)
             .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cover()
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp), color = if (highlighted) AppAccent else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     subtitleIcon?.let { MusicBoxIcon(it, tint = Color.Gray, size = 15.dp) }

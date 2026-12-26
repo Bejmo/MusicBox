@@ -67,6 +67,7 @@ import com.musicbox.app.ui.player.FullPlayer
 import com.musicbox.app.ui.player.MiniPlayer
 import com.musicbox.app.ui.player.PlayerActions
 import com.musicbox.app.ui.player.PlayerSheetState
+import com.musicbox.app.ui.player.StreamDownload
 import com.musicbox.app.ui.player.drawCoverStatusBar
 import com.musicbox.app.ui.player.playbackSourceName
 import com.musicbox.app.ui.player.rememberCoverColor
@@ -193,6 +194,10 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         if (result == SnackbarResult.ActionPerformed) viewModel.openSettings()
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.notices.collect { message -> launch { snackbarHostState.showBriefMessage(message) } }
+    }
+
     var playerMenuTrack by remember { mutableStateOf<MusicTrack?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -264,6 +269,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             actions = playerActions,
                             isFavorite = state.favorites.any { it.id == playback.track?.id },
                             onFavorite = viewModel::toggleFavorite,
+                            download = StreamDownload(
+                                running = playback.track?.let { downloads.queue[it.id] }?.isActive == true,
+                                start = { playback.track?.let(viewModel::downloadStreamed) },
+                                cancel = { playback.track?.let { viewModel.removeDownload(it.id) } },
+                            ),
                             lyrics = lyrics,
                             verseVisible = verseVisible,
                             lyricsActions = lyricsActions,
@@ -315,7 +325,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             isFavorite = state.favorites.any { it.id == track.id },
             localPlaylists = state.localPlaylists,
             summaries = summaries,
-            actions = TrackMenuActions(
+            actions = if (track.isStreamed) streamedMenuActions(track, viewModel, sourceType, source?.sourcePlaylistId, ::notify) else TrackMenuActions(
                 playNext = {
                     player.playNext(track, sourceType, source?.sourcePlaylistId)
                     notify("Sonará a continuación")

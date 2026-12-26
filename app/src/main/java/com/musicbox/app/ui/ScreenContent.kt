@@ -10,7 +10,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import com.musicbox.app.data.CollectionKind
+import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.data.TrackCollections
 import com.musicbox.app.download.DownloadState
@@ -18,6 +20,7 @@ import com.musicbox.app.download.RequestStatus
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.downloads.DownloadsActions
 import com.musicbox.app.ui.downloads.DownloadsView
 import com.musicbox.app.ui.home.HomeActions
@@ -34,6 +37,40 @@ import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListMode
+import com.musicbox.app.ui.tracklist.TrackMenuActions
+import kotlinx.coroutines.launch
+
+/** What can be done with a song that is played from YouTube. Whatever needs it in the library downloads it first. */
+internal fun streamedMenuActions(
+    track: MusicTrack,
+    viewModel: MusicBoxViewModel,
+    sourceType: String,
+    sourcePlaylistId: String?,
+    notify: (String) -> Unit,
+) = TrackMenuActions(
+    playNext = {
+        viewModel.playNextStreamed(track, sourceType, sourcePlaylistId)
+        notify("Sonará a continuación")
+    },
+    enqueue = {
+        viewModel.enqueueStreamed(track, sourceType, sourcePlaylistId)
+        notify("Añadida a la cola")
+    },
+    toggleFavorite = null,
+    addToPlaylist = { playlist ->
+        viewModel.addToPlaylist(listOf(track), playlist.id)
+        notify("Se añadirá a ${playlist.name} al descargarse")
+    },
+    addToNewPlaylist = { viewModel.showDialog(AppDialog.CreatePlaylist(listOf(track))) },
+    openArtist = null,
+    openAlbum = null,
+    edit = null,
+    delete = null,
+    download = {
+        viewModel.downloadStreamed(track)
+        notify("Descargando en la biblioteca")
+    },
+)
 
 /** The content of one destination, without navigation. */
 @Composable
@@ -94,12 +131,15 @@ internal fun ScreenContent(
         }
         Destination.SEARCH -> {
             val youTube by viewModel.youTubeSearcher.state.collectAsState()
+            val openingId by viewModel.openingId.collectAsState()
+            val scope = rememberCoroutineScope()
             // The download runs with or without the permission; it only decides if the progress is shown.
             val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
             SearchView(
                 tracks = state.tracks,
                 playlists = state.playlists,
                 youTube = youTube,
+                openingId = openingId,
                 downloads = downloads.queue,
                 currentTrackId = currentTrackId,
                 isPlaying = playback.isPlaying,
@@ -111,6 +151,10 @@ internal fun ScreenContent(
                 youTubeActions = YouTubeSearchActions(
                     search = viewModel.youTubeSearcher::search,
                     loadMore = viewModel.youTubeSearcher::loadMore,
+                    play = viewModel::playFound,
+                    menu = { track ->
+                        streamedMenuActions(track, viewModel, PlaybackSource.YOUTUBE, null) { scope.launch { snackbarHostState.showBriefMessage(it) } }
+                    },
                     download = {
                         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         viewModel.downloadFound(it)

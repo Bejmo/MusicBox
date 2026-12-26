@@ -56,14 +56,16 @@ private val TileColor = Color(0xFF343438)
 internal data class TrackMenuActions(
     val playNext: () -> Unit,
     val enqueue: () -> Unit,
-    val toggleFavorite: () -> Unit,
+    val toggleFavorite: (() -> Unit)?,
     val addToPlaylist: (MusicPlaylist) -> Unit,
     val addToNewPlaylist: () -> Unit,
     /** By name, as a song may have several. */
-    val openArtist: (String) -> Unit,
+    val openArtist: ((String) -> Unit)?,
     val openAlbum: (() -> Unit)?,
-    val edit: () -> Unit,
-    val delete: () -> Unit,
+    val edit: (() -> Unit)?,
+    val delete: (() -> Unit)?,
+    /** Only for a song that is not in the library. */
+    val download: (() -> Unit)? = null,
     val removeFromPlaylist: (() -> Unit)? = null,
     val select: (() -> Unit)? = null,
 )
@@ -107,14 +109,16 @@ internal fun TrackMenuSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    BarButton(
-                        MusicBoxIcon.Heart,
-                        if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
-                        onClick = actions.toggleFavorite,
-                        tint = if (isFavorite) AppAccent else Color.White,
-                        size = 26.dp,
-                        active = isFavorite,
-                    )
+                    actions.toggleFavorite?.let { toggle ->
+                        BarButton(
+                            MusicBoxIcon.Heart,
+                            if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+                            onClick = toggle,
+                            tint = if (isFavorite) AppAccent else Color.White,
+                            size = 26.dp,
+                            active = isFavorite,
+                        )
+                    }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MenuTile(MusicBoxIcon.PlayNext, "A continuación", Modifier.weight(1f)) { run(actions.playNext) }
@@ -122,14 +126,17 @@ internal fun TrackMenuSheet(
                     MenuTile(MusicBoxIcon.Playlist, "A una playlist", Modifier.weight(1f)) { choosingPlaylist = true }
                 }
                 val artists = TrackCollections.namesOf(CollectionKind.ARTIST, track)
-                artists.forEach { name ->
-                    MenuRow(MusicBoxIcon.Artist, if (artists.size == 1) "Ir al artista" else "Ir a $name") { run { actions.openArtist(name) } }
+                actions.download?.let { MenuRow(MusicBoxIcon.Downloads, "Descargar en la biblioteca") { run(it) } }
+                actions.openArtist?.let { open ->
+                    artists.forEach { name ->
+                        MenuRow(MusicBoxIcon.Artist, if (artists.size == 1) "Ir al artista" else "Ir a $name") { run { open(name) } }
+                    }
                 }
                 actions.openAlbum?.let { MenuRow(MusicBoxIcon.Album, "Ir al álbum") { run(it) } }
-                MenuRow(MusicBoxIcon.Edit, "Editar datos y carátula") { run(actions.edit) }
+                actions.edit?.let { MenuRow(MusicBoxIcon.Edit, "Editar datos y carátula") { run(it) } }
                 actions.select?.let { MenuRow(MusicBoxIcon.Selection, "Seleccionar varias") { run(it) } }
                 actions.removeFromPlaylist?.let { MenuRow(MusicBoxIcon.Close, "Quitar de esta playlist") { run(it) } }
-                MenuRow(MusicBoxIcon.Delete, "Eliminar de la biblioteca", DestructiveText) { run(actions.delete) }
+                actions.delete?.let { MenuRow(MusicBoxIcon.Delete, "Eliminar de la biblioteca", DestructiveText) { run(it) } }
             }
         }
     }

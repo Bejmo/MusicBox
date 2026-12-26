@@ -9,6 +9,7 @@ import com.musicbox.app.AppContainer
 import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.data.playlistSummaries
 import com.musicbox.app.lyrics.LyricsState
 import com.musicbox.app.ui.navigation.CollectionRef
@@ -17,15 +18,19 @@ import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.ui.navigation.NavigationState
 import com.musicbox.app.ui.navigation.Place
 import com.musicbox.app.ui.search.YouTubeSearcher
+import com.musicbox.app.ui.search.toStreamedTrack
 import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.YouTubeResult
 import com.musicbox.app.youtube.YouTubeSearch
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +39,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -80,6 +88,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val lyricsService = container.lyrics
     private val lyricsSettings = container.lyricsSettings
     private val updateManager = container.updates
+    private val playlistService = container.playlistService
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
@@ -107,12 +116,27 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     internal val youTubeSearcher = YouTubeSearcher(YouTubeSearch(), viewModelScope)
 
+    private val mutableOpeningId = MutableStateFlow<String?>(null)
+
+    /** The YouTube playlist whose songs are being read, to play them. */
+    val openingId = mutableOpeningId.asStateFlow()
+    private var openingJob: Job? = null
+    private val mutableNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** What went wrong while playing, to show it for a moment. */
+    val notices = merge(player.failures, mutableNotices)
+
     val playlistSummaries = combine(repository.tracks, repository.allPlaylistLinks, ::playlistSummaries)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
 
     init {
         container.prefetchArtwork()
+        // What the first song from YouTube would wait for, once there is one to tap.
+        viewModelScope.launch {
+            val song = youTubeSearcher.state.mapNotNull { state -> state.results.firstOrNull { !it.isPlaylist } }.first()
+            container.audioResolver.prepare(song.id)
+        }
         viewModelScope.launch {
             downloadManager.playlistSynced.collect { playlist ->
                 navigation.update {
@@ -183,6 +207,10 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         if (!inPlace) navigation.update { it.switchTo(Destination.DOWNLOADS).copy(dialog = null) }
     }
 
+    fun downloadStreamed(track: MusicTrack) {
+        downloadManager.enqueue(videoUrl(track.id))
+    }
+
     /** The search shows how it goes, so it stays on screen. */
     fun downloadFound(result: YouTubeResult) {
         downloadManager.enqueue(result.url)
@@ -216,6 +244,44 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun consumeRefreshNotice() = downloadManager.consumeRefreshNotice()
 
     fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
+
+    // --- Playing from YouTube ---
+
+    /** Plays a song or a whole list without saving it. */
+    fun playFound(result: YouTubeResult) {
+        openingJob?.cancel()
+        mutableOpeningId.value = null
+        if (!result.isPlaylist) {
+            val track = result.toStreamedTrack()
+            repository.streamed.add(track)
+            player.playNow(track, PlaybackSource.YOUTUBE)
+            return
+        }
+        mutableOpeningId.value = result.id
+        openingJob = viewModelScope.launch {
+            try {
+                val (_, items) = playlistService.fetchAll(result.url)
+                repository.streamed.addPlaylist(result.id, items.map { it.toStreamedTrack() })
+                val first = repository.sourceTracks(PlaybackSource.YOUTUBE, result.id).firstOrNull()
+                if (first != null) player.playNow(first, PlaybackSource.YOUTUBE, result.id) else mutableNotices.emit("No tiene canciones")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableNotices.emit("No se ha podido abrir. Comprueba la conexión.")
+            }
+            mutableOpeningId.value = null
+        }
+    }
+
+    fun playNextStreamed(track: MusicTrack, sourceType: String, sourcePlaylistId: String?) {
+        repository.streamed.add(track)
+        player.playNext(track, sourceType, sourcePlaylistId)
+    }
+
+    fun enqueueStreamed(track: MusicTrack, sourceType: String, sourcePlaylistId: String?) {
+        repository.streamed.add(track)
+        player.enqueue(track, sourceType, sourcePlaylistId)
+    }
 
     // --- Updates ---
 
@@ -287,7 +353,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = name.trim())
         viewModelScope.launch {
             repository.savePlaylist(playlist)
-            if (tracks.isEmpty()) openPlaylist(playlist) else repository.addTracksToPlaylist(playlist.id, tracks)
+            if (tracks.isEmpty()) openPlaylist(playlist) else saveToPlaylist(tracks, playlist.id)
         }
         dismissDialog()
     }
@@ -318,7 +384,14 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun addToPlaylist(tracks: List<MusicTrack>, playlistId: String) {
-        viewModelScope.launch { repository.addTracksToPlaylist(playlistId, tracks) }
+        viewModelScope.launch { saveToPlaylist(tracks, playlistId) }
+    }
+
+    /** The songs that are not in the library join the playlist once they are downloaded. */
+    private suspend fun saveToPlaylist(tracks: List<MusicTrack>, playlistId: String) {
+        val (streamed, saved) = tracks.partition { it.isStreamed }
+        repository.addTracksToPlaylist(playlistId, saved)
+        streamed.forEach { downloadManager.enqueue(videoUrl(it.id), targetPlaylistId = playlistId) }
     }
 
     fun removeFromPlaylist(tracks: List<MusicTrack>, playlistId: String) {
@@ -357,6 +430,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun resolveUndo(pending: PendingUndo, undo: Boolean) {
         if (mutablePendingUndo.compareAndSet(pending, null) && undo) pending.undo()
     }
+
+    private fun videoUrl(videoId: String) = "https://www.youtube.com/watch?v=$videoId"
 
     companion object {
         fun factory(container: AppContainer) = viewModelFactory { initializer { MusicBoxViewModel(container) } }

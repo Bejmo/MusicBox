@@ -8,5 +8,6 @@ internal fun playbackSourceName(sourceType: String?, sourceId: String?, playlist
     PlaybackSource.FAVORITES -> "Favoritos"
     PlaybackSource.PLAYLIST -> playlists.firstOrNull { it.id == sourceId }?.name ?: "Playlist"
     PlaybackSource.ARTIST, PlaybackSource.ALBUM -> sourceId.orEmpty().ifEmpty { "Biblioteca" }
+    PlaybackSource.YOUTUBE -> "YouTube"
     else -> "Biblioteca"
 }

@@ -74,7 +74,7 @@ class LyricsService(
         try {
             if (!isWanted()) return@withLock true
             // Read now: the title may have been edited while waiting.
-            val track: MusicTrack = repository.getTrack(trackId) ?: return@withLock true
+            val track: MusicTrack = repository.findTrack(trackId) ?: return@withLock true
             searchingId.value = trackId
             val stored = repository.lyrics(trackId)
             lyricsToSave(trackId, stored, finder.find(track, stored))?.let { repository.saveLyrics(it) }

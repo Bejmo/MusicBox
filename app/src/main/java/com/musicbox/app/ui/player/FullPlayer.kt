@@ -66,6 +66,7 @@ internal fun FullPlayer(
     actions: PlayerActions,
     isFavorite: Boolean,
     onFavorite: (MusicTrack) -> Unit,
+    download: StreamDownload,
     lyrics: LyricsState,
     verseVisible: Boolean,
     lyricsActions: LyricsActions,
@@ -153,7 +154,7 @@ internal fun FullPlayer(
             val verse: @Composable (Modifier) -> Unit = { modifier ->
                 if (verseVisible && synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
             }
-            val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, onArtist, onAlbum) }
+            val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, download, onArtist, onAlbum) }
             val secondary: @Composable () -> Unit = {
                 SecondaryControls(playback, controls, verseAvailable = synced != null, verseVisible, lyricsActions, onTimer)
             }

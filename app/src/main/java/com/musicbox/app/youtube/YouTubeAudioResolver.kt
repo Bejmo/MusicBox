@@ -5,7 +5,10 @@ import android.util.Log
 import com.musicbox.app.youtube.attestation.PagePoToken
 import com.musicbox.app.youtube.sabr.core.SabrCpn
 import com.musicbox.app.youtube.sabr.core.SabrBase64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -57,6 +60,18 @@ class YouTubeAudioResolver(private val appContext: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+
+    /** Gets ready what is slow and shared by every video, without asking for any. [videoId] is one likely to be played. */
+    suspend fun prepare(videoId: String) = coroutineScope {
+        launch { YouTubeNParameter.prepare() }
+        try {
+            pagePoToken.mint(videoId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not get the attestation ready: ${error.message}")
+        }
+    }
 
     suspend fun resolve(
         input: String,

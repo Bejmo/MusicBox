@@ -10,7 +10,7 @@ import java.io.File
 internal fun mediaItemFor(track: MusicTrack, artworkData: ByteArray?, artworkUri: Uri?): MediaItem =
     MediaItem.Builder()
         .setMediaId(track.id)
-        .setUri(Uri.fromFile(File(track.filePath)))
+        .setUri(if (track.isStreamed) streamUri(track.id) else Uri.fromFile(File(track.filePath)))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(track.title)

@@ -47,11 +47,13 @@ import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListOrganizer
+import com.musicbox.app.ui.tracklist.TrackMenuActions
 import com.musicbox.app.ui.tracklist.TrackMenuSheet
 import com.musicbox.app.ui.tracklist.TrackRow
 import com.musicbox.app.ui.tracklist.TrackRowActions
 import com.musicbox.app.ui.tracklist.TrackSort
 import com.musicbox.app.ui.tracklist.menuActions
+import com.musicbox.app.youtube.YouTubeKind
 import com.musicbox.app.youtube.YouTubeResult
 import kotlinx.coroutines.launch
 
@@ -59,27 +61,36 @@ import kotlinx.coroutines.launch
 private const val LIBRARY_PREVIEW = 3
 private const val YOUTUBE_PREVIEW = 8
 
-internal enum class SearchFilter(val label: String) {
-    ALL("Todo"),
+/** @param youTube what it asks YouTube for; null if it only looks in the library. */
+internal enum class SearchFilter(val label: String, val youTube: YouTubeKind? = null) {
+    ALL("Todo", YouTubeKind.SONGS),
     LIBRARY("Mi biblioteca"),
-    YOUTUBE("YouTube"),
+    SONGS("Canciones", YouTubeKind.SONGS),
+    VIDEOS("Vídeos", YouTubeKind.VIDEOS),
+    ALBUMS("Álbumes", YouTubeKind.ALBUMS),
+    PLAYLISTS("Playlists", YouTubeKind.PLAYLISTS),
 }
 
 internal data class YouTubeSearchActions(
-    val search: (String) -> Unit,
+    val search: (String, YouTubeKind) -> Unit,
     /** Reads more results, or tries again what failed. */
     val loadMore: () -> Unit,
+    /** Plays it without saving it. */
+    val play: (YouTubeResult) -> Unit,
+    val menu: (MusicTrack) -> TrackMenuActions,
     val download: (YouTubeResult) -> Unit,
     val cancel: (YouTubeResult) -> Unit,
     val openPlaylist: (MusicPlaylist) -> Unit,
 )
 
-/** Searches the songs of the whole library, and YouTube to download from it. */
+/** Searches the songs of the whole library, and the music of YouTube to play it or download it. */
 @Composable
 internal fun SearchView(
     tracks: List<MusicTrack>,
     playlists: List<MusicPlaylist>,
     youTube: YouTubeSearchState,
+    /** The list of YouTube whose songs are being read, to play them. */
+    openingId: String?,
     downloads: DownloadQueue,
     currentTrackId: String?,
     isPlaying: Boolean,
@@ -99,7 +110,7 @@ internal fun SearchView(
     }
     val songs = remember(tracks) { tracks.associateBy { it.id } }
     // What is typed is only sent to YouTube when its results are asked for.
-    LaunchedEffect(query, filter) { if (filter != SearchFilter.LIBRARY) youTubeActions.search(query) }
+    LaunchedEffect(query, filter) { filter.youTube?.let { youTubeActions.search(query, it) } }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // Another search or filter starts at the top; on return to the screen the list stays where it was.
@@ -131,7 +142,7 @@ internal fun SearchView(
                 query.isBlank() -> EmptyState(if (filter == SearchFilter.LIBRARY) "Busca entre las canciones de tu biblioteca" else "Busca en tu biblioteca y en YouTube")
                 filter == SearchFilter.LIBRARY && found.isEmpty() -> EmptyState("No hay coincidencias")
                 else -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 8.dp)) {
-                    if (filter != SearchFilter.YOUTUBE) {
+                    if (filter == SearchFilter.ALL || filter == SearchFilter.LIBRARY) {
                         item(key = "library") {
                             val more = "Ver las ${found.size}".takeIf { filter == SearchFilter.ALL && found.size > LIBRARY_PREVIEW }
                             SectionTitle("En tu biblioteca", more) { filter = SearchFilter.LIBRARY }
@@ -141,7 +152,7 @@ internal fun SearchView(
                     val shownSongs = when (filter) {
                         SearchFilter.ALL -> found.take(LIBRARY_PREVIEW)
                         SearchFilter.LIBRARY -> found
-                        SearchFilter.YOUTUBE -> emptyList()
+                        else -> emptyList()
                     }
                     items(shownSongs, key = { it.id }) { track ->
                         val openMenu = {
@@ -170,11 +181,11 @@ internal fun SearchView(
                             modifier = Modifier.padding(start = 8.dp, end = 4.dp),
                         )
                     }
-                    if (filter != SearchFilter.LIBRARY) {
-                        val all = filter == SearchFilter.YOUTUBE
+                    if (filter.youTube != null) {
+                        val all = filter != SearchFilter.ALL
                         item(key = "youtube") {
                             val more = "Ver más".takeIf { !all && youTube.results.size > YOUTUBE_PREVIEW }
-                            SectionTitle("En YouTube", more) { filter = SearchFilter.YOUTUBE }
+                            SectionTitle("En YouTube", more) { filter = SearchFilter.SONGS }
                         }
                         // A song of the library may be here too, so the keys are told apart.
                         items(if (all) youTube.results else youTube.results.take(YOUTUBE_PREVIEW), key = { "youtube:${it.id}" }) { result ->
@@ -183,11 +194,21 @@ internal fun SearchView(
                             YouTubeResultRow(
                                 result = result,
                                 request = downloads[result.id],
-                                onOpen = when {
-                                    song != null -> ({ keyboard?.hide(); actions.play(song) })
-                                    playlist != null -> ({ youTubeActions.openPlaylist(playlist) })
-                                    else -> null
+                                saved = song != null || playlist != null,
+                                isCurrent = result.id == currentTrackId,
+                                opening = result.id == openingId,
+                                onClick = {
+                                    keyboard?.hide()
+                                    when {
+                                        song != null -> actions.play(song)
+                                        playlist != null -> youTubeActions.openPlaylist(playlist)
+                                        else -> youTubeActions.play(result)
+                                    }
                                 },
+                                onLongClick = if (result.isPlaylist) null else ({
+                                    keyboard?.hide()
+                                    menuTrack = song ?: result.toStreamedTrack()
+                                }),
                                 onDownload = {
                                     keyboard?.hide()
                                     youTubeActions.download(result)
@@ -223,7 +244,7 @@ internal fun SearchView(
             isFavorite = track.id in favoriteIds,
             localPlaylists = localPlaylists,
             summaries = playlistSummaries,
-            actions = actions.menuActions(track, ::notify),
+            actions = if (track.isStreamed) youTubeActions.menu(track) else actions.menuActions(track, ::notify),
             onDismiss = { menuTrack = null },
         )
     }

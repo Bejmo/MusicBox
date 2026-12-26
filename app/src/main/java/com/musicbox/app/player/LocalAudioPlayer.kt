@@ -2,22 +2,32 @@ package com.musicbox.app.player
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.musicbox.app.artwork.NotificationArtworkLoader
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
+import com.musicbox.app.download.AudioStreams
+import com.musicbox.app.download.StreamFailedException
+import com.musicbox.app.youtube.VideoUnavailableException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -29,11 +39,17 @@ import java.io.File
  * Queue and shuffle rules live in [PlaybackQueue], [ShuffleCycle] and [SourceOrder];
  * this class applies their results to the engine and publishes [state]. Main thread only.
  */
+@OptIn(UnstableApi::class)
 class LocalAudioPlayer(
     context: Context,
     private val repository: MusicLibraryRepository,
+    streams: AudioStreams,
 ) : Player.Listener {
-    private val player = ExoPlayer.Builder(context.applicationContext).build().apply {
+    private val player = ExoPlayer.Builder(
+        context.applicationContext,
+        // The files of the library go through the default source, and the rest through the other one.
+        DefaultMediaSourceFactory(DefaultDataSource.Factory(context.applicationContext) { StreamDataSource(streams) }),
+    ).build().apply {
         setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -42,6 +58,7 @@ class LocalAudioPlayer(
             false,
         )
         setHandleAudioBecomingNoisy(true)
+        setWakeMode(C.WAKE_MODE_NETWORK)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(PlaybackState())
@@ -50,6 +67,11 @@ class LocalAudioPlayer(
 
     /** Position in the current track, apart from [state] so that only the progress bars follow it. */
     val position = mutablePosition.asStateFlow()
+
+    private val mutableFailures = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Why a song could not be played, to tell the user. */
+    val failures = mutableFailures.asSharedFlow()
 
     private val audioFocus = AudioFocusController(context.applicationContext, player)
     private val sessionStore = PlaybackSessionStore(context.applicationContext, repository)
@@ -61,6 +83,9 @@ class LocalAudioPlayer(
     private var startTrackJob: Job? = null
     private var artworkJob: Job? = null
     private var advancing = false
+
+    /** Songs in a row that YouTube does not offer. */
+    private var skippedInRow = 0
 
     /** The second item of the player, which follows the current one without a gap. */
     private var preload: Preload? = null
@@ -108,13 +133,16 @@ class LocalAudioPlayer(
     }
 
     fun togglePlayback() {
-        if (player.isPlaying) {
+        if (player.isPlaying || mutableState.value.isLoading) {
             player.pause()
             audioFocus.abandon()
         } else if (player.currentMediaItem != null) {
             scope.launch {
                 serviceConnection.ensureReady()
-                if (player.currentMediaItem != null && audioFocus.request()) player.play()
+                if (player.currentMediaItem == null || !audioFocus.request()) return@launch
+                // After a failure it has to load again.
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
             }
         }
     }
@@ -236,7 +264,7 @@ class LocalAudioPlayer(
     /** Undoes a removal from the pending queue. Tracks deleted meanwhile stay out. */
     fun restoreToQueue(before: List<QueuedTrack>, entryIds: Set<String>) {
         scope.launch {
-            val existing = before.filter { it.entryId in entryIds && repository.getTrack(it.track.id) != null }
+            val existing = before.filter { it.entryId in entryIds && repository.findTrack(it.track.id) != null }
                 .mapTo(HashSet()) { it.entryId }
             editQueue { PlaybackQueue.putBack(it, before, existing) }
         }
@@ -300,8 +328,11 @@ class LocalAudioPlayer(
         val notificationChanged = old.title != track.title || old.artist != track.artist ||
             old.album != track.album || old.year != track.year || old.artworkUri != track.artworkUri
         if (!notificationChanged || player.currentMediaItem?.mediaId != track.id) return
-        // Same file, so playback goes on while the notification metadata changes.
-        player.replaceMediaItem(player.currentMediaItemIndex, mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)))
+        // From where it was loaded, even if it has just been downloaded, so playback goes on while the metadata changes.
+        val item = mediaItemFor(track, artwork.cached(track), artwork.uriFor(track)).buildUpon()
+            .setUri(player.currentMediaItem?.localConfiguration?.uri)
+            .build()
+        player.replaceMediaItem(player.currentMediaItemIndex, item)
         loadNotificationArtwork(track)
     }
 
@@ -414,7 +445,7 @@ class LocalAudioPlayer(
                 is NextStep.FromSource -> step.item.track
                 NextStep.Replay -> playing
                 NextStep.SleepStop, NextStep.End -> null
-            }?.takeIf { File(it.filePath).exists() }
+            }?.takeIf { it.isStreamed || File(it.filePath).exists() }
             if (track == null) {
                 dropPreload()
                 return@launch
@@ -504,7 +535,7 @@ class LocalAudioPlayer(
         // Before publishing the state: the old track must not move on while the new one loads.
         loadPending = true
         dropPreload()
-        mutableState.value = next.copy(track = track, isPlaying = true)
+        mutableState.value = next.copy(track = track, isPlaying = true, isLoading = track.isStreamed)
         startTrackJob?.cancel()
         startTrackJob = scope.launch {
             serviceConnection.ensureReady()
@@ -512,7 +543,7 @@ class LocalAudioPlayer(
             if (!audioFocus.request()) {
                 loadPending = false
                 player.pause()
-                mutableState.value = mutableState.value.copy(isPlaying = false)
+                mutableState.value = mutableState.value.copy(isPlaying = false, isLoading = false)
                 persist()
                 return@launch
             }
@@ -550,11 +581,52 @@ class LocalAudioPlayer(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         audioFocus.onPlayWhenReadyChanged(playWhenReady)
+        updateLoading()
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_ENDED) advance(fromNaturalEnd = true)
-        if (playbackState == Player.STATE_READY && preload == null) refreshPreload()
+        if (playbackState == Player.STATE_READY) {
+            skippedInRow = 0
+            learnDuration()
+            if (preload == null) refreshPreload()
+        }
+        updateLoading()
+    }
+
+    /** Only for the songs of YouTube: those of the library load at once, and showing it would be a flicker. */
+    private fun updateLoading() {
+        if (loadPending) return
+        val current = mutableState.value
+        val loading = current.track?.isStreamed == true && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+        if (loading != current.isLoading) mutableState.value = current.copy(isLoading = loading)
+    }
+
+    /** YouTube does not always tell how long a song is before it is played. */
+    private fun learnDuration() {
+        val track = mutableState.value.track ?: return
+        if (!track.isStreamed || track.durationMs > 0L || player.duration <= 0L) return
+        if (player.currentMediaItem?.mediaId != track.id) return
+        mutableState.value = PlaybackQueue.refresh(mutableState.value, mapOf(track.id to track.copy(durationMs = player.duration)))
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        Log.e(TAG, "Playback failed", error)
+        val failure = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<StreamFailedException>().firstOrNull()
+        val current = mutableState.value
+        // It was the next song: it is told when its turn comes, which is now.
+        if (failure != null && failure.videoId != current.track?.id) {
+            advance(fromNaturalEnd = true)
+            return
+        }
+        mutableState.value = current.copy(isPlaying = false, isLoading = false)
+        mutableFailures.tryEmit(failure?.message ?: "No se ha podido reproducir la canción")
+        // One that YouTube does not offer must not stop its playlist. Anything else would also fail with the next one.
+        if (failure?.cause is VideoUnavailableException && skippedInRow++ < MAX_SKIPPED) {
+            advance(fromNaturalEnd = false)
+        } else {
+            audioFocus.abandon()
+        }
     }
 
     // --- Persistence ---
@@ -613,5 +685,6 @@ class LocalAudioPlayer(
 
     private companion object {
         const val TAG = "LocalAudioPlayer"
+        const val MAX_SKIPPED = 5
     }
 }

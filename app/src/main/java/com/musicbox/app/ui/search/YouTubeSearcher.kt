@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.search
 
+import com.musicbox.app.youtube.YouTubeKind
 import com.musicbox.app.youtube.YouTubeResult
 import com.musicbox.app.youtube.YouTubeSearch
 import kotlinx.coroutines.CancellationException
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 
 internal data class YouTubeSearchState(
     val query: String = "",
+    val kind: YouTubeKind = YouTubeKind.SONGS,
     val results: List<YouTubeResult> = emptyList(),
     /** Asks for more results; null when there are none left. */
     val continuation: String? = null,
@@ -27,12 +29,13 @@ internal class YouTubeSearcher(private val youTube: YouTubeSearch, private val s
     private var job: Job? = null
 
     /** Waits for the user to stop typing. The results of the same search are kept. */
-    fun search(text: String) {
+    fun search(text: String, kind: YouTubeKind) {
         val query = text.trim()
-        if (query == state.value.query) return
+        val before = state.value
+        if (query == before.query && kind == before.kind) return
         job?.cancel()
-        mutableState.value = YouTubeSearchState(query, loading = query.isNotEmpty())
-        if (query.isNotEmpty()) load(TYPING_PAUSE_MS)
+        mutableState.value = YouTubeSearchState(query, kind, loading = query.isNotEmpty())
+        if (query.isNotEmpty()) load(if (query == before.query) 0L else TYPING_PAUSE_MS)
     }
 
     /** Reads the next page, or tries again what failed. */
@@ -48,7 +51,7 @@ internal class YouTubeSearcher(private val youTube: YouTubeSearch, private val s
         job = scope.launch {
             delay(waitMs)
             try {
-                val page = asked.continuation?.let { youTube.next(it) } ?: youTube.search(asked.query)
+                val page = asked.continuation?.let { youTube.next(it, asked.kind) } ?: youTube.search(asked.query, asked.kind)
                 mutableState.value = asked.copy(
                     results = (asked.results + page.items).distinctBy { it.id },
                     continuation = page.continuation,

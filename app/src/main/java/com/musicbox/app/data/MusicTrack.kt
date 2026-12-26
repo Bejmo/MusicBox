@@ -19,4 +19,7 @@ data class MusicTrack(
     @ColumnInfo(defaultValue = "0") val isFavorite: Boolean = false,
     // Sin uso: se conserva porque la columna ya existe en la base de datos (versión 10).
     @ColumnInfo(defaultValue = "0") val albumChecked: Boolean = false,
-)
+) {
+    /** It is not in the library: it is played from YouTube, without a file of its own. */
+    val isStreamed: Boolean get() = filePath.isEmpty()
+}

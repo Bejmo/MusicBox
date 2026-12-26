@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -80,6 +81,9 @@ internal fun PlayerTopBar(sourceName: String, onClose: () -> Unit, onMenu: () ->
     }
 }
 
+/** How to save the current song, when it is played from YouTube without being in the library. */
+internal data class StreamDownload(val running: Boolean, val start: () -> Unit, val cancel: () -> Unit)
+
 /**
  * Centered title, artists, and album with year. Always as tall, whatever the song has, so that neither the cover
  * nor the controls move. A title that does not fit in its line slides.
@@ -89,6 +93,7 @@ internal fun TrackDetails(
     track: MusicTrack,
     isFavorite: Boolean,
     onFavorite: (MusicTrack) -> Unit,
+    download: StreamDownload,
     onArtist: (String) -> Unit,
     onAlbum: (String) -> Unit,
 ) {
@@ -99,14 +104,21 @@ internal fun TrackDetails(
             Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                 Text(track.title, style = MaterialTheme.typography.titleLarge.enlarged(), fontWeight = FontWeight.Bold, modifier = Modifier.basicMarquee(), maxLines = 1)
             }
-            BarButton(
-                MusicBoxIcon.Heart,
-                if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
-                onClick = { onFavorite(track) },
-                tint = if (isFavorite) AppAccent else Color.White,
-                size = 28.dp,
-                active = isFavorite,
-            )
+            when {
+                !track.isStreamed -> BarButton(
+                    MusicBoxIcon.Heart,
+                    if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+                    onClick = { onFavorite(track) },
+                    tint = if (isFavorite) AppAccent else Color.White,
+                    size = 28.dp,
+                    active = isFavorite,
+                )
+                download.running -> Box(contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(38.dp), color = AppAccent, strokeWidth = 2.dp)
+                    BarButton(MusicBoxIcon.Close, "Cancelar la descarga", download.cancel, size = 18.dp)
+                }
+                else -> BarButton(MusicBoxIcon.Downloads, "Descargar en la biblioteca", download.start, size = 28.dp)
+            }
         }
         Box(Modifier.fillMaxWidth().height(DETAIL_ROW_HEIGHT), contentAlignment = Alignment.Center) {
             val style = MaterialTheme.typography.bodyLarge.enlarged()
@@ -114,7 +126,7 @@ internal fun TrackDetails(
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 val artists = ArtistNames.split(track.artist)
                 artists.forEachIndexed { index, name ->
-                    DetailLink(if (index < artists.lastIndex) "$name," else name, "Ir al artista", style) { onArtist(name) }
+                    DetailLink(if (index < artists.lastIndex) "$name," else name, "Ir al artista", style, onClick = { onArtist(name) }.takeUnless { track.isStreamed })
                 }
             }
         }
@@ -125,16 +137,18 @@ internal fun TrackDetails(
         ) {
             val style = MaterialTheme.typography.bodyMedium.enlarged()
             val album = track.album.trim()
-            if (album.isNotEmpty()) DetailLink(album, "Ir al álbum", style, Modifier.weight(1f, fill = false)) { onAlbum(album) }
+            if (album.isNotEmpty()) DetailLink(album, "Ir al álbum", style, Modifier.weight(1f, fill = false), { onAlbum(album) }.takeUnless { track.isStreamed })
             track.year?.let { year -> Text(if (album.isEmpty()) "$year" else "· $year", style = style, color = Color.LightGray, maxLines = 1) }
         }
     }
 }
 
 @Composable
-private fun DetailLink(text: String, action: String, style: TextStyle, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun DetailLink(text: String, action: String, style: TextStyle, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
     Box(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = action, role = Role.Button, onClick = onClick).padding(horizontal = 3.dp),
+        modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp))
+            .then(if (onClick == null) Modifier else Modifier.clickable(onClickLabel = action, role = Role.Button, onClick = onClick))
+            .padding(horizontal = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = style, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -196,10 +210,10 @@ internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions, p
         PreviousButton(actions, iconSize = 34.dp)
         Box(
             Modifier.size(playSize).clip(CircleShape).background(Color.White).clickable(onClick = actions.toggle)
-                .semantics { contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                .semantics { contentDescription = playback.toggleLabel; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = AppBackground, size = playSize * 0.475f)
+            PlayPauseIcon(playback, tint = AppBackground, size = playSize * 0.475f)
         }
         NextButton(actions, iconSize = 34.dp)
     }

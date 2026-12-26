@@ -109,10 +109,10 @@ internal fun TrackBar(
         PreviousButton(controls)
         Box(
             Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = controls.toggle)
-                .semantics { contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
+                .semantics { contentDescription = playback.toggleLabel; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = AppOnAccent, size = 25.dp)
+            PlayPauseIcon(playback, tint = AppOnAccent, size = 25.dp)
         }
         NextButton(controls)
     }

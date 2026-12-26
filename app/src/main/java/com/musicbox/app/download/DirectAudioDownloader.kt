@@ -9,6 +9,7 @@ import com.musicbox.app.youtube.sabr.integration.SabrDownloadEngine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class DirectAudioDownloader {
@@ -17,15 +18,34 @@ class DirectAudioDownloader {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
+    private fun fileName(audio: ResolvedYouTubeAudio) = "${audio.videoId}.${AudioFormat.fromMimeType(audio.mimeType).extension}"
+
+    /** What [download] writes to until the audio is complete. */
+    fun partialFile(audio: ResolvedYouTubeAudio, directory: File) = File(directory, "${fileName(audio)}.part")
+
+    /** Copies the audio from [cache] if it was played whole in the same format. Null if it is not there. */
+    suspend fun copyFrom(cache: File, audio: ResolvedYouTubeAudio, directory: File): File? = withContext(Dispatchers.IO) {
+        val cached = File(cache, fileName(audio)).takeIf { it.exists() } ?: return@withContext null
+        directory.mkdirs()
+        val partial = partialFile(audio, directory)
+        try {
+            cached.copyTo(partial, overwrite = true)
+            File(directory, fileName(audio)).takeIf { partial.renameTo(it) }
+        } catch (_: IOException) {
+            null
+        } finally {
+            partial.delete()
+        }
+    }
+
     suspend fun download(
         audio: ResolvedYouTubeAudio,
         directory: File,
         onProgress: (downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         directory.mkdirs()
-        val fileName = "${audio.videoId}.${AudioFormat.fromMimeType(audio.mimeType).extension}"
-        val target = File(directory, fileName)
-        val partial = File(directory, "$fileName.part")
+        val target = File(directory, fileName(audio))
+        val partial = partialFile(audio, directory)
         audio.sabr?.let { sabr ->
             val success = try {
                 SabrDownloadEngine().download(

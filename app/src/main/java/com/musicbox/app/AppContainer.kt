@@ -9,6 +9,7 @@ import com.musicbox.app.data.LocalAudioImporter
 import com.musicbox.app.data.MusicBoxDatabase
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.OrphanTracks
+import com.musicbox.app.download.AudioStreams
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
 import com.musicbox.app.download.DownloadQueueStore
@@ -59,7 +60,7 @@ class AppContainer(private val context: Context) {
     }
     val lyricsSettings by lazy { LyricsSettings(context) }
     val player by lazy {
-        LocalAudioPlayer(context, repository).also {
+        LocalAudioPlayer(context, repository, streams).also {
             lyrics.follow(it.state)
             widget.follow(it)
             PlayHistory(repository, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).follow(it.state)
@@ -86,11 +87,29 @@ class AppContainer(private val context: Context) {
     }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
     val downloadSettings by lazy { DownloadSettings(context) }
-    val downloads by lazy {
-        val trackDownloader = TrackDownloader(YouTubeAudioResolver(context), DirectAudioDownloader(), musicDirectory) {
-            downloadSettings.format.value
+    /** One for downloads and playback: they share the attestation, which takes a while to get. */
+    val audioResolver by lazy { YouTubeAudioResolver(context) }
+    val playlistService by lazy { YouTubePlaylistService() }
+
+    private fun trackDownloader(directory: File, played: TrackDownloader? = null) =
+        TrackDownloader(audioResolver, DirectAudioDownloader(), directory, played) { downloadSettings.format.value }
+
+    private val streamsDirectory by lazy { File(context.cacheDir, "streams") }
+    private val streamDownloader by lazy { trackDownloader(streamsDirectory) }
+    private val streams by lazy {
+        val downloader = streamDownloader
+        AudioStreams(streamsDirectory, CoroutineScope(SupervisorJob() + Dispatchers.IO)) { videoId, report ->
+            var partial: File? = null
+            downloader.download(
+                videoId,
+                onResolved = { partial = downloader.partialFile(it) },
+                onRetry = { report(null) },
+                onProgress = { _, _, _ -> report(partial) },
+            ).file
         }
-        val playlistService = YouTubePlaylistService()
+    }
+    val downloads by lazy {
+        val trackDownloader = trackDownloader(musicDirectory, played = streamDownloader)
         DownloadManager(
             YouTubePlaylistSynchronizer(playlistService, trackDownloader, repository, network, lyrics),
             playlistService,
