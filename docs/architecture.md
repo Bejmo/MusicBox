@@ -121,7 +121,7 @@ While a download runs, `DownloadService` (a `dataSync` foreground service with a
 
 Losing the connection pauses the queue at the current track (`NetworkMonitor`) instead of failing the rest. Failed tracks are not retried on their own: they stay in the Downloads screen, where "Reintentar fallidas" downloads them again. Videos YouTube does not offer (`VideoUnavailableException`) are shown apart and left out of that retry.
 
-When YouTube takes the device for a bot (`BotCheckException`) it refuses every video, so the queue is paused at that song instead of failing the rest. It goes on with "Continuar" or the next time the app is opened.
+When YouTube takes the device for a bot (`BotCheckException`) it refuses every video, so the queue is paused at that song instead of failing the rest. A rejected attestation ("The page needs to be reloaded") is renewed and tried once more (`AttestationRetry`); if two songs in a row are still rejected, the queue is paused too. It goes on with "Continuar" or the next time the app is opened.
 
 ## Storage
 

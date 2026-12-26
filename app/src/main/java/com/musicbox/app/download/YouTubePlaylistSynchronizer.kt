@@ -7,7 +7,7 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.TrackUpdate
 import com.musicbox.app.lyrics.LyricsService
-import com.musicbox.app.youtube.BotCheckException
+import com.musicbox.app.youtube.DownloadsRefusedException
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -151,7 +151,7 @@ class YouTubePlaylistSynchronizer(
                 downloadWhenOnline(item, onTrackStatus, onTrackProgress)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: BotCheckException) {
+            } catch (error: DownloadsRefusedException) {
                 // The rest would fail too.
                 throw error
             } catch (error: Exception) {

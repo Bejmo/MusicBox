@@ -7,7 +7,7 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.youtube.AudioFormat
-import com.musicbox.app.youtube.BotCheckException
+import com.musicbox.app.youtube.DownloadsRefusedException
 import com.musicbox.app.youtube.VideoUnavailableException
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
@@ -235,7 +235,7 @@ class DownloadManager(
                 return
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: BotCheckException) {
+            } catch (error: DownloadsRefusedException) {
                 val message = "${error.message}. La cola queda en pausa: prueba más tarde"
                 if (request.inPlace) notifyRefresh(request, message)
                 return pause(message)

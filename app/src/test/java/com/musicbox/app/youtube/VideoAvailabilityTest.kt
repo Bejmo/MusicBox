@@ -20,6 +20,13 @@ class VideoAvailabilityTest {
     }
 
     @Test
+    fun `a rejected attestation is told from other refusals`() {
+        assertTrue(isAttestationRejected("UNPLAYABLE", "The page needs to be reloaded."))
+        assertFalse(isAttestationRejected("UNPLAYABLE", "The uploader has not made this video available in your country"))
+        assertFalse(isAttestationRejected("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
+    }
+
+    @Test
     fun `refusals of the session can be tried again`() {
         assertFalse(isVideoUnavailable("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot"))
         assertFalse(isVideoUnavailable("UNPLAYABLE", "The page needs to be reloaded."))

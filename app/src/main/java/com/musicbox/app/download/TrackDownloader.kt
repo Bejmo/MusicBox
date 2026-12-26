@@ -5,13 +5,15 @@ import com.musicbox.app.youtube.ResolvedYouTubeAudio
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import java.io.File
 
-/** Turns a video into an audio file: resolve, download, and one retry if attestation is rejected. */
+/** Turns a video into an audio file: resolve, download, and one retry if attestation is rejected. One track at a time. */
 class TrackDownloader(
     private val resolver: YouTubeAudioResolver,
     private val downloader: DirectAudioDownloader,
     private val musicDirectory: File,
     private val preferredFormat: () -> AudioFormat,
 ) {
+    private val attestationRetry = AttestationRetry()
+
     data class Result(val audio: ResolvedYouTubeAudio, val file: File)
 
     /**
@@ -28,7 +30,10 @@ class TrackDownloader(
         onProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result {
         val wanted = format ?: preferredFormat()
-        var audio = resolver.resolve(input, wanted)
+        var audio = attestationRetry.run { fresh ->
+            if (fresh) onRetry()
+            resolver.resolve(input, wanted, freshAttestation = fresh)
+        }
         onResolved(audio)
         suspend fun fetch() = downloader.download(audio, musicDirectory) { downloaded, total ->
             onProgress(audio.videoId, downloaded, total)

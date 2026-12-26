@@ -42,8 +42,14 @@ data class SabrAudioRequest(
 /** YouTube does not offer this video, whoever asks and however many times. */
 class VideoUnavailableException(message: String) : IllegalStateException(message)
 
+/** YouTube refuses whatever is asked, so going on with other videos is useless. */
+open class DownloadsRefusedException(message: String) : IllegalStateException(message)
+
 /** YouTube takes the device for a bot: it refuses every video for a while, and insisting may make it longer. */
-class BotCheckException : IllegalStateException("YouTube ha bloqueado las descargas por un tiempo")
+class BotCheckException : DownloadsRefusedException("YouTube ha bloqueado las descargas por un tiempo")
+
+/** YouTube does not accept the attestation sent with the request. A fresh one may work. */
+class AttestationRejectedException : IllegalStateException("YouTube ha rechazado la descarga")
 
 class YouTubeAudioResolver(private val appContext: Context) {
     private val pagePoToken = PagePoToken(appContext.applicationContext)
@@ -120,6 +126,7 @@ class YouTubeAudioResolver(private val appContext: Context) {
             Log.i(TAG, "Player response video=$videoId status=$status errorCode=$errorCode reason=$reason")
             if (status != "OK") {
                 if (isBotCheck(status, reason)) throw BotCheckException()
+                if (isAttestationRejected(status, reason)) throw AttestationRejectedException()
                 val unavailable = isVideoUnavailable(status, reason)
                 val message = when {
                     unavailable && status == LOGIN_REQUIRED -> "YouTube exige iniciar sesión para esta canción"
@@ -213,10 +220,14 @@ private const val LOGIN_REQUIRED = "LOGIN_REQUIRED"
 internal fun isBotCheck(status: String?, reason: String): Boolean =
     status == LOGIN_REQUIRED && reason.contains("not a bot", ignoreCase = true)
 
+/** Whether YouTube refuses the attestation of the request, not the video. */
+internal fun isAttestationRejected(status: String?, reason: String): Boolean =
+    status == "UNPLAYABLE" && reason.contains("reloaded", ignoreCase = true)
+
 /** Tells a video this app can never play from a refusal that another attempt may not get. */
 internal fun isVideoUnavailable(status: String?, reason: String): Boolean = when (status) {
     "ERROR" -> true
-    "UNPLAYABLE" -> !reason.contains("reloaded", ignoreCase = true)
+    "UNPLAYABLE" -> !isAttestationRejected(status, reason)
     // The bot check is about the session, not the video.
     LOGIN_REQUIRED -> !isBotCheck(status, reason)
     else -> false
