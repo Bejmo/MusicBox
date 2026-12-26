@@ -307,10 +307,13 @@ internal fun ScreenContent(
         )
         Destination.SETTINGS -> {
             val downloadFormat by viewModel.downloadFormat.collectAsState()
+            val lyricsOffset by viewModel.lyricsOffset.collectAsState()
             val updateState by viewModel.updateState.collectAsState()
             SettingsView(
                 downloadFormat,
                 onDownloadFormat = viewModel::setDownloadFormat,
+                lyricsOffsetMs = lyricsOffset,
+                onLyricsOffset = viewModel::setLyricsOffset,
                 updateState = updateState,
                 updateActions = UpdateActions(
                     check = viewModel::checkUpdates,

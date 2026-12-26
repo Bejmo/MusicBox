@@ -31,15 +31,15 @@ class LrcParserTest {
     @Test
     fun neverShowsTextWithoutTimes() {
         val stored = TrackLyrics("id", synced = "sin tiempos", plain = "texto", instrumental = false, checkedAt = 0)
-        assertEquals(LyricsContent.NotFound, LyricsState.of("id", stored, searching = false).content)
+        assertEquals(LyricsContent.NotFound, LyricsState.of("id", stored, searching = false, defaultOffsetMs = 0L).content)
     }
 
     @Test
     fun tellsApartNotFoundNotSearchedAndSearching() {
         val none = TrackLyrics("id", synced = null, plain = null, instrumental = false, checkedAt = 0)
-        assertEquals(LyricsContent.NotFound, LyricsState.of("id", none, searching = false).content)
-        assertEquals(LyricsContent.Unavailable, LyricsState.of("id", null, searching = false).content)
-        assertEquals(LyricsContent.Searching, LyricsState.of("id", none, searching = true).content)
+        assertEquals(LyricsContent.NotFound, LyricsState.of("id", none, searching = false, defaultOffsetMs = 0L).content)
+        assertEquals(LyricsContent.Unavailable, LyricsState.of("id", null, searching = false, defaultOffsetMs = 0L).content)
+        assertEquals(LyricsContent.Searching, LyricsState.of("id", none, searching = true, defaultOffsetMs = 0L).content)
         assertTrue(!none.found)
         assertTrue(!none.copy(plain = "texto").found)
     }

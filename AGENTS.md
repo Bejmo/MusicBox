@@ -58,6 +58,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |
 | Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |
 | Lyrics screen and current verse | `ui/lyrics/` |
+| Default offset of the lyrics | `lyrics/LyricsSettings.kt`, `ui/settings/LyricsOffsetSection.kt` |
 | Lyrics sources, their order and when stored lyrics are replaced | `lyrics/LyricsFinder.kt` |
 | Which LRCLIB lyrics are accepted for a track | `lyrics/LyricsMatcher.kt` |
 | Home screen widget | `res/layout/widget_playback.xml`, drawn by `widget/PlaybackWidgetViews.kt` |

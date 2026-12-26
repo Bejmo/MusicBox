@@ -27,6 +27,8 @@ import com.musicbox.app.youtube.AudioFormat
 internal fun SettingsView(
     downloadFormat: AudioFormat,
     onDownloadFormat: (AudioFormat) -> Unit,
+    lyricsOffsetMs: Long,
+    onLyricsOffset: (Long) -> Unit,
     updateState: UpdateState,
     updateActions: UpdateActions,
 ) {
@@ -59,6 +61,7 @@ internal fun SettingsView(
                 }
             }
         }
+        LyricsOffsetSection(lyricsOffsetMs, onLyricsOffset, Modifier.padding(top = 24.dp))
         UpdateSection(updateState, updateActions, Modifier.padding(top = 24.dp))
     }
 }

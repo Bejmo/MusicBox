@@ -129,6 +129,21 @@ private val MIGRATION_13_14 =
         }
     }
 
+/** Lyrics without an offset of their own follow the one in the settings. Half a second was the default until now. */
+private val MIGRATION_14_15 =
+    object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE track_lyrics_new (trackId TEXT NOT NULL, synced TEXT, plain TEXT, instrumental INTEGER NOT NULL, offsetMs INTEGER, checkedAt INTEGER NOT NULL, PRIMARY KEY(trackId), FOREIGN KEY(trackId) REFERENCES tracks(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+            db.execSQL(
+                "INSERT INTO track_lyrics_new (trackId, synced, plain, instrumental, offsetMs, checkedAt) SELECT trackId, synced, plain, instrumental, NULLIF(offsetMs, 500), checkedAt FROM track_lyrics",
+            )
+            db.execSQL("DROP TABLE track_lyrics")
+            db.execSQL("ALTER TABLE track_lyrics_new RENAME TO track_lyrics")
+        }
+    }
+
 internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -143,4 +158,5 @@ internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_11_12,
     MIGRATION_12_13,
     MIGRATION_13_14,
+    MIGRATION_14_15,
 )

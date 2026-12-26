@@ -26,14 +26,19 @@ class LyricsService(
     private val repository: MusicLibraryRepository,
     private val finder: LyricsFinder,
     private val network: NetworkMonitor,
+    private val defaultOffsetMs: Flow<Long>,
     private val scope: CoroutineScope,
 ) {
     private val searches = Mutex()
     private val searchingId = MutableStateFlow<String?>(null)
 
     fun observe(trackId: String): Flow<LyricsState> =
-        combine(repository.observeLyrics(trackId), searchingId.map { it == trackId }.distinctUntilChanged()) { stored, searching ->
-            LyricsState.of(trackId, stored, searching)
+        combine(
+            repository.observeLyrics(trackId),
+            searchingId.map { it == trackId }.distinctUntilChanged(),
+            defaultOffsetMs,
+        ) { stored, searching, defaultOffset ->
+            LyricsState.of(trackId, stored, searching, defaultOffset)
         }.flowOn(Dispatchers.Default)
 
     /** Searches for the current track of [playback], once it has stayed for a moment and there is a connection. */

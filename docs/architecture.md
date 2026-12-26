@@ -111,7 +111,7 @@ The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the proc
 
 `LrcLibClient` reads lrclib.net, which needs no key: the title, artist, album and duration are sent, one request at a time. `LyricsMatcher` cleans YouTube titles and rejects results of another artist, version (live, remix) or with more than 15 seconds of difference.
 
-`LyricsState` is what the UI shows. The full player has the current verse above the seek bar (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over everything else. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track, half a second ahead by default (`DEFAULT_LYRICS_OFFSET_MS`), and added to the position. `LyricsScreen` can also search text in the lyrics (`findLyrics`, ignoring case and accents); it stops following the song meanwhile.
+`LyricsState` is what the UI shows. The full player has the current verse above the seek bar (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over everything else. Both derive the current line from `position`, so they only recompose when the line changes. The offset is added to the position. The one in the settings (`LyricsSettings`, 0 by default) applies to every track except those adjusted from their lyrics, which store their own. `LyricsScreen` can also search text in the lyrics (`findLyrics`, ignoring case and accents); it stops following the song meanwhile.
 
 ## Downloads
 

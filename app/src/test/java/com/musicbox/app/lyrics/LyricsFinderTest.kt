@@ -1,6 +1,5 @@
 package com.musicbox.app.lyrics
 
-import com.musicbox.app.data.DEFAULT_LYRICS_OFFSET_MS
 import com.musicbox.app.data.TrackLyrics
 import com.musicbox.app.track
 import kotlinx.coroutines.runBlocking
@@ -47,7 +46,7 @@ class LyricsFinderTest {
         assertNull(lyricsToSave("1", stored, FoundLyrics(stored.synced)))
         val saved = lyricsToSave("1", stored, youTube)!!
         assertEquals(youTube.synced, saved.synced)
-        assertEquals(DEFAULT_LYRICS_OFFSET_MS, saved.offsetMs)
+        assertNull(saved.offsetMs)
     }
 
     @Test

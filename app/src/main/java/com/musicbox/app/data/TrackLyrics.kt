@@ -4,9 +4,6 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
 
-/** Lyrics tend to show late, so they start ahead by this much. */
-const val DEFAULT_LYRICS_OFFSET_MS = 500L
-
 /** Result of the last lyrics search of a track. A row without lyrics means that none with times were found. */
 @Entity(
     tableName = "track_lyrics",
@@ -21,8 +18,8 @@ data class TrackLyrics(
     /** Text without times, from when it was accepted. No longer shown nor searched for. */
     val plain: String?,
     val instrumental: Boolean,
-    /** Added to the playback position: positive shows the lyrics earlier. */
-    val offsetMs: Long = DEFAULT_LYRICS_OFFSET_MS,
+    /** Added to the playback position: positive shows the lyrics earlier. Null follows the one in the settings. */
+    val offsetMs: Long? = null,
     val checkedAt: Long = System.currentTimeMillis(),
 ) {
     val found: Boolean get() = synced != null || instrumental

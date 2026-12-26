@@ -96,6 +96,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     val updateState = updateManager.state
     val updateNotice = updateManager.notice
     val verseVisible = lyricsSettings.verseVisible
+    val lyricsOffset = lyricsSettings.offsetMs
 
     /** Lyrics of the current track. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -303,7 +304,9 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         playback.value.track?.let { lyricsService.request(it.id) }
     }
 
-    fun shiftLyrics(deltaMs: Long) = withCurrentTrack { repository.shiftLyrics(it, deltaMs) }
+    fun shiftLyrics(deltaMs: Long) = withCurrentTrack { repository.shiftLyrics(it, deltaMs, lyricsOffset.value) }
+
+    fun setLyricsOffset(offsetMs: Long) = lyricsSettings.setOffset(offsetMs)
 
     fun resetLyricsOffset() = withCurrentTrack { repository.resetLyricsOffset(it) }
 

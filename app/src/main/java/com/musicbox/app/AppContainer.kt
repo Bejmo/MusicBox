@@ -56,7 +56,7 @@ class AppContainer(private val context: Context) {
             youTubeMusic = { track -> track.id.takeIf(YouTubeIds::isVideoId)?.let { youTubeMusic.find(it) }?.let(::FoundLyrics) },
             lrcLib = { track -> lrcLib.find(LyricsMatcher.queries(track))?.let { FoundLyrics(it.synced) } },
         )
-        LyricsService(repository, finder, network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        LyricsService(repository, finder, network, lyricsSettings.offsetMs, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
     val lyricsSettings by lazy { LyricsSettings(context) }
     val player by lazy {

@@ -145,10 +145,11 @@ interface MusicBoxDao {
         if (getTrack(lyrics.trackId) != null) upsertLyrics(lyrics)
     }
 
-    @Query("UPDATE track_lyrics SET offsetMs = offsetMs + :deltaMs WHERE trackId = :trackId")
-    suspend fun shiftLyrics(trackId: String, deltaMs: Long)
+    /** Starts from [defaultMs] if the track had no offset of its own. */
+    @Query("UPDATE track_lyrics SET offsetMs = COALESCE(offsetMs, :defaultMs) + :deltaMs WHERE trackId = :trackId")
+    suspend fun shiftLyrics(trackId: String, deltaMs: Long, defaultMs: Long)
 
-    @Query("UPDATE track_lyrics SET offsetMs = $DEFAULT_LYRICS_OFFSET_MS WHERE trackId = :trackId")
+    @Query("UPDATE track_lyrics SET offsetMs = NULL WHERE trackId = :trackId")
     suspend fun resetLyricsOffset(trackId: String)
 
     @Query("DELETE FROM playback_queue")

@@ -136,13 +136,13 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         if (streamed[lyrics.trackId] != null && dao.getTrack(lyrics.trackId) == null) streamed.saveLyrics(lyrics) else dao.saveLyrics(lyrics)
     }
 
-    suspend fun shiftLyrics(trackId: String, deltaMs: Long) {
-        streamed.changeLyrics(trackId) { it.copy(offsetMs = it.offsetMs + deltaMs) }
-        dao.shiftLyrics(trackId, deltaMs)
+    suspend fun shiftLyrics(trackId: String, deltaMs: Long, defaultMs: Long) {
+        streamed.changeLyrics(trackId) { it.copy(offsetMs = (it.offsetMs ?: defaultMs) + deltaMs) }
+        dao.shiftLyrics(trackId, deltaMs, defaultMs)
     }
 
     suspend fun resetLyricsOffset(trackId: String) {
-        streamed.changeLyrics(trackId) { it.copy(offsetMs = DEFAULT_LYRICS_OFFSET_MS) }
+        streamed.changeLyrics(trackId) { it.copy(offsetMs = null) }
         dao.resetLyricsOffset(trackId)
     }
 

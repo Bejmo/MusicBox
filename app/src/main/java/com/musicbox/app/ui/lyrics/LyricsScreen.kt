@@ -50,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.musicbox.app.data.DEFAULT_LYRICS_OFFSET_MS
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.lyrics.LyricLine
 import com.musicbox.app.lyrics.LyricsContent
@@ -64,8 +63,6 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppOnAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Locale
-import kotlin.math.abs
 
 private const val OFFSET_STEP_MS = 500L
 private const val RESUME_FOLLOWING_MS = 3_000L
@@ -105,7 +102,7 @@ internal fun LyricsScreen(
             }
             if (synced != null) TextButton(onClick = { adjusting = !adjusting }) { Text("Desfase") }
         }
-        if (synced != null && adjusting) OffsetControls(lyrics.offsetMs, actions)
+        if (synced != null && adjusting) OffsetControls(lyrics, actions)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             key(track.id) {
                 when (val content = lyrics.content) {
@@ -202,22 +199,13 @@ private fun Message(text: String, onRetry: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun OffsetControls(offsetMs: Long, actions: LyricsActions) {
+private fun OffsetControls(lyrics: LyricsState, actions: LyricsActions) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(offsetLabel(offsetMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
+        Text(offsetLabel(lyrics.offsetMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { actions.shift(-OFFSET_STEP_MS) }) { Text("−0,5 s") }
-            TextButton(onClick = actions.resetOffset, enabled = offsetMs != DEFAULT_LYRICS_OFFSET_MS) { Text("Restablecer") }
+            TextButton(onClick = actions.resetOffset, enabled = lyrics.adjusted) { Text("Restablecer") }
             TextButton(onClick = { actions.shift(OFFSET_STEP_MS) }) { Text("+0,5 s") }
         }
-    }
-}
-
-private fun offsetLabel(offsetMs: Long): String {
-    val seconds = String.format(Locale.forLanguageTag("es"), "%.1f", abs(offsetMs) / 1_000f)
-    return when {
-        offsetMs > 0L -> "Letra adelantada $seconds s"
-        offsetMs < 0L -> "Letra retrasada $seconds s"
-        else -> "Letra sin desfase"
     }
 }
