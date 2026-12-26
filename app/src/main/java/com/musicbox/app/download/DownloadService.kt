@@ -61,7 +61,10 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) downloads.cancelAll()
+        when (intent?.action) {
+            ACTION_PAUSE -> downloads.pauseByUser()
+            ACTION_CANCEL -> downloads.cancelAll()
+        }
         return START_NOT_STICKY
     }
 
@@ -82,12 +85,6 @@ class DownloadService : Service() {
         val total = state.totalCount
         val remaining = state.remainingMs()?.let { " · ${formatRemainingTime(it)}" }.orEmpty()
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PENDING_INTENT_FLAGS)
-        val cancel = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL),
-            PENDING_INTENT_FLAGS,
-        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notification)
             .setContentTitle(state.queue.running?.title?.ifEmpty { null } ?: "Descargando música")
@@ -96,14 +93,19 @@ class DownloadService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp)
-            .addAction(0, "Cancelar", cancel)
+            .addAction(0, "Pausar", serviceAction(ACTION_PAUSE))
+            .addAction(0, "Cancelar", serviceAction(ACTION_CANCEL))
             .build()
     }
+
+    private fun serviceAction(action: String) =
+        PendingIntent.getService(this, 0, Intent(this, DownloadService::class.java).setAction(action), PENDING_INTENT_FLAGS)
 
     companion object {
         private const val TAG = "DownloadService"
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 2001
+        private const val ACTION_PAUSE = "com.musicbox.app.action.PAUSE_DOWNLOAD"
         private const val ACTION_CANCEL = "com.musicbox.app.action.CANCEL_DOWNLOAD"
         private const val MAX_RUN_MS = 6 * 60 * 60 * 1000L
         private const val PENDING_INTENT_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

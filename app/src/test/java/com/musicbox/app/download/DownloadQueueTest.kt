@@ -116,6 +116,53 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun `a postponed request waits aside until it is continued`() {
+        val running = playlist("a", item("1").copy(status = "Descargando…", progress = 0.5f), status = RequestStatus.RUNNING)
+        val postponed = DownloadQueue(listOf(running, playlist("b", item("2")), playlist("c", item("3")))).postpone("a")
+
+        assertNull(postponed.running)
+        assertEquals(listOf("b", "c"), postponed.waiting.map { it.id })
+        assertNull(postponed["a"]?.tracks?.single()?.progress)
+        assertEquals(2, postponed.pendingCount)
+        assertEquals(0, postponed.retryableCount)
+        assertEquals(listOf("a"), postponed.move("c", -1).postponed.map { it.id })
+        assertEquals(listOf("a"), postponed.cancelAll().ids())
+        assertEquals(listOf("b", "c", "a"), postponed.goOn("a").waiting.map { it.id })
+    }
+
+    @Test
+    fun `a song downloaded by another request leaves the postponed ones`() {
+        val queue = DownloadQueue(listOf(playlist("a", item("1"), item("2")), video("1"))).postpone("a").postpone("1")
+
+        assertEquals(listOf("a"), queue.trackDownloaded("1").ids())
+        assertEquals(listOf("2"), queue.trackDownloaded("1")["a"]?.tracks?.map { it.id })
+    }
+
+    @Test
+    fun `adding a postponed playlist queues it again`() {
+        val queue = DownloadQueue(listOf(playlist("a"), playlist("b"))).postpone("a").add(playlist("a"))
+
+        assertEquals(listOf("b", "a"), queue?.waiting?.map { it.id })
+    }
+
+    @Test
+    fun `the pause of the user lasts while something is left in the queue`() {
+        val paused = DownloadQueue(listOf(playlist("a"), playlist("b")), pausedByUser = true).postpone("b")
+
+        assertEquals(true, paused.add(playlist("c"))?.pausedByUser)
+        assertEquals(true, paused.goOn("b").pausedByUser)
+        assertEquals(false, paused.remove("a").add(playlist("c"))?.pausedByUser)
+        assertEquals(false, paused.remove("a").goOn("b").pausedByUser)
+    }
+
+    @Test
+    fun `a postponed request is still postponed after a restart`() {
+        val queue = DownloadQueue(listOf(newDownloadRequest("https://youtu.be/12345678901"))).postpone("12345678901")
+
+        assertEquals(queue, DownloadQueueJson.decode(DownloadQueueJson.encode(queue)))
+    }
+
+    @Test
     fun `retrying skips the videos YouTube does not offer and keeps them in sight`() {
         val failed = playlist("a", failedItem("1"), failedItem("2", unavailable = true), status = RequestStatus.FAILED)
         val onlyUnavailable = playlist("b", failedItem("3", unavailable = true), status = RequestStatus.FAILED)

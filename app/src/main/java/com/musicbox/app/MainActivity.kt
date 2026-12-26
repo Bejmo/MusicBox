@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.resumeDownloads()
+        viewModel.resumeInterruptedDownloads()
         viewModel.checkUpdatesDaily()
     }
 

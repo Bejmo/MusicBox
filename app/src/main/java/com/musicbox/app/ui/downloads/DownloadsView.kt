@@ -53,9 +53,14 @@ import com.musicbox.app.ui.theme.AppSurface
 internal data class DownloadsActions(
     val add: () -> Unit,
     val cancelAll: () -> Unit,
+    val pause: () -> Unit,
     val resume: () -> Unit,
     val retryFailed: () -> Unit,
     val remove: (requestId: String) -> Unit,
+    /** Sets a request aside while the others go on. */
+    val postpone: (requestId: String) -> Unit,
+    /** Queues a postponed request again. */
+    val goOn: (requestId: String) -> Unit,
     /** Moves a waiting request; negative is up. */
     val move: (requestId: String, steps: Int) -> Unit,
 )
@@ -84,16 +89,23 @@ internal fun DownloadsView(state: DownloadState, actions: DownloadsActions) {
         val toggled = remember { mutableStateMapOf<String, Boolean>() }
         val shownWhole = remember { mutableStateMapOf<String, Boolean>() }
 
+        // While paused, the one that goes on first looks as when it was running, so that nothing moves.
+        val pausedId = queue.waiting.firstOrNull()?.id.takeIf { state.isPaused }
+
         fun LazyListScope.request(request: DownloadRequest, reorderHandle: @Composable () -> Unit = {}) {
-            val toggleKey = "${request.id}:${request.status}"
+            val inProgress = request.status == RequestStatus.RUNNING || request.id == pausedId
+            val toggleKey = "${request.id}:${if (inProgress) RequestStatus.RUNNING else request.status}"
             val expandable = request.isPlaylist && request.tracks.isNotEmpty()
-            val expanded = expandable && (toggled[toggleKey] ?: (request.status != RequestStatus.WAITING))
+            val expanded = expandable && (toggled[toggleKey] ?: (inProgress || request.status == RequestStatus.FAILED))
             item(key = request.id, contentType = "request") {
                 RequestHeader(
                     request = request,
                     remainingMs = if (request.status == RequestStatus.RUNNING) state.remainingMs(request.pendingTracks.size) else null,
+                    inProgress = inProgress,
                     expanded = expanded,
                     onToggle = if (expandable) ({ toggled[toggleKey] = !expanded }) else null,
+                    onPostpone = if (request.isActive) ({ actions.postpone(request.id) }) else null,
+                    onGoOn = if (request.status == RequestStatus.POSTPONED) ({ actions.goOn(request.id) }) else null,
                     onRemove = { actions.remove(request.id) },
                     reorderHandle = reorderHandle,
                 )
@@ -117,8 +129,8 @@ internal fun DownloadsView(state: DownloadState, actions: DownloadsActions) {
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             queue.running?.let { request(it) }
             if (waiting.isNotEmpty()) {
-                item(key = "waiting-title") { SectionTitle(if (state.isDownloading) "A continuación" else "En cola") }
                 waiting.forEachIndexed { index, request ->
+                    if (index == if (pausedId == null) 0 else 1) item(key = "waiting-title") { SectionTitle("A continuación") }
                     request(request) {
                         ReorderHandle(
                             state = rememberReorderState(request.id),
@@ -133,8 +145,12 @@ internal fun DownloadsView(state: DownloadState, actions: DownloadsActions) {
                     }
                 }
             }
+            if (queue.postponed.isNotEmpty()) {
+                item(key = "postponed-title") { SectionTitle("Pospuestas") }
+                queue.postponed.forEach { request(it) }
+            }
             if (queue.failed.isNotEmpty()) {
-                if (queue.active.isNotEmpty()) item(key = "failed-title") { SectionTitle("Con errores") }
+                if (queue.active.isNotEmpty() || queue.postponed.isNotEmpty()) item(key = "failed-title") { SectionTitle("Con errores") }
                 queue.failed.forEach { request(it) }
             }
         }
@@ -156,21 +172,29 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
             val pending = if (queue.pendingCount > 0) " · quedan ${queue.pendingCount}" else ""
             "${active.size} $noun${if (active.size == 1) "" else "s"}$pending"
         }
-        queue.failed.isNotEmpty() -> "Descargas terminadas"
+        queue.failed.isNotEmpty() && queue.postponed.isEmpty() -> "Descargas terminadas"
         else -> "Descargas"
     }
     val detail = when {
-        state.isPaused -> state.message.ifBlank { "En pausa" }
-        active.isNotEmpty() -> state.remainingMs()?.let { "Tiempo restante aproximado: ${formatRemainingTime(it)}" }
+        // Always there while something is queued, so that pausing does not move what is below.
+        state.isPaused -> state.message
+        active.isNotEmpty() -> state.remainingMs()?.let { "Tiempo restante aproximado: ${formatRemainingTime(it)}" }.orEmpty()
         failedTracks == 1 -> "1 canción no se ha podido descargar"
         failedTracks > 1 -> "$failedTracks canciones no se han podido descargar"
         else -> null
     }
-    Text(
-        title,
-        style = MaterialTheme.typography.headlineSmall,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
-    )
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+        )
+        if (state.isPaused) {
+            Text("En pausa", color = AppAccent, maxLines = 1, modifier = Modifier.padding(start = 10.dp).alignByBaseline())
+        }
+    }
     if (detail != null) Text(detail, color = Color.LightGray, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp))
     Button(onClick = actions.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
@@ -178,11 +202,15 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
         Text("Añadir de YouTube")
     }
     val outlined = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-    if (state.isPaused) {
-        OutlinedButton(onClick = actions.resume, modifier = outlined) { Text("Continuar descargas") }
-    }
     if (active.isNotEmpty()) {
-        OutlinedButton(onClick = actions.cancelAll, modifier = outlined) { Text("Cancelar todo") }
+        Row(outlined, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = if (state.isPaused) actions.resume else actions.pause, modifier = Modifier.weight(1f)) {
+                MusicBoxIcon(if (state.isPaused) MusicBoxIcon.Play else MusicBoxIcon.Pause, tint = AppAccent, size = 18.dp)
+                Spacer(Modifier.size(8.dp))
+                Text(if (state.isPaused) "Continuar" else "Pausar")
+            }
+            OutlinedButton(onClick = actions.cancelAll, modifier = Modifier.weight(1f)) { Text("Cancelar todo") }
+        }
     } else if (queue.retryableCount > 0) {
         OutlinedButton(onClick = actions.retryFailed, modifier = outlined) { Text("Reintentar fallidas (${queue.retryableCount})") }
     }
@@ -198,8 +226,11 @@ private fun SectionTitle(text: String) {
 private fun RequestHeader(
     request: DownloadRequest,
     remainingMs: Long?,
+    inProgress: Boolean,
     expanded: Boolean,
     onToggle: (() -> Unit)?,
+    onPostpone: (() -> Unit)?,
+    onGoOn: (() -> Unit)?,
     onRemove: () -> Unit,
     reorderHandle: @Composable () -> Unit,
 ) {
@@ -233,23 +264,30 @@ private fun RequestHeader(
                 )
             }
             reorderHandle()
-            Box(
-                Modifier.size(42.dp).clickable(onClick = onRemove)
-                    .semantics { contentDescription = "Quitar $title de las descargas"; role = Role.Button },
-                contentAlignment = Alignment.Center,
-            ) {
-                MusicBoxIcon(MusicBoxIcon.Close, tint = Color.LightGray, size = 20.dp)
-            }
+            if (onPostpone != null) HeaderButton(MusicBoxIcon.Timer, "Posponer $title", onPostpone)
+            if (onGoOn != null) HeaderButton(MusicBoxIcon.Play, "Continuar $title", onGoOn, tint = AppAccent)
+            HeaderButton(MusicBoxIcon.Close, "Quitar $title de las descargas", onRemove)
         }
-        if (request.status == RequestStatus.RUNNING) {
+        if (inProgress) {
             val finished = request.totalCount - request.pendingTracks.size
             val progress = when {
+                request.status != RequestStatus.RUNNING -> if (request.isPlaylist && request.totalCount > 0) finished.toFloat() / request.totalCount else 0f
                 !request.isPlaylist -> request.tracks.firstOrNull()?.progress
                 request.pendingTracks.isEmpty() -> null
                 else -> finished.toFloat() / request.totalCount
             }
             ProgressBar(progress, Modifier.padding(top = 10.dp))
         }
+    }
+}
+
+@Composable
+private fun HeaderButton(icon: MusicBoxIcon, description: String, onClick: () -> Unit, tint: Color = Color.LightGray) {
+    Box(
+        Modifier.size(42.dp).clickable(onClick = onClick).semantics { contentDescription = description; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicBoxIcon(icon, tint = tint, size = 20.dp)
     }
 }
 
@@ -339,6 +377,12 @@ private fun requestStatusText(request: DownloadRequest, remainingMs: Long?): Str
             pending.isEmpty() -> "En cola · sin canciones nuevas"
             pending.size == 1 -> "En cola · 1 canción"
             else -> "En cola · ${pending.size} canciones"
+        }
+        RequestStatus.POSTPONED -> when {
+            // Its content is not kept when the app closes.
+            !request.isPlaylist || !request.listed || pending.isEmpty() -> "Pospuesta"
+            pending.size == 1 -> "Pospuesta · queda 1 canción"
+            else -> "Pospuesta · quedan ${pending.size} canciones"
         }
         RequestStatus.FAILED -> when {
             request.error != null -> "Error · ${request.error}"

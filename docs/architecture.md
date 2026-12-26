@@ -107,9 +107,9 @@ The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the proc
 
 ## Downloads
 
-`DownloadManager` runs the queued requests one at a time (a video or a playlist each) and publishes `DownloadState`. The rules of the queue are in `DownloadQueue`, immutable and free of Android: the same playlist is never queued twice, a song in several playlists counts and downloads once, and a finished request leaves unless something failed. Waiting playlists are read ahead only to show what they contain, and read again when their turn comes. Refreshing a playlist from its screen goes through the same queue.
+`DownloadManager` runs the queued requests one at a time (a video or a playlist each) and publishes `DownloadState`. The rules of the queue are in `DownloadQueue`, immutable and free of Android: the same playlist is never queued twice, a song in several playlists counts and downloads once, and a finished request leaves unless something failed. The user can pause the whole queue, or postpone one request, which is set aside while the others go on. Both last after a restart, until the user goes on with them. A song stopped halfway starts over. Waiting playlists are read ahead only to show what they contain, and read again when their turn comes. Refreshing a playlist from its screen goes through the same queue.
 
-`DownloadQueueStore` keeps the queue in the preferences, without the pending songs. `MainActivity` resumes it whenever the app comes to the foreground. Deleting a playlist takes it out of the queue, which would otherwise create it again.
+`DownloadQueueStore` keeps the queue in the preferences, without the pending songs. `MainActivity` resumes it whenever the app comes to the foreground, unless the user paused it. Deleting a playlist takes it out of the queue, which would otherwise create it again.
 
 `TrackDownloader` resolves the video (`YouTubeAudioResolver`, which mints a PoToken in a hidden WebView), then `DirectAudioDownloader` fetches it, through SABR when the resolver returns a SABR stream and with a plain HTTP request otherwise. A rejected attestation is retried once with a fresh token.
 
@@ -117,11 +117,11 @@ Audio is saved as YouTube serves it, without transcoding: `<videoId>.m4a` (AAC, 
 
 Synchronizing a playlist mirrors YouTube without emptying the stored copy. `PlaylistDiff` compares the new listing with the one recorded in `playlist_tracks` (`listingTitle`, `listingArtist`, `listingDurationMs`), not with the editable track metadata, so manual edits are not changes. Metadata is read only for tracks whose listing changed; the first synchronization after the upgrade just records the reference. Removals, order and changed data are applied in one transaction (`applyPlaylistSync`), then new songs join as they download; a failed download does not stop the rest. "Actualizar metadatos" reads every track again, four at a time, replacing manual edits.
 
-While a download runs, `DownloadService` (a `dataSync` foreground service with a wake lock) keeps the process and its network alive: without it Android cuts the network as soon as the screen turns off. It downloads nothing itself; it mirrors `DownloadState` in a notification with a cancel action and the approximate time left (`RemainingTimeEstimator`, the median pace of the latest tracks). Android 15 and later limit it to about six hours a day, after which the queue is paused until the app is opened again.
+While a download runs, `DownloadService` (a `dataSync` foreground service with a wake lock) keeps the process and its network alive: without it Android cuts the network as soon as the screen turns off. It downloads nothing itself; it mirrors `DownloadState` in a notification with actions to pause and cancel and the approximate time left (`RemainingTimeEstimator`, the median pace of the latest tracks). Android 15 and later limit it to about six hours a day, after which the queue is paused until the app is opened again.
 
 Losing the connection pauses the queue at the current track (`NetworkMonitor`) instead of failing the rest. Failed tracks are not retried on their own: they stay in the Downloads screen, where "Reintentar fallidas" downloads them again. Videos YouTube does not offer (`VideoUnavailableException`) are shown apart and left out of that retry.
 
-When YouTube takes the device for a bot (`BotCheckException`) it refuses every video, so the queue is paused at that song instead of failing the rest. It goes on with "Continuar descargas" or the next time the app is opened.
+When YouTube takes the device for a bot (`BotCheckException`) it refuses every video, so the queue is paused at that song instead of failing the rest. It goes on with "Continuar" or the next time the app is opened.
 
 ## Storage
 

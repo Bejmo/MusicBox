@@ -10,12 +10,19 @@ import org.json.JSONObject
 class DownloadQueueStore(context: Context) {
     private val preferences = context.getSharedPreferences("musicbox_player", Context.MODE_PRIVATE)
 
-    fun load(): DownloadQueue = preferences.getString(QUEUE_KEY, null)?.let(DownloadQueueJson::decode) ?: DownloadQueue()
+    fun load(): DownloadQueue {
+        val queue = preferences.getString(QUEUE_KEY, null)?.let(DownloadQueueJson::decode) ?: DownloadQueue()
+        return queue.copy(pausedByUser = preferences.getBoolean(PAUSED_KEY, false))
+    }
 
-    fun save(queue: DownloadQueue) = preferences.edit { putString(QUEUE_KEY, DownloadQueueJson.encode(queue)) }
+    fun save(queue: DownloadQueue) = preferences.edit {
+        putString(QUEUE_KEY, DownloadQueueJson.encode(queue))
+        putBoolean(PAUSED_KEY, queue.pausedByUser)
+    }
 
     private companion object {
         const val QUEUE_KEY = "download_queue"
+        const val PAUSED_KEY = "download_queue_paused"
     }
 }
 
@@ -29,6 +36,7 @@ internal object DownloadQueueJson {
                 .put("coverId", request.coverId)
                 .put("allMetadata", request.allMetadata)
                 .put("skippedIds", JSONArray(request.skippedIds))
+                .put("postponed", request.status == RequestStatus.POSTPONED)
                 .put("failed", request.status == RequestStatus.FAILED)
                 .put("totalCount", request.totalCount)
                 .put("error", request.error)
@@ -73,7 +81,12 @@ internal object DownloadQueueJson {
                 error = json.optString("error").ifEmpty { null },
             )
         } else {
-            withCover.copy(tracks = failedTracks + request.tracks, totalCount = failedTracks.size + request.tracks.size)
+            withCover.copy(
+                // Queues stored by older versions do not have it.
+                status = if (json.optBoolean("postponed")) RequestStatus.POSTPONED else RequestStatus.WAITING,
+                tracks = failedTracks + request.tracks,
+                totalCount = failedTracks.size + request.tracks.size,
+            )
         }
     }
 

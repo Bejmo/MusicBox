@@ -131,9 +131,12 @@ internal fun ScreenContent(
             DownloadsActions(
                 add = viewModel::openDownloadDialog,
                 cancelAll = viewModel::cancelDownloads,
+                pause = viewModel::pauseDownloads,
                 resume = viewModel::resumeDownloads,
                 retryFailed = viewModel::retryFailedDownloads,
                 remove = viewModel::removeDownload,
+                postpone = viewModel::postponeDownload,
+                goOn = viewModel::goOnWithDownload,
                 move = viewModel::moveDownload,
             ),
         )

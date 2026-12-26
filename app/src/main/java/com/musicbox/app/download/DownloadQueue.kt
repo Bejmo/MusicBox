@@ -1,7 +1,10 @@
 package com.musicbox.app.download
 
-/** FAILED requests are finished: they stay only to show and retry what could not be downloaded. */
-enum class RequestStatus { WAITING, RUNNING, FAILED }
+/**
+ * POSTPONED requests are set aside until the user goes on with them. FAILED ones are finished: they stay only to show
+ * and retry what could not be downloaded.
+ */
+enum class RequestStatus { WAITING, RUNNING, POSTPONED, FAILED }
 
 /** A video or playlist to download, with the tracks it still has to fetch. */
 data class DownloadRequest(
@@ -34,15 +37,20 @@ data class DownloadRequest(
 ) {
     val pendingTracks: List<DownloadQueueItem> get() = tracks.filter { it.error == null }
     val failedTracks: List<DownloadQueueItem> get() = tracks.filter { it.error != null }
-    val isActive: Boolean get() = status != RequestStatus.FAILED
+    val isActive: Boolean get() = status == RequestStatus.WAITING || status == RequestStatus.RUNNING
     val retryableCount: Int
-        get() = if (isActive) 0 else tracks.count { it.canRetry }.coerceAtLeast(if (error != null) 1 else 0)
+        get() = if (status != RequestStatus.FAILED) 0 else tracks.count { it.canRetry }.coerceAtLeast(if (error != null) 1 else 0)
 }
 
 /** The requests and the rules to change them. Immutable and free of Android. */
-data class DownloadQueue(val requests: List<DownloadRequest> = emptyList()) {
+data class DownloadQueue(
+    val requests: List<DownloadRequest> = emptyList(),
+    /** The user stopped the whole queue: only the user makes it go on. */
+    val pausedByUser: Boolean = false,
+) {
     val running: DownloadRequest? get() = requests.firstOrNull { it.status == RequestStatus.RUNNING }
     val waiting: List<DownloadRequest> get() = requests.filter { it.status == RequestStatus.WAITING }
+    val postponed: List<DownloadRequest> get() = requests.filter { it.status == RequestStatus.POSTPONED }
     val failed: List<DownloadRequest> get() = requests.filter { it.status == RequestStatus.FAILED }
     val active: List<DownloadRequest> get() = requests.filter { it.isActive }
 
@@ -56,12 +64,18 @@ data class DownloadQueue(val requests: List<DownloadRequest> = emptyList()) {
     fun add(request: DownloadRequest): DownloadQueue? {
         val current = get(request.id)?.takeIf { it.isActive }
         return when {
-            current == null -> copy(requests = requests.filterNot { it.id == request.id } + request)
+            current == null -> putLast(request)
             current.status == RequestStatus.WAITING && request.allMetadata && !current.allMetadata ->
                 update(request.id) { it.copy(allMetadata = true, inPlace = request.inPlace) }
             else -> null
         }
     }
+
+    /** Without anything else to download there is no pause to respect. */
+    private fun putLast(request: DownloadRequest) = copy(
+        requests = requests.filterNot { it.id == request.id } + request,
+        pausedByUser = pausedByUser && active.isNotEmpty(),
+    )
 
     fun remove(id: String) = copy(requests = requests.filterNot { it.id == id })
 
@@ -75,7 +89,7 @@ data class DownloadQueue(val requests: List<DownloadRequest> = emptyList()) {
         if (from < 0) return this
         val moved = order.removeAt(from)
         order.add((from + steps).coerceIn(0, order.size), moved)
-        return copy(requests = listOfNotNull(running) + order + failed)
+        return copy(requests = listOfNotNull(running) + order + postponed + failed)
     }
 
     fun start(id: String) = update(id) { it.copy(status = RequestStatus.RUNNING, work = "", error = null) }
@@ -92,7 +106,7 @@ data class DownloadQueue(val requests: List<DownloadRequest> = emptyList()) {
     fun trackDownloaded(trackId: String) = copy(
         requests = requests.mapNotNull { request ->
             when {
-                request.tracks.none { it.id == trackId } || !request.isActive -> request
+                request.tracks.none { it.id == trackId } || request.status == RequestStatus.FAILED -> request
                 request.status == RequestStatus.RUNNING -> request.copy(tracks = request.tracks.filterNot { it.id == trackId })
                 !request.isPlaylist -> null
                 else -> request.copy(tracks = request.tracks.filterNot { it.id == trackId }, totalCount = request.totalCount - 1)
@@ -107,24 +121,34 @@ data class DownloadQueue(val requests: List<DownloadRequest> = emptyList()) {
         return update(id) { it.copy(status = RequestStatus.FAILED, tracks = it.failedTracks, work = "") }
     }
 
-    /** Stops the running request and forgets the waiting ones. What already failed stays, to retry it. */
+    /** Stops the running request and forgets the waiting ones. What was postponed or had failed stays. */
     fun cancelAll(): DownloadQueue {
         val stopped = running?.let { finish(it.id) } ?: this
-        return stopped.copy(requests = stopped.failed)
+        return stopped.copy(requests = stopped.postponed + stopped.failed)
     }
 
     /** Puts the running request back at the front of the waiting ones. */
     fun pause(): DownloadQueue {
         val request = running ?: return this
-        val waitingAgain = request.copy(
-            status = RequestStatus.WAITING,
-            work = "",
-            tracks = request.tracks.map {
-                if (it.error == null) it.copy(status = DownloadQueueItem.WAITING_STATUS, progress = null) else it
-            },
-        )
-        return copy(requests = listOf(waitingAgain) + waiting + failed)
+        return copy(requests = listOf(request.stopped(RequestStatus.WAITING)) + waiting + postponed + failed)
     }
+
+    /** Sets a waiting or running request aside; the others go on. */
+    fun postpone(id: String) = update(id) { if (it.isActive) it.stopped(RequestStatus.POSTPONED) else it }
+
+    /** Puts a postponed request at the end of the waiting ones. */
+    fun goOn(id: String): DownloadQueue {
+        val request = get(id)?.takeIf { it.status == RequestStatus.POSTPONED } ?: return this
+        return putLast(request.copy(status = RequestStatus.WAITING, inPlace = false))
+    }
+
+    private fun DownloadRequest.stopped(status: RequestStatus) = copy(
+        status = status,
+        work = "",
+        tracks = tracks.map {
+            if (it.error == null) it.copy(status = DownloadQueueItem.WAITING_STATUS, progress = null) else it
+        },
+    )
 
     /** Queues again the failed requests, leaving out the tracks YouTube does not offer. */
     fun retryFailed() = copy(

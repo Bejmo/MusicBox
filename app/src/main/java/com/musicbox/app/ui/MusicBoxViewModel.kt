@@ -172,7 +172,16 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun cancelDownloads() = downloadManager.cancelAll()
 
+    fun pauseDownloads() = downloadManager.pauseByUser()
+
     fun resumeDownloads() = downloadManager.resume()
+
+    /** Goes on with what the app left halfway, not with what the user paused. */
+    fun resumeInterruptedDownloads() = downloadManager.resumeUnlessPaused()
+
+    fun postponeDownload(requestId: String) = downloadManager.postpone(requestId)
+
+    fun goOnWithDownload(requestId: String) = downloadManager.goOn(requestId)
 
     fun removeDownload(requestId: String) = downloadManager.remove(requestId)
 

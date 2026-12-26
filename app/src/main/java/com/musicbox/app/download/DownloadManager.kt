@@ -37,7 +37,7 @@ data class DownloadState(
     /** Approximate time one track takes; null while it cannot be told. */
     val trackPaceMs: Long? = null,
 ) {
-    val isPaused: Boolean get() = !isDownloading && queue.active.isNotEmpty()
+    val isPaused: Boolean get() = queue.active.isNotEmpty() && (!isDownloading || queue.pausedByUser)
     val totalCount: Int get() = finishedCount + queue.pendingCount
 
     /** Approximate time to download [tracks] songs; null while it cannot be told. */
@@ -95,12 +95,18 @@ class DownloadManager(
             return false
         }
         changeQueue { added }
-        resume()
+        resumeUnlessPaused()
         return true
     }
 
-    /** Goes on with what is waiting, if anything. */
+    /** Goes on with what is waiting, if anything, ending the pause of the user. */
     fun resume() {
+        changeQueue { it.copy(pausedByUser = false) }
+        resumeUnlessPaused()
+    }
+
+    /** Goes on with what is waiting, unless the user paused the queue. */
+    fun resumeUnlessPaused() {
         startQueue()
         readWaitingLists()
     }
@@ -120,7 +126,20 @@ class DownloadManager(
         if (isRunning) currentJob?.cancel()
     }
 
-    /** Stops the download and empties the queue. What is already saved stays. */
+    /** Sets a request aside and goes on with the others, until [goOn] is called for it. */
+    fun postpone(id: String) {
+        val isRunning = queue.running?.id == id
+        changeQueue { it.postpone(id) }
+        if (isRunning) currentJob?.cancel()
+    }
+
+    /** Queues a postponed request again. */
+    fun goOn(id: String) {
+        changeQueue { it.goOn(id) }
+        resumeUnlessPaused()
+    }
+
+    /** Stops the download and empties the queue, except for what was postponed. What is already saved stays. */
     fun cancelAll() {
         val message = "Descarga cancelada"
         queue.running?.takeIf { it.inPlace }?.let { notifyRefresh(it, message) }
@@ -129,7 +148,14 @@ class DownloadManager(
         showMessage(message)
     }
 
-    /** Stops the download keeping the queue, to go on with [resume]. */
+    /** Stops the whole queue until the user goes on with it, even if the app is closed in between. */
+    fun pauseByUser() {
+        if (!mutableState.value.isDownloading) return
+        changeQueue { it.copy(pausedByUser = true) }
+        pause("")
+    }
+
+    /** Stops the download keeping the queue, to go on with [resumeUnlessPaused]. */
     fun pause(message: String) {
         if (!mutableState.value.isDownloading) return
         pausing = true
@@ -139,6 +165,9 @@ class DownloadManager(
     }
 
     private fun startQueue() {
+        if (queue.pausedByUser) return
+        // If it was still stopping, it goes on.
+        pausing = false
         if (mutableState.value.isDownloading || queue.waiting.isEmpty()) return
         mutableState.update { it.copy(isDownloading = true, message = "", finishedCount = 0, trackPaceMs = null) }
         remainingTime.start(SystemClock.elapsedRealtime())
