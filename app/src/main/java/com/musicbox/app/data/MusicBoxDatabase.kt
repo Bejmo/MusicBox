@@ -13,8 +13,9 @@ import androidx.room.RoomDatabase
         PlaybackQueueEntry::class,
         PlaybackSessionEntity::class,
         TrackLyrics::class,
+        TrackPlay::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {

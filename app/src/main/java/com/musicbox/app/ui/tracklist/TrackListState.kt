@@ -4,17 +4,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.musicbox.app.ui.components.SearchState
 
 /** Search, sort, selection and reorder mode of one track list. */
-internal class TrackListState(initialSort: TrackSort) {
-    var searchVisible by mutableStateOf(false)
-        private set
-    var query by mutableStateOf("")
+internal class TrackListState(initialSort: TrackSort, initialGroup: TrackGroup = TrackGroup.NONE) {
+    val search = SearchState()
+    val query: String get() = search.query
     var sort by mutableStateOf(initialSort)
         private set
-    var group by mutableStateOf(TrackGroup.NONE)
+    var group by mutableStateOf(initialGroup)
         private set
     var selectionMode by mutableStateOf(false)
         private set
@@ -27,15 +28,8 @@ internal class TrackListState(initialSort: TrackSort) {
     val canDragRows: Boolean
         get() = sort == TrackSort.ORIGINAL && group == TrackGroup.NONE && query.isBlank()
 
-    fun toggleSearch() {
-        searchVisible = !searchVisible
-        if (!searchVisible) query = ""
-    }
-
-    fun closeSearch() {
-        searchVisible = false
-        query = ""
-    }
+    /** How the list is organized, in words. */
+    val orderLabel: String get() = if (group == TrackGroup.NONE) sort.label else "Por ${group.label.lowercase()}"
 
     fun sortBy(option: TrackSort) {
         sort = option
@@ -88,11 +82,18 @@ internal class TrackListState(initialSort: TrackSort) {
         clearSelection()
         sort = TrackSort.ORIGINAL
         group = TrackGroup.NONE
-        query = ""
+        search.close()
         reorderMode = true
         return true
     }
 }
 
 @Composable
-internal fun rememberTrackListState(initialSort: TrackSort): TrackListState = remember { TrackListState(initialSort) }
+internal fun rememberTrackListState(initialSort: TrackSort): TrackListState =
+    rememberSaveable(saver = OrganizationSaver) { TrackListState(initialSort) }
+
+/** Only sort and group last while other screens are open. */
+private val OrganizationSaver = listSaver<TrackListState, String>(
+    save = { listOf(it.sort.name, it.group.name) },
+    restore = { (sort, group) -> TrackListState(TrackSort.valueOf(sort), TrackGroup.valueOf(group)) },
+)

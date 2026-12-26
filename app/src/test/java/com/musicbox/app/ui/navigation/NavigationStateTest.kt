@@ -1,0 +1,62 @@
+package com.musicbox.app.ui.navigation
+
+import com.musicbox.app.data.CollectionKind
+import com.musicbox.app.data.MusicPlaylist
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NavigationStateTest {
+    private val playlist = Place(Destination.PLAYLIST, playlist = MusicPlaylist("p", "Mía"))
+    private val artist = Place(Destination.COLLECTION, collection = CollectionRef(CollectionKind.ARTIST, "Uno"))
+    private val album = Place(Destination.COLLECTION, collection = CollectionRef(CollectionKind.ALBUM, "Dos"))
+
+    @Test
+    fun `back returns through what was opened`() {
+        var state = NavigationState(Destination.LIBRARY, libraryTab = LibraryTab.PLAYLISTS).enter(playlist).enter(artist).enter(album)
+
+        state = state.back()
+        assertEquals(artist.collection, state.selectedCollection)
+        state = state.back()
+        assertEquals(Destination.PLAYLIST, state.destination)
+        state = state.back()
+        assertEquals(Destination.LIBRARY, state.destination)
+        assertEquals(LibraryTab.PLAYLISTS, state.libraryTab)
+    }
+
+    @Test
+    fun `without history, back goes to the start`() {
+        assertEquals(Destination.HOME, NavigationState().switchTo(Destination.DOWNLOADS).back().destination)
+    }
+
+    @Test
+    fun `opening the artist from the player returns to the screen under it`() {
+        val state = NavigationState().enter(playlist)
+            .copy(destination = Destination.PLAYER, destinationBeforePlayer = Destination.PLAYLIST, playerQueueVisible = true)
+            .enter(artist)
+
+        assertEquals(Destination.COLLECTION, state.destination)
+        assertEquals(false, state.playerQueueVisible)
+        assertEquals(Destination.PLAYLIST, state.back().destination)
+    }
+
+    @Test
+    fun `opening what is already open adds nothing to go back to`() {
+        val state = NavigationState().enter(artist)
+
+        assertEquals(state, state.enter(artist))
+    }
+
+    @Test
+    fun `the bottom bar forgets the history`() {
+        assertTrue(NavigationState().enter(playlist).switchTo(Destination.DOWNLOADS).origins.isEmpty())
+    }
+
+    @Test
+    fun `a deleted playlist is left and never returned to`() {
+        assertEquals(Destination.HOME, NavigationState().enter(playlist).without("p").destination)
+        val state = NavigationState().enter(playlist).enter(artist).without("p")
+        assertEquals(Destination.COLLECTION, state.destination)
+        assertEquals(Destination.HOME, state.back().destination)
+    }
+}

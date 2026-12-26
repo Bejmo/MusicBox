@@ -31,6 +31,10 @@ graph TD
 
 `MusicBoxViewModel` exposes the library, playlists, favorites and navigation as one `MusicBoxUiState`, and the player and download states as their own flows. It survives configuration changes, so rotating the screen keeps the current screen and running downloads. At most one dialog is open, described by `AppDialog`.
 
+The app opens on the home screen (`ui/home`): shortcuts to favorites and the first playlists, and the songs listened to and added lately. `PlayHistory` records a song in `track_plays` once it has sounded for ten seconds in a row. The bottom bar leads to the home screen, the search of the whole library (`ui/search`), the library and the downloads; the settings open from the home screen. The library has tabs for songs, playlists, artists and albums; playlists, favorites, artists and albums open on top of it, and `NavigationState.origins` remembers where each one was opened from, so Back and the back button return there. Artists and albums are not stored: `TrackCollections` groups the songs by name, and playback started from one keeps that name as its source.
+
+The artists of a song are stored as one text. `ArtistNames` splits it at commas, semicolons and "feat.", so the song is listed under each of them; "&" and "x" are left alone because they are also part of group names.
+
 ## Playback
 
 `LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The playback position is a separate flow (`position`, every 250 ms) that only the seek bar and the mini player progress line collect, so the rest of the UI does not recompose while a song plays. Metadata edits are copied into the state from `repository.tracks`. The rules it applies are separate and mostly pure:
@@ -63,7 +67,7 @@ Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manu
 
 ## Player UI
 
-`ui/player` holds two sheets, both a `SheetState` that follows the finger and settles with a spring: `PlayerSheetState` (mini player to full player) and `QueueSheetState` (the queue panel inside the full player, which leaves a compact header on top when open). `NavigationState.playerQueueVisible` says whether the queue should be open. The panel is closed by its tab, by Back, or by dragging down, also from the list once it is at its top.
+`ui/player` holds two sheets, both a `SheetState` that follows the finger and settles with a spring: `PlayerSheetState` (mini player to full player) and `QueueSheetState` (the queue panel inside the full player, which leaves a compact header on top when open). Its tab shows the song that comes next. The queue has no button in the bottom bar unless there are queued songs and nothing loaded in the player to open it from. `NavigationState.playerQueueVisible` says whether the queue should be open. The panel is closed by its tab, by Back, or by dragging down, also from the list once it is at its top.
 
 `SwipeableTrack` skips tracks on horizontal swipes and slides on every track change, except in the mini player, where only a swipe slides. The full player background comes from the dominant color of the cover (`artwork/DominantColor.kt`), darkened so that text keeps its contrast and cached in memory.
 
@@ -103,7 +107,7 @@ The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the proc
 
 `LrcLibClient` reads lrclib.net, which needs no key: the title, artist, album and duration are sent, one request at a time. `LyricsMatcher` cleans YouTube titles and rejects results of another artist, version (live, remix) or with more than 15 seconds of difference.
 
-`LyricsState` is what the UI shows. The full player has the current verse above the seek bar (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over the drawer content. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track, half a second ahead by default (`DEFAULT_LYRICS_OFFSET_MS`), and added to the position. `LyricsScreen` can also search text in the lyrics (`findLyrics`, ignoring case and accents); it stops following the song meanwhile.
+`LyricsState` is what the UI shows. The full player has the current verse above the seek bar (`CurrentVerse`, a saved preference) and `LyricsScreen` covers the whole app, drawn over everything else. Both derive the current line from `position`, so they only recompose when the line changes. The offset is stored per track, half a second ahead by default (`DEFAULT_LYRICS_OFFSET_MS`), and added to the position. `LyricsScreen` can also search text in the lyrics (`findLyrics`, ignoring case and accents); it stops following the song meanwhile.
 
 ## Downloads
 

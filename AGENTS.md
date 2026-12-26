@@ -41,7 +41,15 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Add a dialog | `AppDialog` in `ui/MusicBoxViewModel.kt`, then `ui/AppDialogs.kt` |
 | Song lists (search, sort, group, selection) | `ui/tracklist/` |
 | Mini player, full player, sleep timer | `ui/player/` |
-| Side menu, top and bottom bars | `ui/navigation/` |
+| Bottom bar, going back between screens | `ui/navigation/` (`NavigationState.kt` is pure) |
+| Library tabs: playlists, artists, albums | `ui/library/`; what they contain, `data/TrackCollections.kt` and `data/PlaylistSummary.kt` |
+| Home screen | `ui/home/HomeView.kt`; which songs count as listened to, `player/PlayHistory.kt` |
+| How several artists of a song are told apart | `data/ArtistNames.kt` |
+| Search tab | `ui/search/SearchView.kt` |
+| Title, search and menu of a list | `ui/components/SearchTopBar.kt` |
+| What changes with the phone on its side | whoever calls `isLowAndWide()` (`ui/components/WindowShape.kt`) |
+| Header of a playlist, artist or album | `ui/tracklist/TrackListHeader.kt` |
+| Options of a song | `ui/tracklist/TrackMenuSheet.kt` |
 | Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
 | Shuffle | `player/ShuffleCycle.kt` |
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |

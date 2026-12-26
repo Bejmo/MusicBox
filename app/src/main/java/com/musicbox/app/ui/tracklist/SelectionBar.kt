@@ -44,6 +44,7 @@ internal fun SelectionBar(
     onClose: () -> Unit,
     onEnqueue: () -> Unit,
     onAddToPlaylist: (MusicPlaylist) -> Unit,
+    onAddToNewPlaylist: () -> Unit,
     onRemoveFromPlaylist: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
@@ -55,7 +56,7 @@ internal fun SelectionBar(
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("$selectedCount seleccionadas", color = Color.White, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(if (selectedCount == 1) "1 seleccionada" else "$selectedCount seleccionadas", color = Color.White, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (allVisibleSelected) "Quitar selección" else "Seleccionar todo",
                     color = AppAccent,
@@ -73,9 +74,10 @@ internal fun SelectionBar(
                 Box {
                     SelectionAction(MusicBoxIcon.Add, "Playlist", enabled = hasSelection, onClick = { playlistMenu = true })
                     DropdownMenu(expanded = playlistMenu, onDismissRequest = { playlistMenu = false }) {
-                        if (localPlaylists.isEmpty()) {
-                            DropdownMenuItem(text = { Text("Crea una playlist local desde el menú lateral") }, enabled = false, onClick = {})
-                        }
+                        DropdownMenuItem(text = { Text("Nueva playlist") }, onClick = {
+                            onAddToNewPlaylist()
+                            playlistMenu = false
+                        })
                         localPlaylists.forEach { playlist ->
                             DropdownMenuItem(text = { Text(playlist.name) }, onClick = {
                                 onAddToPlaylist(playlist)

@@ -8,8 +8,10 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,15 +39,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
+import com.musicbox.app.ui.components.Artwork
+import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
 import com.musicbox.app.ui.theme.AppSurface
 
 /** Height of the part of the panel that shows while it is folded. */
-internal val QUEUE_TAB_HEIGHT = 56.dp
+internal val QUEUE_TAB_HEIGHT = 68.dp
 
 /** The folded tab lets the player show through; the panel turns solid as it opens over it. */
 private const val FOLDED_ALPHA = 0.3f
@@ -54,12 +60,13 @@ internal fun queuePanelColor(progress: Float): Color =
     AppSurface.copy(alpha = lerp(FOLDED_ALPHA, 1f, (progress * 2f).coerceAtMost(1f)))
 
 /**
- * Queue panel over the full player. Folded, only its tab shows. It is dragged by the tab, by any
+ * Queue panel over the full player. Folded, only its tab shows, with the song that comes [next]. It is dragged by the tab, by any
  * free area, and by the list once that is at its top. [modifier] gives its open bounds.
  */
 @Composable
 internal fun PlayerQueuePanel(
     playback: PlaybackState,
+    next: MusicTrack?,
     sheet: QueueSheetState,
     actions: QueueActions,
     onRelease: (velocityY: Float) -> Unit,
@@ -103,22 +110,38 @@ internal fun PlayerQueuePanel(
             .nestedScroll(nestedScroll)
             .draggable(state = dragState, orientation = Orientation.Vertical, onDragStopped = { currentOnRelease(it) }),
     ) {
-        Column(
+        Box(
             Modifier.fillMaxWidth().height(QUEUE_TAB_HEIGHT)
                 .clickable { onOpenChange(!open) }
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (open) "Cerrar la cola" else "Abrir la cola"
                     role = Role.Button
                 },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray))
-            Text(
-                "Cola",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.graphicsLayer { alpha = 1f - sheet.progress },
+            Box(
+                Modifier.graphicsLayer { alpha = sheet.progress }.size(width = 38.dp, height = 4.dp).clip(CircleShape).background(Color.Gray),
             )
+            Row(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - sheet.progress }.padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (next != null) Artwork(next, 40, corner = 8.dp)
+                Column(Modifier.weight(1f).padding(horizontal = if (next != null) 12.dp else 0.dp)) {
+                    if (next != null) {
+                        Text("A continuación", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                        Text(
+                            listOf(next.title, next.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text("Cola", style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                MusicBoxIcon(MusicBoxIcon.Queue, tint = Color.LightGray, size = 22.dp)
+            }
         }
         if (expanded) {
             QueueView(

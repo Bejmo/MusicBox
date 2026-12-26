@@ -11,6 +11,11 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
     /** Emits when the content or order of any playlist changes. */
     val allPlaylistLinks: Flow<List<PlaylistTrack>> = dao.observeAllPlaylistLinks()
 
+    /** The last songs listened to, the latest first. */
+    val played: Flow<List<MusicTrack>> = dao.observePlayed(PLAYED_LIMIT)
+
+    suspend fun recordPlay(trackId: String) = dao.recordPlay(trackId, System.currentTimeMillis())
+
     suspend fun saveTrack(track: MusicTrack) {
         orphans.remove(track.id)
         dao.saveTrack(track)
@@ -136,8 +141,13 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         PlaybackSource.FAVORITES -> dao.getFavoriteTracks()
         PlaybackSource.PLAYLIST -> sourcePlaylistId?.let { dao.getPlaylistTracks(it) }.orEmpty()
         PlaybackSource.LIBRARY -> dao.getTracks()
+        PlaybackSource.ARTIST -> collectionTracks(CollectionKind.ARTIST, sourcePlaylistId)
+        PlaybackSource.ALBUM -> collectionTracks(CollectionKind.ALBUM, sourcePlaylistId)
         else -> emptyList()
     }
+
+    private suspend fun collectionTracks(kind: CollectionKind, name: String?): List<MusicTrack> =
+        name?.let { TrackCollections.tracks(kind, it, dao.getTracks()) }.orEmpty()
 
     /** Whether the track goes away as soon as the player lets it go. */
     fun isOrphan(trackId: String): Boolean = trackId in orphans.ids
@@ -158,5 +168,9 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
             File(track.filePath).delete()
         }
         orphans.remove(trackId)
+    }
+
+    private companion object {
+        const val PLAYED_LIMIT = 15
     }
 }

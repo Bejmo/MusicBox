@@ -6,23 +6,31 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.PlaybackSource
+import com.musicbox.app.data.TrackCollections
 import com.musicbox.app.download.DownloadState
 import com.musicbox.app.download.RequestStatus
 import com.musicbox.app.player.PlaybackState
+import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.downloads.DownloadsActions
 import com.musicbox.app.ui.downloads.DownloadsView
+import com.musicbox.app.ui.home.HomeActions
+import com.musicbox.app.ui.home.HomeView
+import com.musicbox.app.ui.library.LibraryView
+import com.musicbox.app.ui.library.PlaylistsActions
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
+import com.musicbox.app.ui.search.SearchView
 import com.musicbox.app.ui.settings.SettingsView
 import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
 import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListMode
 
-/** The content of one destination, without top bar or navigation. */
+/** The content of one destination, without navigation. */
 @Composable
 internal fun ScreenContent(
     screen: Destination,
@@ -38,8 +46,10 @@ internal fun ScreenContent(
     val player = viewModel.player
     val destination = state.navigation.destination
     val currentTrackId = playback.track?.id
+    val summaries by viewModel.playlistSummaries.collectAsState()
+    val favoriteIds = remember(state.favorites) { state.favorites.mapTo(HashSet()) { it.id } }
 
-    /** Actions common to the three list screens. */
+    /** Actions common to the lists of songs. */
     fun listActions(sourceType: String, playlistId: String? = null) = TrackListActions(
         play = { player.playNow(it, sourceType, playlistId) },
         // Played first: turning shuffle on then starts the cycle from this source.
@@ -50,38 +60,96 @@ internal fun ScreenContent(
         playNext = { player.playNext(it, sourceType, playlistId) },
         enqueue = { player.enqueue(it, sourceType, playlistId) },
         edit = { viewModel.showDialog(AppDialog.EditTrack(it)) },
+        toggleFavorite = viewModel::toggleFavorite,
+        openArtist = { viewModel.openCollection(CollectionKind.ARTIST, it) },
+        openAlbum = { viewModel.openCollection(CollectionKind.ALBUM, it.album.trim()) },
+        confirmDelete = { viewModel.showDialog(AppDialog.DeleteTrack(it)) },
+        addToNewPlaylist = { viewModel.showDialog(AppDialog.CreatePlaylist(it)) },
         delete = viewModel::deleteTracks,
         addToPlaylist = viewModel::addToPlaylist,
     )
 
     when (screen) {
-        Destination.LIBRARY -> TrackList(
-            title = "${state.tracks.size} canciones",
-            mode = TrackListMode.LIBRARY,
-            screenActive = destination == screen,
+        Destination.HOME -> {
+            val played by viewModel.played.collectAsState()
+            HomeView(
+                tracks = state.tracks,
+                played = played,
+                playlists = state.playlists,
+                summaries = summaries,
+                timerActive = playback.sleepTimerMode != SleepTimerMode.OFF,
+                actions = HomeActions(
+                    openFavorites = viewModel::openFavorites,
+                    openPlaylist = viewModel::openPlaylist,
+                    play = { player.playNow(it, PlaybackSource.LIBRARY) },
+                    timer = { viewModel.showDialog(AppDialog.SleepTimer) },
+                    settings = viewModel::openSettings,
+                ),
+            )
+        }
+        Destination.SEARCH -> SearchView(
             tracks = state.tracks,
             currentTrackId = currentTrackId,
             isPlaying = playback.isPlaying,
-            snackbarHostState = snackbarHostState,
+            favoriteIds = favoriteIds,
             localPlaylists = state.localPlaylists,
-            actions = listActions(PlaybackSource.LIBRARY).copy(importAudio = onImportAudio),
-            bottomPlayer = footer,
+            playlistSummaries = summaries,
+            snackbarHostState = snackbarHostState,
+            actions = listActions(PlaybackSource.LIBRARY),
         )
+        Destination.LIBRARY -> LibraryView(
+            tab = state.navigation.libraryTab,
+            onTab = viewModel::selectLibraryTab,
+            tracks = state.tracks,
+            playlists = state.playlists,
+            summaries = summaries,
+            favoritesCount = state.favorites.size,
+            screenActive = destination == screen,
+            playlistsActions = PlaylistsActions(
+                openFavorites = viewModel::openFavorites,
+                open = viewModel::openPlaylist,
+                create = { viewModel.showDialog(AppDialog.CreatePlaylist()) },
+                rename = { viewModel.showDialog(AppDialog.RenamePlaylist(it)) },
+                delete = { viewModel.showDialog(AppDialog.DeletePlaylist(it)) },
+                move = viewModel::movePlaylist,
+            ),
+            onOpenCollection = { viewModel.openCollection(it.kind, it.name) },
+            footer = footer,
+        ) { tabs ->
+            TrackList(
+                title = "Biblioteca",
+                mode = TrackListMode.LIBRARY,
+                screenActive = destination == screen,
+                tracks = state.tracks,
+                currentTrackId = currentTrackId,
+                isPlaying = playback.isPlaying,
+                favoriteIds = favoriteIds,
+                snackbarHostState = snackbarHostState,
+                localPlaylists = state.localPlaylists,
+                playlistSummaries = summaries,
+                actions = listActions(PlaybackSource.LIBRARY).copy(importAudio = onImportAudio),
+                bottomPlayer = footer,
+                tabs = tabs,
+            )
+        }
         Destination.FAVORITES -> TrackList(
-            title = "${state.favorites.size} favoritas",
+            title = "Favoritos",
             mode = TrackListMode.FAVORITES,
             screenActive = destination == screen,
             tracks = state.favorites,
             currentTrackId = currentTrackId,
             isPlaying = playback.isPlaying,
+            favoriteIds = favoriteIds,
             snackbarHostState = snackbarHostState,
             localPlaylists = state.localPlaylists,
+            playlistSummaries = summaries,
             actions = listActions(PlaybackSource.FAVORITES),
+            onBack = viewModel::goBack,
             bottomPlayer = footer,
-            emptyText = "Guarda canciones con el icono de marcador para verlas aquí",
+            emptyText = "Guarda canciones con el icono del corazón para verlas aquí",
         )
         Destination.PLAYLIST -> {
-            val playlist = state.navigation.selectedPlaylist
+            val playlist = state.selectedPlaylist
             if (playlist == null) {
                 EmptyState("Elige una playlist")
                 return
@@ -93,14 +161,18 @@ internal fun ScreenContent(
             // Keyed by playlist only: a refresh keeps scroll, search and selection.
             key(playlist.id) {
                 TrackList(
-                    title = "${playlistTracks.size} canciones",
+                    title = playlist.name,
+                    emptyText = if (playlist.sourcePlaylistId == null) "Añade canciones con el botón +" else "Actualiza la playlist para descargar sus canciones",
                     mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
                     screenActive = destination == screen,
                     tracks = playlistTracks,
                     currentTrackId = currentTrackId,
                     isPlaying = playback.isPlaying,
+                    favoriteIds = favoriteIds,
                     snackbarHostState = snackbarHostState,
                     localPlaylists = state.localPlaylists,
+                    playlistSummaries = summaries,
+                    onBack = viewModel::goBack,
                     actions = listActions(PlaybackSource.PLAYLIST, playlist.id).copy(
                         addTracks = { viewModel.showDialog(AppDialog.AddTracks(playlist)) },
                         refreshPlaylist = { viewModel.download(playlist.sourceUrl.orEmpty(), inPlace = true) },
@@ -122,6 +194,32 @@ internal fun ScreenContent(
                     },
                     refreshMessage = downloads.refreshNotice
                         ?.takeIf { it.sourcePlaylistId == playlist.sourcePlaylistId }?.message.orEmpty(),
+                )
+            }
+        }
+        Destination.COLLECTION -> {
+            val collection = state.navigation.selectedCollection
+            if (collection == null) {
+                EmptyState("Elige un artista o un álbum")
+                return
+            }
+            val collectionTracks = remember(collection, state.tracks) { TrackCollections.tracks(collection.kind, collection.name, state.tracks) }
+            key(collection) {
+                TrackList(
+                    title = collection.name,
+                    mode = TrackListMode.COLLECTION,
+                    screenActive = destination == screen,
+                    tracks = collectionTracks,
+                    currentTrackId = currentTrackId,
+                    isPlaying = playback.isPlaying,
+                    favoriteIds = favoriteIds,
+                    snackbarHostState = snackbarHostState,
+                    localPlaylists = state.localPlaylists,
+                    playlistSummaries = summaries,
+                    actions = listActions(PlaybackSource.of(collection.kind), collection.name),
+                    bottomPlayer = footer,
+                    onBack = viewModel::goBack,
+                    emptyText = "Ya no quedan canciones aquí",
                 )
             }
         }

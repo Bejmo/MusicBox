@@ -19,6 +19,7 @@ internal enum class MusicBoxIcon {
     Playlist, YouTubePlaylist, Heart, Star, Selection, Home, Library, Queue, Downloads,
     Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
     RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics, Expand, Collapse,
+    Back, Grid, PlayNext, Artist, Album, Edit,
 }
 
 @Composable
@@ -149,6 +150,28 @@ internal fun MusicBoxIcon(
                     path(listOf(Offset(21f, 16f), Offset(21f, 21f), Offset(16f, 21f)))
                     path(listOf(Offset(8f, 21f), Offset(3f, 21f), Offset(3f, 16f)))
                     line(8f, 9f, 16f, 9f); line(8f, 12f, 14f, 12f); line(8f, 15f, 16f, 15f)
+                }
+                MusicBoxIcon.Back -> path(listOf(Offset(15f, 5f), Offset(8f, 12f), Offset(15f, 19f)))
+                MusicBoxIcon.Grid -> listOf(4f, 14f).forEach { x ->
+                    listOf(4f, 14f).forEach { y -> path(listOf(Offset(x, y), Offset(x + 6f, y), Offset(x + 6f, y + 6f), Offset(x, y + 6f)), closeShape = true) }
+                }
+                MusicBoxIcon.PlayNext -> {
+                    line(4f, 6f, 20f, 6f); line(4f, 12f, 12f, 12f); line(4f, 18f, 12f, 18f)
+                    path(listOf(Offset(16f, 11f), Offset(16f, 20f), Offset(22f, 15.5f)), closeShape = true, fill = true)
+                }
+                MusicBoxIcon.Artist -> {
+                    circle(12f, 8f, 4f)
+                    val shoulders = Path().apply {
+                        moveTo(4f, 21f)
+                        cubicTo(4f, 16.5f, 8f, 15f, 12f, 15f)
+                        cubicTo(16f, 15f, 20f, 16.5f, 20f, 21f)
+                    }
+                    drawPath(shoulders, tint, style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                }
+                MusicBoxIcon.Album -> { circle(12f, 12f, 9f); circle(12f, 12f, 2.5f) }
+                MusicBoxIcon.Edit -> {
+                    path(listOf(Offset(4f, 20f), Offset(4f, 16f), Offset(16f, 4f), Offset(20f, 8f), Offset(8f, 20f)), closeShape = true)
+                    line(13f, 7f, 17f, 11f)
                 }
                 MusicBoxIcon.DragHandle -> { listOf(7f, 12f, 17f).forEach { y -> circle(9f, y, 1.2f, true); circle(15f, y, 1.2f, true) } }
             }

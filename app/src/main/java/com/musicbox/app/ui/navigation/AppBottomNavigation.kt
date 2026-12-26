@@ -3,7 +3,7 @@ package com.musicbox.app.ui.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.ui.components.MusicBoxIcon
+import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 
@@ -32,43 +33,51 @@ private data class BottomNavItem(val icon: MusicBoxIcon, val label: String, val 
 @Composable
 internal fun AppBottomNavigation(
     destination: Destination,
-    playlistsOpen: Boolean,
-    queueCount: Int,
+    /** The queue is in the player, so it only has a button while there is no song to open the player with. */
+    queueCount: Int?,
     downloadsActive: Boolean,
-    onPlaylists: () -> Unit,
     onNavigate: (Destination) -> Unit,
 ) {
-    val items = listOf(
-        BottomNavItem(MusicBoxIcon.Playlist, "Playlists", playlistsOpen, onPlaylists),
-        BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination in setOf(Destination.LIBRARY, Destination.FAVORITES)) {
+    val items = listOfNotNull(
+        // The settings are opened from here.
+        BottomNavItem(MusicBoxIcon.Home, "Inicio", destination == Destination.HOME || destination == Destination.SETTINGS) {
+            onNavigate(Destination.HOME)
+        },
+        BottomNavItem(MusicBoxIcon.Search, "Buscar", destination == Destination.SEARCH) { onNavigate(Destination.SEARCH) },
+        BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination.isInLibrary) {
             onNavigate(Destination.LIBRARY)
         },
-        BottomNavItem(MusicBoxIcon.Queue, if (queueCount > 0) "Cola · $queueCount" else "Cola", destination == Destination.QUEUE) {
-            onNavigate(Destination.QUEUE)
+        queueCount?.let { count ->
+            BottomNavItem(MusicBoxIcon.Queue, "Cola · $count", destination == Destination.QUEUE) { onNavigate(Destination.QUEUE) }
         },
         BottomNavItem(MusicBoxIcon.Downloads, if (downloadsActive) "Descargando" else "Descargas", destination == Destination.DOWNLOADS) {
             onNavigate(Destination.DOWNLOADS)
         },
     )
+    val low = isLowAndWide()
     Surface(color = AppSurface) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (low) 2.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEach { (icon, label, selected, onClick) ->
-                Column(
+                val color = if (selected) AppAccent else Color.LightGray
+                FlowRow(
                     Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
                         .background(if (selected) AppAccent.copy(alpha = 0.22f) else Color.Transparent)
                         .clickable(onClick = onClick)
-                        .heightIn(min = 58.dp)
+                        .heightIn(min = if (low) 48.dp else 58.dp)
                         .padding(vertical = 5.dp)
                         .semantics { contentDescription = label; role = Role.Tab },
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    // One over the other, or side by side where height is short.
+                    maxItemsInEachRow = if (low) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.Center,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusicBoxIcon(icon, tint = if (selected) AppAccent else Color.LightGray, size = 22.dp)
-                    Text(label, color = if (selected) AppAccent else Color.LightGray, style = MaterialTheme.typography.labelSmall,
+                    MusicBoxIcon(icon, tint = color, size = 22.dp)
+                    Text(label, color = color, style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

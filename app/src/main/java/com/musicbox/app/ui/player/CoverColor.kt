@@ -62,14 +62,9 @@ internal fun DrawScope.drawCoverGradient(color: Color, top: Float = 0f, bottom: 
     )
 }
 
-/** Same color for the bar above the player, dark enough to tell it apart. Starts [top] pixels above the bounds. */
-internal fun DrawScope.drawCoverHeader(color: Color, top: Float, alpha: Float) {
-    drawRect(
-        Brush.verticalGradient(listOf(lerp(color, AppBackground, 0.85f), lerp(color, AppBackground, 0.5f)), startY = -top, endY = size.height),
-        topLeft = Offset(0f, -top),
-        size = Size(size.width, size.height + top),
-        alpha = alpha,
-    )
+/** The start of that gradient on the status bar, [height] pixels over the bounds. */
+internal fun DrawScope.drawCoverStatusBar(color: Color, height: Float, alpha: Float) {
+    drawRect(color, topLeft = Offset(0f, -height), size = Size(size.width, height), alpha = alpha)
 }
 
 private fun colorOf(bitmap: Bitmap): Color? {

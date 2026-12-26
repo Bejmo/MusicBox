@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.BuildConfig
 import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.ui.theme.AppOnAccent
 import com.musicbox.app.update.UpdateState
 
 internal class UpdateActions(val check: () -> Unit, val download: () -> Unit, val install: () -> Unit)
@@ -60,7 +61,7 @@ internal fun UpdateSection(state: UpdateState, actions: UpdateActions, modifier:
         Button(
             onClick = action,
             enabled = state !is UpdateState.Checking,
-            colors = ButtonDefaults.buttonColors(containerColor = AppAccent, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = AppAccent, contentColor = AppOnAccent),
             modifier = Modifier.padding(top = 12.dp),
         ) { Text(label) }
     }

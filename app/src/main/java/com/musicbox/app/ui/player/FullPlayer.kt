@@ -4,16 +4,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -22,8 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,16 +42,15 @@ import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.lyrics.CurrentVerse
 import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.queue.QueueActions
 import kotlinx.coroutines.flow.StateFlow
 
 private val COMPACT_HEADER_HEIGHT = 72.dp
-private val MAX_ARTWORK_SIZE = 336.dp
-
-/** Leaves more of the spare height above the cover than below, closer to its title. */
-private val ArtworkAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = 0.5f)
+private val SIDE_PADDING = 24.dp
+private val MAX_ARTWORK_SIZE = 400.dp
 
 /**
  * Cover, track details and controls over a gradient of the cover color, with the queue as a panel
@@ -70,6 +72,12 @@ internal fun FullPlayer(
     queueVisible: Boolean,
     onQueueVisibleChange: (Boolean) -> Unit,
     queueActions: QueueActions,
+    /** Name of the list the song comes from. */
+    sourceName: String,
+    onArtist: (String) -> Unit,
+    onAlbum: (String) -> Unit,
+    onMenu: () -> Unit,
+    onTimer: () -> Unit,
 ) {
     val track = playback.track
     if (track == null) {
@@ -129,25 +137,57 @@ internal fun FullPlayer(
                         }
                     },
                 )
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = QUEUE_TAB_HEIGHT),
+                .padding(bottom = QUEUE_TAB_HEIGHT),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // The cover takes whatever height the details and controls leave. Not clipped, so that the
-            // covers slide up to the edges of the screen.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val artworkSize = min(min(maxWidth, maxHeight), MAX_ARTWORK_SIZE)
-                SwipeableTrack(playback, neighbors, controls, Modifier.fillMaxSize()) { shown ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = ArtworkAlignment) { Artwork(shown, artworkSize.value.toInt()) }
+            val topBar: @Composable () -> Unit = { PlayerTopBar(sourceName, onClose = { currentOnSettle(false, 0f) }, onMenu = onMenu) }
+            val synced = lyrics.content as? LyricsContent.Synced
+            val cover: @Composable (Modifier) -> Unit = { modifier ->
+                BoxWithConstraints(modifier.padding(vertical = 8.dp)) {
+                    val artworkSize = min(min(maxWidth - SIDE_PADDING * 2, maxHeight), MAX_ARTWORK_SIZE)
+                    SwipeableTrack(playback, neighbors, controls, Modifier.fillMaxSize()) { shown ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Artwork(shown, artworkSize.value.toInt(), corner = 16.dp) }
+                    }
                 }
             }
-            val synced = lyrics.content as? LyricsContent.Synced
-            TrackDetails(track) { modifier ->
+            val verse: @Composable (Modifier) -> Unit = { modifier ->
                 if (verseVisible && synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
             }
-            SeekBar(track, position, actions.seekTo)
-            PlaybackControls(playback, controls) {
-                TrackButtons(track, isFavorite, onFavorite, verseAvailable = synced != null, verseVisible, lyricsActions)
+            val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, onArtist, onAlbum) }
+            val secondary: @Composable () -> Unit = {
+                SecondaryControls(playback, controls, verseAvailable = synced != null, verseVisible, lyricsActions, onTimer)
+            }
+            if (isLowAndWide()) {
+                // The bar, the cover and the verse on one side, and the rest on the other.
+                Row(Modifier.weight(1f).fillMaxWidth().padding(end = SIDE_PADDING), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        topBar()
+                        // Clipped, so that the covers do not slide over the other side.
+                        cover(Modifier.weight(1f).fillMaxWidth().clipToBounds())
+                        if (verseVisible && synced != null) VerseSlot(Modifier.padding(start = SIDE_PADDING), verse)
+                    }
+                    Column(
+                        Modifier.weight(1.4f).verticalScroll(rememberScrollState()).padding(start = SIDE_PADDING),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        details()
+                        SeekBar(track, position, actions.seekTo)
+                        PlaybackControls(playback, controls, playSize = 56.dp)
+                        secondary()
+                    }
+                }
+            } else {
+                topBar()
+                // The cover takes whatever height the details and controls leave. Not clipped, so that the
+                // covers slide up to the edges of the screen.
+                cover(Modifier.weight(1f).fillMaxWidth())
+                Column(Modifier.padding(horizontal = SIDE_PADDING).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    details()
+                    VerseSlot(Modifier.padding(top = 4.dp), verse)
+                    SeekBar(track, position, actions.seekTo)
+                    PlaybackControls(playback, controls)
+                    secondary()
+                }
             }
         }
         if (queueShown) {
@@ -164,6 +204,7 @@ internal fun FullPlayer(
         }
         PlayerQueuePanel(
             playback = playback,
+            next = neighbors?.next,
             sheet = queueSheet,
             actions = queueActions,
             onRelease = ::releaseQueue,

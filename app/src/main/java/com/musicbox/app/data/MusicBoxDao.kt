@@ -34,6 +34,13 @@ interface MusicBoxDao {
     @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY addedAt DESC")
     fun observeFavorites(): Flow<List<MusicTrack>>
 
+    @Query("SELECT tracks.* FROM tracks INNER JOIN track_plays ON tracks.id = track_plays.trackId ORDER BY track_plays.playedAt DESC LIMIT :limit")
+    fun observePlayed(limit: Int): Flow<List<MusicTrack>>
+
+    /** Does nothing if the track no longer exists. */
+    @Query("INSERT OR REPLACE INTO track_plays (trackId, playedAt) SELECT id, :playedAt FROM tracks WHERE id = :trackId")
+    suspend fun recordPlay(trackId: String, playedAt: Long)
+
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     suspend fun getTrack(trackId: String): MusicTrack?
 

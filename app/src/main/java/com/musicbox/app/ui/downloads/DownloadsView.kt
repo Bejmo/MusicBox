@@ -48,6 +48,7 @@ import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.ReorderHandle
 import com.musicbox.app.ui.components.rememberReorderState
 import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.ui.theme.AppOnAccent
 import com.musicbox.app.ui.theme.AppSurface
 
 internal data class DownloadsActions(
@@ -173,7 +174,8 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
             "${active.size} $noun${if (active.size == 1) "" else "s"}$pending"
         }
         queue.failed.isNotEmpty() && queue.postponed.isEmpty() -> "Descargas terminadas"
-        else -> "Descargas"
+        // The bar of the screen already says what it is.
+        else -> null
     }
     val detail = when {
         // Always there while something is queued, so that pausing does not move what is below.
@@ -183,7 +185,7 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
         failedTracks > 1 -> "$failedTracks canciones no se han podido descargar"
         else -> null
     }
-    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) {
+    if (title != null) Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
@@ -197,7 +199,7 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
     }
     if (detail != null) Text(detail, color = Color.LightGray, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp))
     Button(onClick = actions.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        MusicBoxIcon(MusicBoxIcon.Downloads, tint = Color.White, size = 20.dp)
+        MusicBoxIcon(MusicBoxIcon.Downloads, tint = AppOnAccent, size = 20.dp)
         Spacer(Modifier.size(8.dp))
         Text("Añadir de YouTube")
     }
@@ -393,7 +395,7 @@ private fun requestStatusText(request: DownloadRequest, remainingMs: Long?): Str
 }
 
 /** The artwork loader works with tracks: this one only carries the cover. */
-private fun coverTrack(coverId: String?, title: String) = MusicTrack(
+internal fun coverTrack(coverId: String?, title: String) = MusicTrack(
     id = coverId.orEmpty(),
     title = title,
     artist = "",

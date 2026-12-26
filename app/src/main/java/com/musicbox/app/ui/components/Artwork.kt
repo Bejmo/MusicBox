@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.data.MusicTrack
@@ -39,7 +40,7 @@ internal fun cachedArtwork(track: MusicTrack, decodeDp: Int): Bitmap? {
 }
 
 @Composable
-internal fun Artwork(track: MusicTrack, sizeDp: Int) {
+internal fun Artwork(track: MusicTrack, sizeDp: Int, corner: Dp = if (sizeDp > LARGE_ARTWORK_MIN_DP) 28.dp else 12.dp) {
     val context = LocalContext.current
     val large = sizeDp > LARGE_ARTWORK_MIN_DP
     val decodeDp = if (large) LARGE_ARTWORK_DECODE_DP else SMALL_ARTWORK_DECODE_DP
@@ -55,7 +56,7 @@ internal fun Artwork(track: MusicTrack, sizeDp: Int) {
     Surface(
         modifier = Modifier.size(sizeDp.dp),
         color = Color(0xFF34343A),
-        shape = RoundedCornerShape(if (large) 28.dp else 12.dp),
+        shape = RoundedCornerShape(corner),
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (artworkImage != null) {

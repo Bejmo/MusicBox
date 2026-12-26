@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.ui.theme.DestructiveRed
 
@@ -68,7 +69,7 @@ internal fun DeletePlaylistDialog(playlist: MusicPlaylist, onDelete: () -> Unit,
             Text("${youtubeNote}Se quitará «${playlist.name}» de MusicBox. También se borrarán los archivos de las canciones que no estén en otra playlist ni en Favoritos; las que estén sonando o en la cola, cuando acaben.")
         },
         confirmButton = {
-            Button(onClick = onDelete, colors = ButtonDefaults.buttonColors(containerColor = DestructiveRed)) { Text("Eliminar") }
+            Button(onClick = onDelete, colors = ButtonDefaults.buttonColors(containerColor = DestructiveRed, contentColor = Color.White)) { Text("Eliminar") }
         },
         dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },
     )

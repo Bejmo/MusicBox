@@ -40,7 +40,9 @@ import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
+import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.ui.theme.AppOnAccent
 import com.musicbox.app.ui.theme.AppSurface
 import kotlinx.coroutines.flow.StateFlow
 
@@ -60,6 +62,7 @@ internal fun MiniPlayer(
     val dragState = rememberDraggableState { delta ->
         if (sheet.progress > 0f || delta < 0f) sheet.dragBy(delta)
     }
+    val low = isLowAndWide()
     Column(
         modifier = Modifier
             // The sheet starts its travel where this bar is drawn.
@@ -75,10 +78,10 @@ internal fun MiniPlayer(
                     }
                 },
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 10.dp, vertical = if (low) 2.dp else 6.dp).clip(RoundedCornerShape(18.dp))
             .background(AppSurface),
     ) {
-        TrackBar(playback, neighbors, actions, Modifier.clickable(onClick = actions.open).padding(10.dp), slideOnChange = false)
+        TrackBar(playback, neighbors, actions, Modifier.clickable(onClick = actions.open).padding(horizontal = 10.dp, vertical = if (low) 2.dp else 10.dp), slideOnChange = false)
         ProgressLine(position, track.durationMs)
     }
 }
@@ -109,7 +112,7 @@ internal fun TrackBar(
                 .semantics { contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
+            MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = AppOnAccent, size = 25.dp)
         }
         NextButton(controls)
     }

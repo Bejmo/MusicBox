@@ -6,11 +6,18 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.musicbox.app.AppContainer
+import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.playlistSummaries
 import com.musicbox.app.lyrics.LyricsState
+import com.musicbox.app.ui.navigation.CollectionRef
 import com.musicbox.app.ui.navigation.Destination
+import com.musicbox.app.ui.navigation.LibraryTab
+import com.musicbox.app.ui.navigation.NavigationState
+import com.musicbox.app.ui.navigation.Place
 import com.musicbox.app.youtube.AudioFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -34,30 +42,18 @@ import kotlin.math.sign
 sealed interface AppDialog {
     data class Download(val initialUrl: String = "") : AppDialog
     data object SleepTimer : AppDialog
-    data object CreatePlaylist : AppDialog
+    /** With [tracks], the new playlist starts with them. */
+    data class CreatePlaylist(val tracks: List<MusicTrack> = emptyList()) : AppDialog
     data class AddTracks(val playlist: MusicPlaylist) : AppDialog
     data class RenamePlaylist(val playlist: MusicPlaylist) : AppDialog
     data class DeletePlaylist(val playlist: MusicPlaylist) : AppDialog
+    data class DeleteTrack(val track: MusicTrack) : AppDialog
     data class EditTrack(val track: MusicTrack) : AppDialog
     data class RefreshMetadata(val playlist: MusicPlaylist) : AppDialog
 }
 
 /** A removal that can still be taken back. */
 class PendingUndo(val message: String, val undo: () -> Unit)
-
-data class NavigationState(
-    val destination: Destination = Destination.LIBRARY,
-    val destinationBeforePlayer: Destination = Destination.LIBRARY,
-    val playerQueueVisible: Boolean = false,
-    /** Whole lyrics over the full player. */
-    val playerLyricsVisible: Boolean = false,
-    val selectedPlaylist: MusicPlaylist? = null,
-    val dialog: AppDialog? = null,
-) {
-    /** Screen drawn under the player sheet. */
-    val backgroundDestination: Destination
-        get() = if (destination == Destination.PLAYER) destinationBeforePlayer else destination
-}
 
 data class MusicBoxUiState(
     val tracks: List<MusicTrack> = emptyList(),
@@ -66,6 +62,10 @@ data class MusicBoxUiState(
     val navigation: NavigationState = NavigationState(),
 ) {
     val localPlaylists: List<MusicPlaylist> get() = playlists.filter { it.sourcePlaylistId == null }
+
+    /** As it is stored now: the one in [navigation] keeps the name it had when it was opened. */
+    val selectedPlaylist: MusicPlaylist?
+        get() = navigation.selectedPlaylist?.let { selected -> playlists.firstOrNull { it.id == selected.id } ?: selected }
 }
 
 /** Navigation and library actions. Playback commands go straight to [player]. */
@@ -100,6 +100,12 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     val uiState = combine(repository.tracks, repository.playlists, repository.favorites, navigation, ::MusicBoxUiState)
         .stateIn(viewModelScope, SharingStarted.Eagerly, MusicBoxUiState())
 
+    val played = repository.played.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val playlistSummaries = combine(repository.tracks, repository.allPlaylistLinks, ::playlistSummaries)
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
+
     init {
         container.prefetchArtwork()
         viewModelScope.launch {
@@ -114,11 +120,21 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     // --- Navigation ---
 
-    fun navigate(destination: Destination) = navigation.update { it.copy(destination = destination) }
+    fun navigate(destination: Destination) = navigation.update { it.switchTo(destination) }
 
-    fun openPlaylist(playlist: MusicPlaylist) = navigation.update {
-        it.copy(selectedPlaylist = playlist, destination = Destination.PLAYLIST)
+    fun openSettings() = navigation.update { it.enter(Place(Destination.SETTINGS)) }
+
+    fun openFavorites() = navigation.update { it.enter(Place(Destination.FAVORITES)) }
+
+    fun openPlaylist(playlist: MusicPlaylist) = navigation.update { it.enter(Place(Destination.PLAYLIST, playlist = playlist)) }
+
+    fun openCollection(kind: CollectionKind, name: String) = navigation.update {
+        it.enter(Place(Destination.COLLECTION, collection = CollectionRef(kind, name)))
     }
+
+    fun goBack() = navigation.update { it.back() }
+
+    fun selectLibraryTab(tab: LibraryTab) = navigation.update { it.copy(libraryTab = tab) }
 
     fun openFullPlayer() = navigation.update {
         it.copy(
@@ -130,7 +146,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun collapseFullPlayer() = navigation.update {
         it.copy(
-            destination = it.destinationBeforePlayer.takeIf { d -> d != Destination.PLAYER } ?: Destination.LIBRARY,
+            destination = it.destinationBeforePlayer.takeIf { d -> d != Destination.PLAYER } ?: Destination.HOME,
             playerQueueVisible = false,
             playerLyricsVisible = false,
         )
@@ -159,7 +175,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     /** With [inPlace] the playlist is updated without leaving its screen. */
     fun download(url: String, inPlace: Boolean = false) {
         if (!downloadManager.enqueue(url, inPlace)) return
-        if (!inPlace) navigation.update { it.copy(dialog = null, destination = Destination.DOWNLOADS) }
+        if (!inPlace) navigation.update { it.switchTo(Destination.DOWNLOADS).copy(dialog = null) }
     }
 
     /** Reads every track of a YouTube playlist again, replacing manual edits. */
@@ -256,11 +272,12 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun playlistTracks(playlistId: String): Flow<List<MusicTrack>> = repository.tracksInPlaylist(playlistId)
 
-    fun createPlaylist(name: String) {
+    /** Opens the new playlist, unless it is only made to put [tracks] in it. */
+    fun createPlaylist(name: String, tracks: List<MusicTrack> = emptyList()) {
         val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = name.trim())
         viewModelScope.launch {
             repository.savePlaylist(playlist)
-            openPlaylist(playlist)
+            if (tracks.isEmpty()) openPlaylist(playlist) else repository.addTracksToPlaylist(playlist.id, tracks)
         }
         dismissDialog()
     }
@@ -274,13 +291,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         // Otherwise its download would create it again.
         playlist.sourcePlaylistId?.let(downloadManager::remove)
         viewModelScope.launch { repository.deletePlaylistAndPruneOrphans(playlist.id) }
-        navigation.update {
-            if (it.selectedPlaylist?.id == playlist.id) {
-                it.copy(selectedPlaylist = null, destination = Destination.LIBRARY, dialog = null)
-            } else {
-                it.copy(dialog = null)
-            }
-        }
+        navigation.update { it.without(playlist.id).copy(dialog = null) }
     }
 
     /** Moves a playlist [steps] places; negative is up. */

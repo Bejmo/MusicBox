@@ -12,6 +12,7 @@ import com.musicbox.app.download.DownloadState
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.dialogs.CreatePlaylistDialog
 import com.musicbox.app.ui.dialogs.DeletePlaylistDialog
+import com.musicbox.app.ui.dialogs.DeleteTracksDialog
 import com.musicbox.app.ui.dialogs.RefreshMetadataDialog
 import com.musicbox.app.ui.dialogs.RenamePlaylistDialog
 import com.musicbox.app.ui.dialogs.TrackMetadataDialog
@@ -49,7 +50,7 @@ internal fun AppDialogs(
             onSetTimer = { mode, deadline -> viewModel.player.setSleepTimer(mode, deadline); dismiss() },
             onCancelTimer = { viewModel.player.cancelSleepTimer(); dismiss() },
         )
-        AppDialog.CreatePlaylist -> CreatePlaylistDialog(onCreate = viewModel::createPlaylist, onDismiss = dismiss)
+        is AppDialog.CreatePlaylist -> CreatePlaylistDialog(onCreate = { viewModel.createPlaylist(it, dialog.tracks) }, onDismiss = dismiss)
         is AppDialog.AddTracks -> {
             val playlist = dialog.playlist
             val existing by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }.collectAsState(initial = emptyList())
@@ -74,6 +75,11 @@ internal fun AppDialogs(
         is AppDialog.RefreshMetadata -> RefreshMetadataDialog(
             dialog.playlist,
             onRefresh = { viewModel.refreshMetadata(dialog.playlist) },
+            onDismiss = dismiss,
+        )
+        is AppDialog.DeleteTrack -> DeleteTracksDialog(
+            listOf(dialog.track),
+            onDelete = { viewModel.deleteTracks(listOf(dialog.track)); dismiss() },
             onDismiss = dismiss,
         )
         is AppDialog.EditTrack -> TrackMetadataDialog(dialog.track, onSave = viewModel::saveTrack, onDismiss = dismiss)

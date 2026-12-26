@@ -61,6 +61,7 @@ import com.musicbox.app.ui.components.center
 import com.musicbox.app.ui.player.drawCoverGradient
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.ui.theme.AppOnAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -133,7 +134,7 @@ internal fun LyricsScreen(
                     .semantics { contentDescription = if (isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, size = 30.dp)
+                MusicBoxIcon(if (isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = AppOnAccent, size = 30.dp)
             }
             TransportButton(MusicBoxIcon.Close, "Cerrar la letra", actions.close)
         }

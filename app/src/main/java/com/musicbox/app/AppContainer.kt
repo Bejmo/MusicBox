@@ -25,6 +25,7 @@ import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.lyrics.YouTubeMusicLyrics
 import com.musicbox.app.player.LocalAudioPlayer
+import com.musicbox.app.player.PlayHistory
 import com.musicbox.app.update.UpdateManager
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubeIds
@@ -61,6 +62,7 @@ class AppContainer(private val context: Context) {
         LocalAudioPlayer(context, repository).also {
             lyrics.follow(it.state)
             widget.follow(it)
+            PlayHistory(repository, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).follow(it.state)
         }
     }
     internal val playRequests by lazy { PlayRequests(player, repository) }

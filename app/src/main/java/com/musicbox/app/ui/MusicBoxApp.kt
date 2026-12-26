@@ -18,15 +18,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,30 +48,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
-import com.musicbox.app.player.SleepTimerMode
+import com.musicbox.app.data.CollectionKind
+import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaybackSource
+import com.musicbox.app.player.PlaybackQueue
 import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
+import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.lyrics.LyricsScreen
 import com.musicbox.app.ui.navigation.AppBottomNavigation
 import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.navigation.Destination
-import com.musicbox.app.ui.navigation.PlaylistDrawer
-import com.musicbox.app.ui.navigation.PlaylistDrawerActions
-import com.musicbox.app.ui.navigation.hasTrackList
+import com.musicbox.app.ui.navigation.isInLibrary
 import com.musicbox.app.ui.navigation.screenTitle
 import com.musicbox.app.ui.player.FullPlayer
 import com.musicbox.app.ui.player.MiniPlayer
 import com.musicbox.app.ui.player.PlayerActions
 import com.musicbox.app.ui.player.PlayerSheetState
-import com.musicbox.app.ui.player.drawCoverHeader
+import com.musicbox.app.ui.player.drawCoverStatusBar
+import com.musicbox.app.ui.player.playbackSourceName
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.theme.AppBackground
+import com.musicbox.app.ui.tracklist.TrackMenuActions
+import com.musicbox.app.ui.tracklist.TrackMenuSheet
 import kotlinx.coroutines.launch
 
-/** Root layout: drawer, top bar, current screen, mini player, bottom navigation and player sheet. */
+/** Root layout: current screen, mini player, bottom navigation and the player sheet over them. */
 @Composable
 internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     val state by viewModel.uiState.collectAsState()
@@ -89,14 +92,6 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val screenStateHolder = rememberSaveableStateHolder()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    fun openDrawer() {
-        scope.launch { drawerState.open() }
-    }
-    fun closeDrawer() {
-        scope.launch { drawerState.close() }
-    }
-
     val playerSheet = remember { PlayerSheetState(scope) }
     val playerSheetVisible by remember { derivedStateOf { playerSheet.progress > 0f } }
     fun settlePlayer(open: Boolean, velocityY: Float) {
@@ -112,6 +107,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         val open = destination == Destination.PLAYER
         if (playerSheet.targetOpen != open) playerSheet.settle(open)
     }
+    // Deleting the song that plays leaves the player with nothing to show.
+    LaunchedEffect(playback.track == null) {
+        if (playback.track == null && destination == Destination.PLAYER) viewModel.collapseFullPlayer()
+    }
+    BackHandler(enabled = destination != Destination.PLAYER && destination != Destination.HOME) { viewModel.goBack() }
     BackHandler(enabled = destination == Destination.PLAYER) {
         when {
             navigation.playerLyricsVisible -> viewModel.showPlayerLyrics(false)
@@ -190,66 +190,31 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             duration = SnackbarDuration.Long,
         )
         viewModel.consumeUpdateNotice()
-        if (result == SnackbarResult.ActionPerformed) viewModel.navigate(Destination.SETTINGS)
+        if (result == SnackbarResult.ActionPerformed) viewModel.openSettings()
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = !navigation.playerLyricsVisible,
-        drawerContent = {
-            PlaylistDrawer(
-                playlists = state.playlists,
-                favoritesCount = state.favorites.size,
-                destination = destination,
-                selectedPlaylistId = navigation.selectedPlaylist?.id,
-                actions = PlaylistDrawerActions(
-                    openFavorites = { viewModel.navigate(Destination.FAVORITES); closeDrawer() },
-                    openPlaylist = { viewModel.openPlaylist(it); closeDrawer() },
-                    createPlaylist = { viewModel.showDialog(AppDialog.CreatePlaylist); closeDrawer() },
-                    renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(it)); closeDrawer() },
-                    deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(it)); closeDrawer() },
-                    movePlaylist = viewModel::movePlaylist,
-                    openSettings = { viewModel.navigate(Destination.SETTINGS); closeDrawer() },
-                ),
-            )
-        },
-    ) {
+    var playerMenuTrack by remember { mutableStateOf<MusicTrack?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
         val headerColor = playback.track?.let { rememberCoverColor(it) }
         val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
         val navigationBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
         Column(Modifier.fillMaxSize().background(AppBackground)) {
-            val selectedPlaylist = navigation.selectedPlaylist
-            AppTopBar(
-                title = screenTitle(destination, selectedPlaylist),
-                onMenu = ::openDrawer,
-                timerActive = playback.sleepTimerMode != SleepTimerMode.OFF,
-                onTimer = if (playback.track != null && destination != Destination.DOWNLOADS) {
-                    { viewModel.showDialog(AppDialog.SleepTimer) }
-                } else {
-                    null
-                },
-                refreshing = selectedPlaylist?.sourcePlaylistId?.let { downloads.queue[it] }?.isActive == true,
-                onRefresh = if (destination == Destination.PLAYLIST && selectedPlaylist?.sourceUrl != null) {
-                    { viewModel.download(selectedPlaylist.sourceUrl, inPlace = true) }
-                } else {
-                    null
-                },
-                // Appears as the full player opens.
-                modifier = Modifier.drawBehind {
-                    if (headerColor != null) drawCoverHeader(headerColor.value, statusBar.toFloat(), playerSheet.progress)
-                },
-            )
-
             Box(
                 Modifier.weight(1f).fillMaxWidth().drawWithContent {
-                    // The background of the full player reaches the bottom edge of the screen.
-                    clipRect(bottom = size.height + navigationBar) { this@drawWithContent.drawContent() }
+                    // The headers and the full player reach the edges of the screen, under the system bars.
+                    clipRect(top = -statusBar.toFloat(), bottom = size.height + navigationBar) { this@drawWithContent.drawContent() }
+                    // Appears as the full player opens.
+                    if (headerColor != null) drawCoverStatusBar(headerColor.value, statusBar.toFloat(), playerSheet.progress)
                 }.onGloballyPositioned {
                     playerSheet.containerTop = it.positionInRoot().y
                     playerSheet.containerHeight = it.size.height.toFloat()
                 },
             ) {
                 Column(Modifier.fillMaxSize()) {
+                    screenTitle(backgroundDestination)?.let { title ->
+                        AppTopBar(title, onBack = if (backgroundDestination == Destination.SETTINGS) viewModel::goBack else null)
+                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
                             targetState = backgroundDestination,
@@ -257,10 +222,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(120)) },
                             label = "screen-transition",
                         ) { screen ->
-                            val saveableScreenKey = if (screen == Destination.PLAYLIST) {
-                                "${screen.name}:${selectedPlaylist?.id.orEmpty()}"
-                            } else {
-                                screen.name
+                            val saveableScreenKey = when (screen) {
+                                Destination.PLAYLIST -> "${screen.name}:${navigation.selectedPlaylist?.id.orEmpty()}"
+                                Destination.COLLECTION -> "${screen.name}:${navigation.selectedCollection}"
+                                Destination.LIBRARY -> "${screen.name}:${navigation.libraryTab}"
+                                else -> screen.name
                             }
                             screenStateHolder.SaveableStateProvider(saveableScreenKey) {
                                 ScreenContent(
@@ -278,15 +244,13 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                         }
                     }
 
-                    // List screens place the mini player above their own toolbar.
-                    if (!backgroundDestination.hasTrackList) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
+                    // The screens of the library place it themselves, above the selection bar.
+                    if (!backgroundDestination.isInLibrary) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
 
                     AppBottomNavigation(
                         destination = backgroundDestination,
-                        playlistsOpen = drawerState.isOpen,
-                        queueCount = playback.queue.size,
+                        queueCount = playback.queue.size.takeIf { playback.track == null && it > 0 || backgroundDestination == Destination.QUEUE },
                         downloadsActive = downloads.isDownloading,
-                        onPlaylists = ::openDrawer,
                         onNavigate = viewModel::navigate,
                     )
                 }
@@ -308,11 +272,16 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             queueActions = queueActions.copy(
                                 play = { player.playQueueItem(it); viewModel.showPlayerQueue(false) },
                             ),
+                            sourceName = PlaybackQueue.current(playback).let { playbackSourceName(it?.sourceType, it?.sourcePlaylistId, state.playlists) },
+                            onArtist = { viewModel.openCollection(CollectionKind.ARTIST, it) },
+                            onAlbum = { viewModel.openCollection(CollectionKind.ALBUM, it) },
+                            onMenu = { playerMenuTrack = playback.track },
+                            onTimer = { viewModel.showDialog(AppDialog.SleepTimer) },
                         )
                     }
                 }
-                // Last, so that messages show over the full player too.
-                SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter))
+                // Last, so that messages show over the full player too. Below the bars, whose buttons stay in reach.
+                SnackbarHost(snackbarHostState, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
             }
         }
         AnimatedVisibility(
@@ -334,6 +303,41 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         }
     }
 
+    playerMenuTrack?.let { track ->
+        val summaries by viewModel.playlistSummaries.collectAsState()
+        val source = PlaybackQueue.current(playback)
+        val sourceType = source?.sourceType ?: PlaybackSource.LIBRARY
+        fun notify(message: String) {
+            scope.launch { snackbarHostState.showBriefMessage(message) }
+        }
+        TrackMenuSheet(
+            track = track,
+            isFavorite = state.favorites.any { it.id == track.id },
+            localPlaylists = state.localPlaylists,
+            summaries = summaries,
+            actions = TrackMenuActions(
+                playNext = {
+                    player.playNext(track, sourceType, source?.sourcePlaylistId)
+                    notify("Sonará a continuación")
+                },
+                enqueue = {
+                    player.enqueue(track, sourceType, source?.sourcePlaylistId)
+                    notify("Añadida a la cola")
+                },
+                toggleFavorite = { viewModel.toggleFavorite(track) },
+                addToPlaylist = { playlist ->
+                    viewModel.addToPlaylist(listOf(track), playlist.id)
+                    notify("Añadida a ${playlist.name}")
+                },
+                addToNewPlaylist = { viewModel.showDialog(AppDialog.CreatePlaylist(listOf(track))) },
+                openArtist = { viewModel.openCollection(CollectionKind.ARTIST, it) },
+                openAlbum = if (track.album.isBlank()) null else ({ viewModel.openCollection(CollectionKind.ALBUM, track.album.trim()) }),
+                edit = { viewModel.showDialog(AppDialog.EditTrack(track)) },
+                delete = { viewModel.showDialog(AppDialog.DeleteTrack(track)) },
+            ),
+            onDismiss = { playerMenuTrack = null },
+        )
+    }
     AppDialogs(viewModel, state, playback.sleepTimerMode, downloads)
 }
 
