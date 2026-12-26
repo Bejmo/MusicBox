@@ -52,7 +52,7 @@ internal fun AddTracksDialog(
                     label = { Text("Buscar en Biblioteca") },
                     singleLine = true,
                 )
-                Text("${selectedIds.size} seleccionadas", color = Color.LightGray, modifier = Modifier.padding(vertical = 8.dp))
+                Text(if (selectedIds.size == 1) "1 seleccionada" else "${selectedIds.size} seleccionadas", color = Color.LightGray, modifier = Modifier.padding(vertical = 8.dp))
                 if (candidates.isEmpty()) {
                     Text("No hay canciones disponibles para añadir", color = Color.Gray, modifier = Modifier.padding(vertical = 16.dp))
                 } else {
