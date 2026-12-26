@@ -128,6 +128,15 @@ class LocalAudioPlayer(
         persist(positionMs = target)
     }
 
+    /** One jump of a held previous or next button; never leaves the current song. */
+    fun seekBy(offsetMs: Long) {
+        val track = mutableState.value.track ?: return
+        // Until the new song loads, the player still reports the old one.
+        if (loadPending) return
+        val duration = player.duration.takeIf { it > 0L } ?: track.durationMs
+        if (duration > 0L) seekTo(seekStepTarget(player.currentPosition, offsetMs, duration))
+    }
+
     fun skipToNext() {
         advance(fromNaturalEnd = false)
     }

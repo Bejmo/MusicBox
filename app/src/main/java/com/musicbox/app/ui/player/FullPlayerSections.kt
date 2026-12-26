@@ -40,7 +40,6 @@ import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.RepeatMode
 import com.musicbox.app.ui.components.MusicBoxIcon
-import com.musicbox.app.ui.components.TransportButton
 import com.musicbox.app.ui.components.formatDuration
 import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.theme.AppAccent
@@ -160,7 +159,7 @@ internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions, t
     val shuffle = playback.shuffleEnabled
     val repeatMode = playback.repeatMode
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        TransportButton(MusicBoxIcon.Previous, "Canción anterior", actions.previous, iconSize = 33.dp)
+        PreviousButton(actions, iconSize = 33.dp)
         Box(
             Modifier.size(90.dp).clip(CircleShape).background(AppAccent).clickable(onClick = actions.toggle)
                 .semantics { contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
@@ -168,7 +167,7 @@ internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions, t
         ) {
             MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 41.dp)
         }
-        TransportButton(MusicBoxIcon.Next, "Siguiente canción", actions.next, iconSize = 33.dp)
+        NextButton(actions, iconSize = 33.dp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         PlaybackModeButton(

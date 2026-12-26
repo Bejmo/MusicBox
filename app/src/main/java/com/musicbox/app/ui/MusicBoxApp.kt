@@ -151,6 +151,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         previous = player::skipToPrevious,
         next = player::skipToNext,
         seekTo = player::seekTo,
+        seekBy = player::seekBy,
         toggleShuffle = player::toggleShuffle,
         cycleRepeat = player::cycleRepeatMode,
         settle = ::settlePlayer,

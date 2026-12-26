@@ -1,6 +1,9 @@
 package com.musicbox.app.ui.components
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +21,10 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +35,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Wait between two calls of a held [TransportButton]. */
+private const val HOLD_INTERVAL_MS = 500L
 
 @Composable
 internal fun EmptyState(message: String) {
@@ -36,11 +49,36 @@ internal fun EmptyState(message: String) {
     }
 }
 
-/** Previous / next button. */
+/** Round icon button. With [onHold], a long press calls it repeatedly until released, instead of [onClick]. */
 @Composable
-internal fun TransportButton(icon: MusicBoxIcon, label: String, onClick: () -> Unit, iconSize: Dp = 28.dp) {
+internal fun TransportButton(
+    icon: MusicBoxIcon,
+    label: String,
+    onClick: () -> Unit,
+    iconSize: Dp = 28.dp,
+    holdLabel: String? = null,
+    onHold: (() -> Unit)? = null,
+) {
+    val scope = rememberCoroutineScope()
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val startHold: (() -> Unit)? = onHold?.let { hold ->
+        {
+            scope.launch {
+                // From an accessibility service nothing is pressed, so it is called once.
+                do hold() while (withTimeoutOrNull(HOLD_INTERVAL_MS) { snapshotFlow { pressed }.first { !it } } == null)
+            }
+        }
+    }
     Box(
-        Modifier.size(58.dp).clip(CircleShape).clickable(onClick = onClick)
+        Modifier.size(58.dp).clip(CircleShape)
+            .combinedClickable(
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                onLongClickLabel = holdLabel,
+                onLongClick = startHold,
+                onClick = onClick,
+            )
             .semantics { contentDescription = label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {

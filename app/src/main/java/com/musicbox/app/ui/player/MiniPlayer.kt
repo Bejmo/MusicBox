@@ -40,7 +40,6 @@ import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
-import com.musicbox.app.ui.components.TransportButton
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +103,7 @@ internal fun TrackBar(
                 }
             }
         }
-        TransportButton(MusicBoxIcon.Previous, "Canción anterior", controls.previous)
+        PreviousButton(controls)
         Box(
             Modifier.size(52.dp).clip(CircleShape).background(AppAccent).clickable(onClick = controls.toggle)
                 .semantics { contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir"; role = Role.Button },
@@ -112,7 +111,7 @@ internal fun TrackBar(
         ) {
             MusicBoxIcon(if (playback.isPlaying) MusicBoxIcon.Pause else MusicBoxIcon.Play, tint = Color.White, size = 25.dp)
         }
-        TransportButton(MusicBoxIcon.Next, "Siguiente canción", controls.next)
+        NextButton(controls)
     }
 }
 

@@ -10,6 +10,7 @@ internal data class PlayerActions(
     val previous: () -> Unit,
     val next: () -> Unit,
     val seekTo: (positionMs: Long) -> Unit,
+    val seekBy: (offsetMs: Long) -> Unit,
     val toggleShuffle: () -> Unit,
     val cycleRepeat: () -> Unit,
     /** Ends a sheet drag, opening or closing the full player. */
