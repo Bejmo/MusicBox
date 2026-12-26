@@ -2,7 +2,6 @@ package com.musicbox.app.car.screens
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.support.v4.media.session.MediaSessionCompat
 import androidx.annotation.OptIn
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
@@ -13,20 +12,14 @@ import androidx.car.app.Session
 import androidx.car.app.SessionInfo
 import androidx.car.app.media.MediaPlaybackManager
 import androidx.car.app.validation.HostValidator
-import androidx.core.os.bundleOf
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.MediaController
-import androidx.media3.session.MediaSession
 import com.musicbox.app.AppContainer
 import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.car.CarButtons
-import com.musicbox.app.car.CarSessionCallback
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.distinctUntilChanged
+import com.musicbox.app.car.runCarMediaSession
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 /** The screens of MusicBox in Android Auto, made of its templates. They exist to have a button on each song. */
 class CarScreensService : CarAppService() {
@@ -53,30 +46,15 @@ private class CarSession : Session() {
         return PlayerScreen(carContext, container)
     }
 
-    /**
-     * The player screen shows what a media session says. This one is apart from the session of
-     * MusicPlaybackService so that the lyrics stay out of the phone notification.
-     */
+    /** The player screen shows what a media session says. */
     @OptIn(UnstableApi::class)
-    private suspend fun showInPlayer(container: AppContainer) = coroutineScope {
-        val session = MediaSession.Builder(carContext.applicationContext, container.carPlayer)
-            .setId("car-${UUID.randomUUID()}")
-            .setCallback(CarSessionCallback(container.player, container.repository, container.playRequests, this))
-            .build()
-        // Media3 only publishes the shuffle, favorite and repeat buttons if a controller like this one accepts them.
-        val controller = MediaController.Builder(carContext.applicationContext, session.token)
-            .setConnectionHints(bundleOf(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG to true))
-            .buildAsync()
-        carContext.getCarService(MediaPlaybackManager::class.java)
-            .registerMediaPlaybackToken(MediaSessionCompat.Token.fromToken(session.platformToken))
-        try {
-            container.player.state.map(CarButtons::forState).distinctUntilChanged()
-                .collect { session.setMediaButtonPreferences(it) }
-        } finally {
-            MediaController.releaseFuture(controller)
-            session.release()
-        }
-    }
+    private suspend fun showInPlayer(container: AppContainer) = runCarMediaSession(
+        context = carContext.applicationContext,
+        container = container,
+        player = container.carPlayer,
+        buttons = container.player.state.map(CarButtons::forState),
+        onReady = { carContext.getCarService(MediaPlaybackManager::class.java).registerMediaPlaybackToken(it) },
+    )
 
     /** The small player of Android Auto was touched. */
     override fun onNewIntent(intent: Intent) {

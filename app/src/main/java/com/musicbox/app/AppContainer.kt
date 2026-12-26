@@ -1,7 +1,6 @@
 package com.musicbox.app
 
 import android.content.Context
-import android.media.session.MediaSession
 import com.musicbox.app.artwork.ArtworkPrefetcher
 import com.musicbox.app.car.CarCatalog
 import com.musicbox.app.car.PlayRequests
@@ -34,7 +33,6 @@ import com.musicbox.app.widget.WidgetSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.io.File
 
@@ -64,8 +62,6 @@ class AppContainer(private val context: Context) {
             widget.follow(it)
         }
     }
-    /** Media session of the running MusicPlaybackService. */
-    val sessionToken = MutableStateFlow<MediaSession.Token?>(null)
     internal val playRequests by lazy { PlayRequests(player, repository) }
     internal val carCatalog by lazy {
         CarCatalog(
@@ -80,6 +76,8 @@ class AppContainer(private val context: Context) {
     /** One for the whole process: it listens to the player for as long as that lives. */
     internal val carPlayer by lazy { CarPlayer(player) }
     val widgetSettings by lazy { WidgetSettings(context) }
+    /** The same for the player that Android Auto draws, which can be connected at the same time. */
+    internal val carBrowserPlayer by lazy { CarPlayer(player) }
     val widget by lazy {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }

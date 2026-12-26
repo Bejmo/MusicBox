@@ -55,7 +55,6 @@ class MusicPlaybackService : MediaSessionService() {
         mediaSession = session
         carConnection.observeForever(carObserver)
         scope.launch { showCarButtons(session, playback) }
-        container.sessionToken.value = session.platformToken
         Log.i(TAG, "Media session ready")
     }
 
@@ -71,7 +70,6 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         carConnection.removeObserver(carObserver)
         scope.cancel()
-        (application as MusicBoxApplication).container.sessionToken.value = null
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()

@@ -4,14 +4,16 @@ import android.net.Uri
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat.MediaItem
 import android.support.v4.media.MediaDescriptionCompat
-import android.support.v4.media.session.MediaSessionCompat
 import android.util.Log
 import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.utils.MediaConstants
+import androidx.media3.common.util.UnstableApi
 import com.musicbox.app.BuildConfig
 import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.R
+import com.musicbox.app.car.screens.carLyrics
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.player.PlaybackQueue
@@ -25,14 +27,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * The library as Android Auto browses and searches it. Playback goes through the media session of
- * MusicPlaybackService. It is not a Media3 library service because those cut each list at 256 KB,
+ * The library as Android Auto browses and searches it. Playback goes through its own
+ * media session, which has the lyrics when they are on. It is not a Media3 library service because those cut each list at 256 KB,
  * about 450 songs, while here Android sends lists of any length in pieces.
  */
 class CarBrowserService : MediaBrowserServiceCompat() {
@@ -45,8 +46,9 @@ class CarBrowserService : MediaBrowserServiceCompat() {
         scope.launch {
             // Android keeps the car waiting until the token is set.
             container.player.connectSession()
-            sessionToken = MediaSessionCompat.Token.fromToken(container.sessionToken.filterNotNull().first())
+            showInPlayer()
         }
+        scope.launch { showLyrics() }
         scope.launch { announceLibraryChanges(container.repository) }
         scope.launch { announceQueueChanges() }
     }
@@ -54,6 +56,26 @@ class CarBrowserService : MediaBrowserServiceCompat() {
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    @OptIn(UnstableApi::class)
+    private suspend fun showInPlayer() = runCarMediaSession(
+        context = this,
+        container = container,
+        player = container.carBrowserPlayer,
+        buttons = combine(container.player.state, container.lyricsSettings.carLyricsVisible) { state, lyrics ->
+            CarButtons.forState(state) + CarButtons.lyrics(lyrics)
+        },
+        toggleLyrics = { container.lyricsSettings.run { setCarLyricsVisible(!carLyricsVisible.value) } },
+        onReady = { sessionToken = it },
+    )
+
+    private suspend fun showLyrics() {
+        try {
+            carLyrics(applicationContext, container).collect { container.carBrowserPlayer.lyrics = it }
+        } finally {
+            container.carBrowserPlayer.lyrics = null
+        }
     }
 
     override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot =

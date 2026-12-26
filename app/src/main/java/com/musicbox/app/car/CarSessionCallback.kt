@@ -24,6 +24,7 @@ internal class CarSessionCallback(
     private val repository: MusicLibraryRepository,
     private val requests: PlayRequests,
     private val scope: CoroutineScope,
+    private val toggleLyrics: () -> Unit = {},
 ) : MediaSession.Callback {
     override fun onConnectAsync(
         session: MediaSession,
@@ -84,6 +85,7 @@ internal class CarSessionCallback(
             CarButtons.SHUFFLE -> playback.toggleShuffle()
             CarButtons.REPEAT -> playback.cycleRepeatMode()
             CarButtons.FAVORITE -> playback.state.value.track?.let { repository.setFavorite(it.id, !it.isFavorite) }
+            CarButtons.LYRICS -> toggleLyrics()
             else -> return@answer SessionResult(SessionError.ERROR_NOT_SUPPORTED)
         }
         SessionResult(SessionResult.RESULT_SUCCESS)

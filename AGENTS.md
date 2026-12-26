@@ -52,7 +52,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Home screen widget | `res/layout/widget_playback.xml`, drawn by `widget/PlaybackWidgetViews.kt` |
 | Widget colors and options | `widget/WidgetAppearance.kt`, `widget/WidgetSettingsScreen.kt` |
 | Screens and song buttons in Android Auto | `car/screens/` |
-| Lyrics in the Android Auto player | `car/screens/CarPlayer.kt`, cut by `car/CarVerses.kt` |
+| Lyrics in the Android Auto player | `car/screens/CarPlayer.kt`, cut by `car/CarVerses.kt`; button in `car/CarButtons.kt` (plain interface) and `car/screens/CarScreens.kt` |
 | What Android Auto lists and its order | `car/CarCatalog.kt`; voice and search in `car/CarSearch.kt` and `car/PlayRequests.kt` |
 | Download behaviour | `download/` |
 | Download queue: order, duplicates, cancel, retry | `download/DownloadQueue.kt` (pure), run by `download/DownloadManager.kt` |
