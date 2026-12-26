@@ -218,4 +218,21 @@ class DownloadQueueTest {
         assertNotNull(DownloadQueueJson.decode("{nope"))
         assertEquals(DownloadQueue(), DownloadQueueJson.decode("[{}]"))
     }
+
+    @Test
+    fun `asking again for a song adds its playlist to the request`() {
+        val queue = DownloadQueue().add(video("a").copy(targetPlaylistIds = setOf("p")))
+        val both = queue?.add(video("a").copy(targetPlaylistIds = setOf("q")))
+
+        assertEquals(setOf("p", "q"), both?.get("a")?.targetPlaylistIds)
+        assertEquals(1, both?.requests?.size)
+        assertNull(both?.add(video("a").copy(targetPlaylistIds = setOf("p"))))
+    }
+
+    @Test
+    fun `the playlists waiting for a song survive a restart`() {
+        val queue = DownloadQueue(listOf(newDownloadRequest("https://youtu.be/dQw4w9WgXcQ").copy(targetPlaylistIds = setOf("p"))))
+
+        assertEquals(setOf("p"), DownloadQueueJson.decode(DownloadQueueJson.encode(queue)).requests.single().targetPlaylistIds)
+    }
 }

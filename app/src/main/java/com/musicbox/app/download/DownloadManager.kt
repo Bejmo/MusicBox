@@ -84,10 +84,20 @@ class DownloadManager(
      * Adds a video or playlist to the queue. Returns false if it was already there.
      *
      * @param inPlace asked from the screen of the playlist, which shows the outcome.
+     * @param targetPlaylistId local playlist that gets the song once it is saved.
      */
-    fun enqueue(sourceUrl: String, inPlace: Boolean = false, allMetadata: Boolean = false): Boolean {
+    fun enqueue(
+        sourceUrl: String,
+        inPlace: Boolean = false,
+        allMetadata: Boolean = false,
+        targetPlaylistId: String? = null,
+    ): Boolean {
         if (sourceUrl.isBlank()) return false
-        val request = newDownloadRequest(sourceUrl).copy(inPlace = inPlace, allMetadata = allMetadata)
+        val request = newDownloadRequest(sourceUrl).copy(
+            inPlace = inPlace,
+            allMetadata = allMetadata,
+            targetPlaylistIds = setOfNotNull(targetPlaylistId),
+        )
         val added = queue.add(request)
         if (added == null) {
             val message = "Ya está en la cola de descargas"
@@ -376,6 +386,11 @@ class DownloadManager(
     }
 
     private fun complete(trackId: String) {
+        // Also when a playlist that was ahead in the queue brought the song.
+        val targets = queue[trackId]?.targetPlaylistIds.orEmpty()
+        if (targets.isNotEmpty()) scope.launch {
+            repository.getTrack(trackId)?.let { track -> targets.forEach { repository.addTracksToPlaylist(it, listOf(track)) } }
+        }
         mutableState.update { it.copy(queue = it.queue.trackDownloaded(trackId)) }
         trackFinished(downloaded = true)
         lastProgressUpdates.remove(trackId)

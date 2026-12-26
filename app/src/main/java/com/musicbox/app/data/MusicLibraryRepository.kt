@@ -84,6 +84,8 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
     }
 
     suspend fun addTracksToPlaylist(playlistId: String, tracks: List<MusicTrack>) {
+        // It may have been deleted while a song for it was downloading.
+        if (dao.getPlaylist(playlistId) == null) return
         tracks.forEach { orphans.remove(it.id) }
         val links = dao.getPlaylistLinks(playlistId)
         val existingIds = links.map { it.trackId }.toHashSet()

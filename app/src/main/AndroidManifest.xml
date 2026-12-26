@@ -36,6 +36,22 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- What is shared from YouTube. It draws a panel over the app that shares.
+             Each link has its own task: otherwise a panel left open would come back instead of the new one. -->
+        <activity
+            android:name=".share.ShareActivity"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MusicBox.Share"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".widget.WidgetSettingsActivity"
             android:excludeFromRecents="true"

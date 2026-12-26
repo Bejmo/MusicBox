@@ -127,6 +127,8 @@ Losing the connection pauses the queue at the current track (`NetworkMonitor`) i
 
 When YouTube takes the device for a bot (`BotCheckException`) it refuses every video, so the queue is paused at that song instead of failing the rest. A rejected attestation ("The page needs to be reloaded") is renewed and tried once more (`AttestationRetry`); if two songs in a row are still rejected, the queue is paused too. It goes on with "Continuar" or the next time the app is opened.
 
+`share/ShareActivity` takes the links shared from YouTube and draws a panel over that app to choose where the song goes. Title and cover come from YouTube's oEmbed service (`YouTubeOEmbed`), which is quick but gives no duration. The chosen local playlist travels in the request (`DownloadRequest.targetPlaylistIds`, stored with the queue) and gets the song once it is saved.
+
 ## Storage
 
 Everything is private to the app: Room database `musicbox.db` (lyrics included), audio in `filesDir/music`, custom covers in `filesDir/artwork`, and player, download and widget preferences in `musicbox_player`.

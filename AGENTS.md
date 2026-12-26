@@ -28,6 +28,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `lyrics/` | Lyrics search (YouTube Music, LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
 | `car/` | Android Auto: browsable catalog, search, buttons and covers for the media session |
+| `share/` | The panel that opens when a link is shared from YouTube to MusicBox |
 | `widget/` | Home screen widget: provider, drawing, settings screen |
 | `update/` | Finds, downloads and installs the versions published on GitHub |
 | `ui/` | `MusicBoxApp` (layout), `MusicBoxViewModel`, one folder per feature |
@@ -50,6 +51,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | What changes with the phone on its side | whoever calls `isLowAndWide()` (`ui/components/WindowShape.kt`) |
 | Header of a playlist, artist or album | `ui/tracklist/TrackListHeader.kt` |
 | Options of a song | `ui/tracklist/TrackMenuSheet.kt` |
+| Sharing from YouTube | `share/` |
 | Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
 | Shuffle | `player/ShuffleCycle.kt` |
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |

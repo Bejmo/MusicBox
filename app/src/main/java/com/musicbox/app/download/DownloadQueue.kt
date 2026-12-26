@@ -19,6 +19,8 @@ data class DownloadRequest(
     /** Asked from the screen of the playlist, which then shows the outcome. */
     val inPlace: Boolean = false,
     val allMetadata: Boolean = false,
+    /** Local playlists that get the song once it is saved. */
+    val targetPlaylistIds: Set<String> = emptySet(),
     /** Tracks not to download even if they are missing. */
     val skippedIds: Set<String> = emptySet(),
     val status: RequestStatus = RequestStatus.WAITING,
@@ -67,6 +69,9 @@ data class DownloadQueue(
             current == null -> putLast(request)
             current.status == RequestStatus.WAITING && request.allMetadata && !current.allMetadata ->
                 update(request.id) { it.copy(allMetadata = true, inPlace = request.inPlace) }
+            // Shared again for another playlist.
+            !current.targetPlaylistIds.containsAll(request.targetPlaylistIds) ->
+                update(request.id) { it.copy(targetPlaylistIds = it.targetPlaylistIds + request.targetPlaylistIds) }
             else -> null
         }
     }

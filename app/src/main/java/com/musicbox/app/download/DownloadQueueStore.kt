@@ -36,6 +36,7 @@ internal object DownloadQueueJson {
                 .put("coverId", request.coverId)
                 .put("allMetadata", request.allMetadata)
                 .put("skippedIds", JSONArray(request.skippedIds))
+                .put("targetPlaylistIds", JSONArray(request.targetPlaylistIds))
                 .put("postponed", request.status == RequestStatus.POSTPONED)
                 .put("failed", request.status == RequestStatus.FAILED)
                 .put("totalCount", request.totalCount)
@@ -60,7 +61,9 @@ internal object DownloadQueueJson {
         val request = newDownloadRequest(json.getString("url")).copy(
             title = json.optString("title"),
             allMetadata = json.optBoolean("allMetadata"),
-            skippedIds = json.getJSONArray("skippedIds").let { ids -> List(ids.length(), ids::getString) }.toSet(),
+            skippedIds = json.getJSONArray("skippedIds").strings(),
+            // Queues stored by older versions do not have it.
+            targetPlaylistIds = json.optJSONArray("targetPlaylistIds")?.strings().orEmpty(),
         )
         val failedTracks = json.getJSONArray("failedTracks").objects().map {
             DownloadQueueItem(
@@ -89,6 +92,8 @@ internal object DownloadQueueJson {
             )
         }
     }
+
+    private fun JSONArray.strings(): Set<String> = List(length(), ::getString).toSet()
 
     private fun JSONArray.objects(): List<JSONObject> = List(length(), ::getJSONObject)
 }
