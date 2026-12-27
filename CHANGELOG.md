@@ -2,7 +2,7 @@
 
 What changes for MusicBox users in each version.
 
-## NEXT VERSION
+## 1.2.0 - 2026-12-27
 
 - Public Spotify playlists can be added with their link, from Downloads or by sharing them with MusicBox, and are updated like those of YouTube. Their songs are looked for in your library and on YouTube; the ones that are not found keep their place, and you can tap them to choose one. Spotify only shows the first 100 songs of each playlist.
 - "Nueva playlist" can also import: it makes a playlist from an M3U8 or XSPF file, like those of AIMP, with the songs you already have in MusicBox. The ones you do not have keep their place: tap one to look for it, or take it out of the playlist.
