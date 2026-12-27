@@ -1,6 +1,7 @@
 package com.musicbox.app.ui.tracklist
 
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaylistGap
 
 internal enum class TrackSort(val label: String) {
     ORIGINAL("Orden actual"),
@@ -17,6 +18,24 @@ internal enum class TrackGroup(val label: String) {
     ARTIST("Artista"),
     ALBUM("Álbum"),
     YEAR("Año"),
+}
+
+/** What a list shows, from top to bottom. */
+internal sealed interface TrackListRow {
+    val key: String
+
+    data class GroupTitle(val title: String) : TrackListRow {
+        override val key get() = "group-$title"
+    }
+
+    data class Song(val track: MusicTrack) : TrackListRow {
+        override val key get() = track.id
+    }
+
+    /** A song of the playlist that is not in the library. */
+    data class Gap(val gap: PlaylistGap) : TrackListRow {
+        override val key get() = gap.track.id
+    }
 }
 
 /** Searching, sorting and grouping of track lists. */
@@ -49,15 +68,27 @@ internal object TrackListOrganizer {
         TrackGroup.YEAR -> tracks.groupBy { it.year?.toString() ?: "Año desconocido" }.toList()
     }
 
-    /** Position of a track among the rows, where each titled group takes one more row. Null if it is not listed. */
-    fun rowIndex(groups: List<Pair<String, List<MusicTrack>>>, trackId: String): Int? {
-        var row = 0
-        groups.forEach { (title, tracks) ->
-            if (title.isNotBlank()) row++
-            val index = tracks.indexOfFirst { it.id == trackId }
-            if (index >= 0) return row + index
-            row += tracks.size
-        }
-        return null
+    fun matchingGaps(gaps: List<PlaylistGap>, query: String): List<PlaylistGap> {
+        val term = query.trim()
+        return gaps.filter { it.track.title.contains(term, ignoreCase = true) || it.track.artist.contains(term, ignoreCase = true) }
     }
+
+    /** @param gapsInPlace the songs are in the order of the playlist, so the gaps go among them and not at the end. */
+    fun rows(groups: List<Pair<String, List<MusicTrack>>>, gaps: List<PlaylistGap> = emptyList(), gapsInPlace: Boolean = false): List<TrackListRow> = buildList {
+        val pending = ArrayDeque(gaps)
+        var songs = 0
+        groups.forEach { (title, tracks) ->
+            if (title.isNotBlank()) add(TrackListRow.GroupTitle(title))
+            tracks.forEach { track ->
+                while (gapsInPlace && pending.isNotEmpty() && pending.first().songsBefore <= songs) add(TrackListRow.Gap(pending.removeFirst()))
+                add(TrackListRow.Song(track))
+                songs++
+            }
+        }
+        pending.forEach { add(TrackListRow.Gap(it)) }
+    }
+
+    /** Position of a track among the rows. Null if it is not listed. */
+    fun rowIndex(rows: List<TrackListRow>, trackId: String): Int? =
+        rows.indexOfFirst { it is TrackListRow.Song && it.track.id == trackId }.takeIf { it >= 0 }
 }

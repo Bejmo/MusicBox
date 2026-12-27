@@ -29,6 +29,14 @@ class SharedLinkTest {
     }
 
     @Test
+    fun `reads the playlists Spotify shares`() {
+        val link = SharedLink.parse("Escucha esto: https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc")
+
+        assertEquals("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", link?.playlistUrl)
+        assertNull(SharedLink.parse("https://open.spotify.com/track/3h5T5JypYU7huFiVYhv1dr"))
+    }
+
+    @Test
     fun `other links and texts are not accepted`() {
         assertNull(SharedLink.parse("hello world"))
         assertNull(SharedLink.parse("https://example.com/watch?v=dQw4w9WgXcQ"))

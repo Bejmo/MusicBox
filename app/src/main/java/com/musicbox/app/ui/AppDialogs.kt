@@ -15,7 +15,9 @@ import com.musicbox.app.ui.dialogs.DeletePlaylistDialog
 import com.musicbox.app.ui.dialogs.DeleteTracksDialog
 import com.musicbox.app.ui.dialogs.RefreshMetadataDialog
 import com.musicbox.app.ui.dialogs.RenamePlaylistDialog
+import com.musicbox.app.ui.dialogs.RestoreBackupDialog
 import com.musicbox.app.ui.dialogs.TrackMetadataDialog
+import com.musicbox.app.ui.dialogs.UnlinkPlaylistDialog
 import com.musicbox.app.ui.downloads.DownloadDialog
 import com.musicbox.app.ui.player.SleepTimerDialog
 import com.musicbox.app.ui.tracklist.AddTracksDialog
@@ -27,6 +29,7 @@ internal fun AppDialogs(
     state: MusicBoxUiState,
     sleepTimerMode: SleepTimerMode,
     downloads: DownloadState,
+    onImportPlaylist: () -> Unit,
 ) {
     val dismiss = viewModel::dismissDialog
     when (val dialog = state.navigation.dialog) {
@@ -50,7 +53,12 @@ internal fun AppDialogs(
             onSetTimer = { mode, deadline -> viewModel.player.setSleepTimer(mode, deadline); dismiss() },
             onCancelTimer = { viewModel.player.cancelSleepTimer(); dismiss() },
         )
-        is AppDialog.CreatePlaylist -> CreatePlaylistDialog(onCreate = { viewModel.createPlaylist(it, dialog.tracks) }, onDismiss = dismiss)
+        is AppDialog.CreatePlaylist -> CreatePlaylistDialog(
+            onCreate = { viewModel.createPlaylist(it, dialog.tracks) },
+            // Not when it is made to put some songs in it.
+            onImport = if (dialog.tracks.isNotEmpty()) null else ({ dismiss(); onImportPlaylist() }),
+            onDismiss = dismiss,
+        )
         is AppDialog.AddTracks -> {
             val playlist = dialog.playlist
             val existing by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }.collectAsState(initial = emptyList())
@@ -72,6 +80,11 @@ internal fun AppDialogs(
             onDelete = { viewModel.deletePlaylist(dialog.playlist) },
             onDismiss = dismiss,
         )
+        is AppDialog.UnlinkPlaylist -> UnlinkPlaylistDialog(
+            dialog.playlist,
+            onUnlink = { viewModel.unlinkPlaylist(dialog.playlist) },
+            onDismiss = dismiss,
+        )
         is AppDialog.RefreshMetadata -> RefreshMetadataDialog(
             dialog.playlist,
             onRefresh = { viewModel.refreshMetadata(dialog.playlist) },
@@ -83,6 +96,18 @@ internal fun AppDialogs(
             onDelete = { viewModel.deleteTracks(listOf(dialog.track)); dismiss() },
             onDismiss = dismiss,
         )
+        is AppDialog.RestoreBackup -> {
+            // The download runs with or without the permission; it only decides if the progress is shown.
+            val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            RestoreBackupDialog(
+                dialog.backup,
+                onRestore = {
+                    if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    viewModel.restoreBackup(dialog.source, dialog.backup)
+                },
+                onDismiss = dismiss,
+            )
+        }
         is AppDialog.EditTrack -> TrackMetadataDialog(dialog.track, onSave = viewModel::saveTrack, onDismiss = dismiss)
     }
 }

@@ -13,7 +13,9 @@ MusicBox tells you when there is a new version. You can also look for it in the 
 ## Features
 
 - Local library with search, sorting, grouping, multiple selection and metadata editing.
+- Local playlists imported from M3U8 or XSPF files, like those of AIMP.
 - Favorites, local playlists and synchronized YouTube playlists (public or unlisted, no sign-in).
+- Synchronized Spotify playlists (public, first 100 songs), with the audio found on YouTube.
 - Manual queue, shuffle, repeat and sleep timer.
 - Background playback with notification controls.
 
@@ -35,6 +37,7 @@ Both write `musicbox.apk` to the repository root. See [AGENTS.md](AGENTS.md) for
 
 - [AGENTS.md](AGENTS.md): package map, where to change things, invariants.
 - [docs/architecture.md](docs/architecture.md): how the pieces interact.
+- [CHANGELOG.md](CHANGELOG.md): what is new in each version.
 - [docs/releasing.md](docs/releasing.md): branches and how to publish a version.
 
 ## License

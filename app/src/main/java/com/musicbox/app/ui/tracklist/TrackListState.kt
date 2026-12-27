@@ -20,6 +20,8 @@ internal class TrackListState(initialSort: TrackSort, initialGroup: TrackGroup =
     var selectionMode by mutableStateOf(false)
         private set
     var reorderMode by mutableStateOf(false)
+    /** Only the songs that are not in the library are shown. */
+    var onlyMissing by mutableStateOf(false)
     val selectedIds = mutableStateListOf<String>()
     /** Result of the last bulk action, shown above the list. */
     var actionMessage by mutableStateOf("")
@@ -44,6 +46,7 @@ internal class TrackListState(initialSort: TrackSort, initialGroup: TrackGroup =
     /** Enters selection mode, adding [trackId] if given. */
     fun select(trackId: String? = null) {
         reorderMode = false
+        onlyMissing = false
         selectionMode = true
         if (trackId != null && trackId !in selectedIds) selectedIds.add(trackId)
     }
@@ -83,6 +86,7 @@ internal class TrackListState(initialSort: TrackSort, initialGroup: TrackGroup =
         sort = TrackSort.ORIGINAL
         group = TrackGroup.NONE
         search.close()
+        onlyMissing = false
         reorderMode = true
         return true
     }

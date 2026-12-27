@@ -84,5 +84,5 @@ internal fun playlistIcon(playlist: MusicPlaylist): MusicBoxIcon =
 
 internal fun playlistSubtitle(playlist: MusicPlaylist, summary: PlaylistSummary?): String {
     val count = songCount(summary?.count ?: 0)
-    return if (playlist.sourcePlaylistId != null) "YouTube · $count" else count
+    return listOfNotNull(playlist.sourceName, count).joinToString(" · ")
 }

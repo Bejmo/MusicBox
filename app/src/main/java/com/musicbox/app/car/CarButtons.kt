@@ -9,15 +9,16 @@ import com.musicbox.app.R
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.RepeatMode
 
-/** Buttons next to play, previous and next on the car screen. */
+/** Buttons next to play, previous and next on the car screen, and the one that closes the phone notification. */
 @UnstableApi
 internal object CarButtons {
     const val SHUFFLE = "com.musicbox.app.action.SHUFFLE"
     const val REPEAT = "com.musicbox.app.action.REPEAT"
     const val FAVORITE = "com.musicbox.app.action.FAVORITE"
     const val LYRICS = "com.musicbox.app.action.LYRICS"
+    const val CLOSE = "com.musicbox.app.action.CLOSE"
 
-    val COMMANDS = listOf(SHUFFLE, REPEAT, FAVORITE, LYRICS).map { SessionCommand(it, Bundle.EMPTY) }
+    val COMMANDS = listOf(SHUFFLE, REPEAT, FAVORITE, LYRICS, CLOSE).map { SessionCommand(it, Bundle.EMPTY) }
 
     fun forState(state: PlaybackState): List<CommandButton> = listOf(
         if (state.shuffleEnabled) {
@@ -43,6 +44,9 @@ internal object CarButtons {
     } else {
         button(LYRICS, CommandButton.ICON_UNDEFINED, "Ver letra", R.drawable.ic_car_lyrics)
     }
+
+    /** Only for the phone notification. */
+    fun close(): CommandButton = button(CLOSE, CommandButton.ICON_UNDEFINED, "Cerrar", R.drawable.ic_car_queue_remove)
 
     private fun button(action: String, icon: Int, name: String, @DrawableRes image: Int? = null) = CommandButton.Builder(icon)
         .apply { image?.let(::setCustomIconResId) }

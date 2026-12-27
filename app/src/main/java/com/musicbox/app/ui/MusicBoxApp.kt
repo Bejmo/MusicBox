@@ -5,12 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -66,7 +69,10 @@ import com.musicbox.app.ui.lyrics.LyricsScreen
 import com.musicbox.app.ui.navigation.AppBottomNavigation
 import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.navigation.Destination
+import com.musicbox.app.ui.navigation.edgeSwipeBack
+import com.musicbox.app.ui.navigation.hasBackButton
 import com.musicbox.app.ui.navigation.isInLibrary
+import com.musicbox.app.ui.navigation.rememberScreenSlide
 import com.musicbox.app.ui.navigation.screenTitle
 import com.musicbox.app.ui.player.FullPlayer
 import com.musicbox.app.ui.player.MiniPlayer
@@ -123,7 +129,9 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     LaunchedEffect(playback.track == null) {
         if (playback.track == null && destination == Destination.PLAYER) viewModel.collapseFullPlayer()
     }
-    BackHandler(enabled = destination != Destination.PLAYER && destination != Destination.HOME) { viewModel.goBack() }
+    val slide = rememberScreenSlide(navigation, viewModel::goBack)
+    val screenTransition = rememberTransition(slide.transition, label = "screen-transition")
+    BackHandler(enabled = destination != Destination.PLAYER && destination != Destination.HOME && !destination.hasBackButton) { viewModel.goBack() }
     BackHandler(enabled = destination == Destination.PLAYER) {
         when {
             navigation.playerLyricsVisible -> viewModel.showPlayerLyrics(false)
@@ -155,6 +163,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
 
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importAudio(uri)
+    }
+
+    // The types of these files change from one phone to another, so any can be picked.
+    val importPlaylist = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importPlaylist(uri)
     }
 
     val playerActions = PlayerActions(
@@ -227,46 +240,48 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     playerSheet.containerHeight = it.size.height.toFloat()
                 },
             ) {
-                Column(Modifier.fillMaxSize()) {
-                    screenTitle(backgroundDestination)?.let { title ->
-                        AppTopBar(
-                            title,
-                            onBack = if (backgroundDestination == Destination.SETTINGS) viewModel::goBack else null,
-                            onSettings = if (backgroundDestination == Destination.DOWNLOADS) viewModel::openSettings else null,
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        AnimatedContent(
-                            targetState = backgroundDestination,
-                            modifier = Modifier.fillMaxSize(),
-                            transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(120)) },
-                            label = "screen-transition",
-                        ) { screen ->
-                            val saveableScreenKey = when (screen) {
-                                Destination.PLAYLIST -> "${screen.name}:${navigation.selectedPlaylist?.id.orEmpty()}"
-                                Destination.COLLECTION -> "${screen.name}:${navigation.selectedCollection}"
-                                Destination.LIBRARY -> "${screen.name}:${navigation.libraryTab}"
-                                else -> screen.name
-                            }
-                            screenStateHolder.SaveableStateProvider(saveableScreenKey) {
-                                ScreenContent(
-                                    screen = screen,
-                                    viewModel = viewModel,
-                                    state = state,
-                                    playback = playback,
-                                    downloads = downloads,
-                                    queueActions = queueActions,
-                                    onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
-                                    snackbarHostState = snackbarHostState,
-                                    searchFocus = searchFocus,
-                                    footer = { MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions) },
+                Column(Modifier.fillMaxSize().edgeSwipeBack(enabled = destination.hasBackButton)) {
+                    screenTransition.AnimatedContent(
+                        modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { slide.width = it.width.coerceAtLeast(1) },
+                        transitionSpec = { slide.spec(this) },
+                        contentKey = { it.key },
+                    ) { shown ->
+                        val screen = shown.place.destination
+                        // Opaque up to the edge of the screen, to cover the one under it while swiping back.
+                        Column(
+                            Modifier.fillMaxSize().drawBehind {
+                                drawRect(AppBackground, Offset(0f, -statusBar.toFloat()), Size(size.width, size.height + statusBar))
+                            },
+                        ) {
+                            screenTitle(screen)?.let { title ->
+                                AppTopBar(
+                                    title,
+                                    onBack = if (screen.hasBackButton) viewModel::goBack else null,
+                                    onSettings = if (screen == Destination.DOWNLOADS) viewModel::openSettings else null,
                                 )
                             }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                val saveableScreenKey = if (screen == Destination.LIBRARY) "${shown.key}:${navigation.libraryTab}" else shown.key
+                                screenStateHolder.SaveableStateProvider(saveableScreenKey) {
+                                    ScreenContent(
+                                        screen = screen,
+                                        current = shown.key == navigation.shownScreen.key,
+                                        viewModel = viewModel,
+                                        state = state.copy(navigation = navigation.showing(shown)),
+                                        playback = playback,
+                                        downloads = downloads,
+                                        queueActions = queueActions,
+                                        onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
+                                        snackbarHostState = snackbarHostState,
+                                        searchFocus = searchFocus,
+                                        footer = { MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions) },
+                                    )
+                                }
+                            }
+                            // The screens of the library place it themselves, above the selection bar.
+                            if (!screen.isInLibrary) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
                         }
                     }
-
-                    // The screens of the library place it themselves, above the selection bar.
-                    if (!backgroundDestination.isInLibrary) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
 
                     AppBottomNavigation(
                         destination = navigation.barDestination,
@@ -379,7 +394,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             timerActive = playback.sleepTimerMode != SleepTimerMode.OFF,
         )
     }
-    AppDialogs(viewModel, state, playback.sleepTimerMode, downloads)
+    AppDialogs(viewModel, state, playback.sleepTimerMode, downloads, onImportPlaylist = { importPlaylist.launch(arrayOf("*/*")) })
 }
 
 /** Slides [content] up from the mini player as the sheet opens. */

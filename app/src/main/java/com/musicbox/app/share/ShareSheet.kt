@@ -63,7 +63,7 @@ internal fun ShareSheet(
             )
             if (state.link == null) {
                 Text(
-                    "Esto no es un enlace de YouTube. Comparte una canción o una playlist desde YouTube o YouTube Music.",
+                    "Este enlace no se puede añadir. Comparte una canción o una playlist desde YouTube o YouTube Music, o una playlist desde Spotify.",
                     color = Color.LightGray,
                     modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp),
                 )
@@ -137,9 +137,10 @@ private fun SharedItem(state: ShareState) {
             else -> IconCover(MusicBoxIcon.YouTubePlaylist, 64)
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            val fallback = if (state.wholePlaylist) "Playlist de YouTube" else "Vídeo de YouTube"
+            val service = if (state.link?.spotifyPlaylistId != null) "Spotify" else "YouTube"
+            val fallback = if (state.wholePlaylist) "Playlist de $service" else "Vídeo de YouTube"
             Text(
-                state.title.ifBlank { if (state.loading) "Leyendo de YouTube…" else fallback },
+                state.title.ifBlank { if (state.loading) "Leyendo de $service…" else fallback },
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

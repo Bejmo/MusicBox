@@ -17,7 +17,7 @@ import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.update.UpdateState
 
 /** The settings that are changed in a panel. */
-private enum class SettingsPanel { LIBRARY_TAB, LYRICS_OFFSET }
+private enum class SettingsPanel { LIBRARY_TAB, LYRICS_OFFSET, BACKUP }
 
 /** The updates first, and then the settings in groups. Each row shows its value and opens a panel to change it. */
 @Composable
@@ -28,6 +28,8 @@ internal fun SettingsView(
     onLyricsOffset: (Long) -> Unit,
     updateState: UpdateState,
     updateActions: UpdateActions,
+    backup: BackupUiState,
+    backupActions: BackupActions,
 ) {
     var panel by rememberSaveable { mutableStateOf<SettingsPanel?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -37,6 +39,17 @@ internal fun SettingsView(
         }
         SettingsGroup("Letras") {
             SettingsRow("Desfase", "${formatSeconds(lyricsOffsetMs)} s") { panel = SettingsPanel.LYRICS_OFFSET }
+        }
+        SettingsGroup("Copia de seguridad") {
+            // One thing at a time.
+            fun whenFree(action: () -> Unit) {
+                if (backup.work == null) action()
+            }
+            SettingsRow("Exportar", backup.work?.takeIf { it == BackupWork.EXPORTING }?.label.orEmpty()) { whenFree { panel = SettingsPanel.BACKUP } }
+            SettingsRow("Restaurar", backup.work?.takeIf { it == BackupWork.RESTORING }?.label.orEmpty()) { whenFree(backupActions.restore) }
+            if (backup.songsWithoutAudio > 0) {
+                SettingsRow("Descargar canciones que faltan", backup.songsWithoutAudio.toString()) { whenFree(backupActions.downloadSongs) }
+            }
         }
     }
     when (panel) {
@@ -54,6 +67,12 @@ internal fun SettingsView(
             )
         }
         SettingsPanel.LYRICS_OFFSET -> SettingsSheet(onDismiss = { panel = null }) { LyricsOffsetSection(lyricsOffsetMs, onLyricsOffset) }
+        SettingsPanel.BACKUP -> SettingsSheet(onDismiss = { panel = null }) { close ->
+            BackupExportSection(backup.importedAudio) {
+                close()
+                backupActions.export(it)
+            }
+        }
         null -> Unit
     }
 }

@@ -8,11 +8,11 @@ enum class RequestStatus { WAITING, RUNNING, POSTPONED, FAILED }
 
 /** A video or playlist to download, with the tracks it still has to fetch. */
 data class DownloadRequest(
-    /** YouTube ID of the playlist or video, so the same one is never queued twice. */
+    /** YouTube ID of the playlist or video, or source ID of a Spotify playlist, so the same one is never queued twice. */
     val id: String,
     val sourceUrl: String,
     val isPlaylist: Boolean,
-    /** Empty until it is read from YouTube. */
+    /** Empty until it is read. */
     val title: String = "",
     /** Video whose thumbnail stands for the request. */
     val coverId: String? = null,

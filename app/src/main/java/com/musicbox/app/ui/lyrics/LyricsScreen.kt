@@ -64,7 +64,7 @@ import com.musicbox.app.ui.theme.AppOnAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
-private const val OFFSET_STEP_MS = 500L
+private const val OFFSET_STEP_MS = 100L
 private const val RESUME_FOLLOWING_MS = 3_000L
 private val DimmedLine = Color.White.copy(alpha = 0.35f)
 
@@ -203,9 +203,9 @@ private fun OffsetControls(lyrics: LyricsState, actions: LyricsActions) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(offsetLabel(lyrics.offsetMs), style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { actions.shift(-OFFSET_STEP_MS) }) { Text("−0,5 s") }
+            TextButton(onClick = { actions.shift(-OFFSET_STEP_MS) }) { Text("−0,1 s") }
             TextButton(onClick = actions.resetOffset, enabled = lyrics.adjusted) { Text("Restablecer") }
-            TextButton(onClick = { actions.shift(OFFSET_STEP_MS) }) { Text("+0,5 s") }
+            TextButton(onClick = { actions.shift(OFFSET_STEP_MS) }) { Text("+0,1 s") }
         }
     }
 }

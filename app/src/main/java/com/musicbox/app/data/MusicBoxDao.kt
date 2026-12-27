@@ -76,6 +76,77 @@ interface MusicBoxDao {
         return previousIds - links.map { it.trackId }.toSet()
     }
 
+    @Query("SELECT * FROM missing_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getMissingTracks(playlistId: String): List<MissingTrack>
+
+    @Query("SELECT missing_tracks.*, (SELECT COUNT(*) FROM playlist_tracks WHERE playlist_tracks.playlistId = missing_tracks.playlistId AND playlist_tracks.position < missing_tracks.position) AS songsBefore FROM missing_tracks WHERE missing_tracks.playlistId = :playlistId ORDER BY missing_tracks.position ASC")
+    fun observeGaps(playlistId: String): Flow<List<PlaylistGap>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMissingTracks(tracks: List<MissingTrack>)
+
+    @Query("UPDATE missing_tracks SET chosenId = :trackId WHERE id = :missingId")
+    suspend fun setChosen(missingId: String, trackId: String)
+
+    /** Also remembered for the next synchronizations. */
+    @Transaction
+    suspend fun chooseForMissing(missing: MissingTrack, trackId: String) {
+        setChosen(missing.id, trackId)
+        missing.sourceId?.let { replaceSongMatch(SongMatch(it, trackId)) }
+    }
+
+    @Query("SELECT * FROM song_matches WHERE sourceId IN (:sourceIds)")
+    suspend fun getSongMatches(sourceIds: List<String>): List<SongMatch>
+
+    /** Those already known stay as they are. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addSongMatches(matches: List<SongMatch>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceSongMatch(match: SongMatch)
+
+    @Query("DELETE FROM song_matches WHERE sourceId IN (:sourceIds)")
+    suspend fun deleteSongMatches(sourceIds: List<String>)
+
+    @Query("DELETE FROM missing_tracks WHERE playlistId = :playlistId")
+    suspend fun clearMissingTracks(playlistId: String)
+
+    @Query("DELETE FROM missing_tracks WHERE playlistId = :playlistId AND id IN (:ids)")
+    suspend fun removeMissingTracks(playlistId: String, ids: List<String>)
+
+    @Query("DELETE FROM missing_tracks WHERE playlistId = :playlistId AND chosenId IN (:trackIds)")
+    suspend fun removeFilledGaps(playlistId: String, trackIds: List<String>)
+
+    /** Songs and missing ones, in order. */
+    @Transaction
+    suspend fun getPlaylistEntries(playlistId: String): List<PlaylistEntry> =
+        (getMissingTracks(playlistId) + getPlaylistLinks(playlistId)).sortedBy { it.position }
+
+    /** Replaces the content with what [change] makes of it, or leaves it as it is if that is null. */
+    @Transaction
+    suspend fun changePlaylistEntries(playlistId: String, change: (List<PlaylistEntry>) -> List<PlaylistEntry>?) {
+        val entries = change(getPlaylistEntries(playlistId)) ?: return
+        clearPlaylistTracks(playlistId)
+        clearMissingTracks(playlistId)
+        insertPlaylistTracks(entries.filterIsInstance<PlaylistTrack>())
+        insertMissingTracks(entries.filterIsInstance<MissingTrack>())
+    }
+
+    @Transaction
+    suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        linksToAdd(playlistId, getPlaylistEntries(playlistId), trackIds).forEach { addTrackToPlaylist(it) }
+        removeFilledGaps(playlistId, trackIds)
+    }
+
+    /** Returns the content as it was. */
+    @Transaction
+    suspend fun removePlaylistEntries(playlistId: String, ids: List<String>): List<PlaylistEntry> {
+        val before = getPlaylistEntries(playlistId)
+        removePlaylistTracks(playlistId, ids)
+        removeMissingTracks(playlistId, ids)
+        return before
+    }
+
     @Transaction
     suspend fun updateTrack(update: TrackUpdate) {
         getTrack(update.trackId)?.let { saveTrack(update.applyTo(it)) }
@@ -86,14 +157,26 @@ interface MusicBoxDao {
      * or null if the playlist no longer exists.
      */
     @Transaction
-    suspend fun applyPlaylistSync(playlistId: String, links: List<PlaylistTrack>, updates: List<TrackUpdate>): List<String>? {
+    suspend fun applyPlaylistSync(playlistId: String, entries: List<PlaylistEntry>, updates: List<TrackUpdate>): List<String>? {
         if (getPlaylist(playlistId) == null) return null
         updates.forEach { update -> getTrack(update.trackId)?.let { saveTrack(update.applyTo(it)) } }
         // A track deleted by the user while synchronizing cannot be linked.
-        val available = links.filter { getTrack(it.trackId) != null }
-            .mapIndexed { index, link -> link.copy(position = index) }
-        if (available == getPlaylistLinks(playlistId)) return emptyList()
-        return replacePlaylistTracks(playlistId, available)
+        val available = entries.mapNotNull { entry ->
+            when (entry) {
+                is PlaylistTrack -> entry.takeIf { getTrack(it.trackId) != null }
+                is MissingTrack -> withMatch(entry)
+            }
+        }.distinctBy { it.entryId }.numbered()
+        if (available == getPlaylistEntries(playlistId)) return emptyList()
+        clearMissingTracks(playlistId)
+        insertMissingTracks(available.filterIsInstance<MissingTrack>())
+        return replacePlaylistTracks(playlistId, available.filterIsInstance<PlaylistTrack>())
+    }
+
+    /** The song that goes in the place of [missing], which the user may have just chosen, or else the place itself. */
+    private suspend fun withMatch(missing: MissingTrack): PlaylistEntry {
+        val trackId = missing.sourceId?.let { getSongMatches(listOf(it)).firstOrNull() }?.trackId ?: return missing
+        return if (getTrack(trackId) != null) PlaylistTrack(missing.playlistId, trackId, 0) else missing.copy(chosenId = trackId)
     }
 
     /** Whether a playlist or the favorites have the track. */
@@ -121,6 +204,75 @@ interface MusicBoxDao {
 
     @Upsert
     suspend fun savePlaylist(playlist: MusicPlaylist)
+
+    @Query("UPDATE playlists SET sourcePlaylistId = NULL, sourceUrl = NULL, lastSyncedAt = NULL WHERE id = :playlistId")
+    suspend fun clearPlaylistSource(playlistId: String)
+
+    @Query("UPDATE playlist_tracks SET listingTitle = NULL, listingArtist = NULL, listingDurationMs = NULL WHERE playlistId = :playlistId")
+    suspend fun clearListings(playlistId: String)
+
+    /** Turns a synchronized playlist into a local one. */
+    @Transaction
+    suspend fun unlinkPlaylist(playlistId: String) {
+        clearPlaylistSource(playlistId)
+        clearListings(playlistId)
+    }
+
+    @Query("SELECT trackId, offsetMs FROM track_lyrics WHERE offsetMs IS NOT NULL")
+    suspend fun getLyricsOffsets(): List<LyricsOffset>
+
+    @Query("SELECT * FROM song_matches")
+    suspend fun getAllSongMatches(): List<SongMatch>
+
+    @Upsert
+    suspend fun restoreSongMatches(matches: List<SongMatch>)
+
+    @Query("SELECT * FROM track_plays")
+    suspend fun getPlays(): List<TrackPlay>
+
+    @Transaction
+    suspend fun libraryContent(): LibraryContent {
+        val playlists = playlistsInOrder()
+        return LibraryContent(
+            tracks = getTracks(),
+            playlists = playlists,
+            entries = playlists.flatMap { getPlaylistEntries(it.id) },
+            lyricsOffsets = getLyricsOffsets().associate { it.trackId to it.offsetMs },
+            plays = getPlays(),
+            matches = getAllSongMatches(),
+        )
+    }
+
+    @Query("DELETE FROM playlists")
+    suspend fun deletePlaylists()
+
+    @Query("UPDATE track_lyrics SET offsetMs = :offsetMs WHERE trackId = :trackId")
+    suspend fun setLyricsOffset(trackId: String, offsetMs: Long?)
+
+    /** Replaces the playlists and the data of the tracks in [content]. The other tracks stay as they are. */
+    @Transaction
+    suspend fun restoreLibrary(content: LibraryContent) {
+        deletePlaylists()
+        content.tracks.forEach { track ->
+            saveTrack(track)
+            val offsetMs = content.lyricsOffsets[track.id]
+            if (getLyrics(track.id) != null) {
+                setLyricsOffset(track.id, offsetMs)
+            } else if (offsetMs != null) {
+                // Never searched: the lyrics found later take the offset.
+                upsertLyrics(TrackLyrics(track.id, synced = null, plain = null, instrumental = false, offsetMs = offsetMs, checkedAt = 0L))
+            }
+        }
+        content.playlists.forEach { savePlaylist(it) }
+        insertPlaylistTracks(content.entries.filterIsInstance<PlaylistTrack>())
+        insertMissingTracks(content.entries.filterIsInstance<MissingTrack>())
+        content.plays.forEach { recordPlay(it.trackId, it.playedAt) }
+        restoreSongMatches(content.matches)
+    }
+
+    /** Sets where the audio of a track is. Returns how many tracks changed: none if it was deleted. */
+    @Query("UPDATE tracks SET filePath = :filePath, mimeType = :mimeType WHERE id = :trackId")
+    suspend fun setAudio(trackId: String, filePath: String, mimeType: String): Int
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: String)

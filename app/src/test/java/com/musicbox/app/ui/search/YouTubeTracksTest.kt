@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.search
 
+import com.musicbox.app.youtube.durationMs
 import com.musicbox.app.youtube.YouTubeResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

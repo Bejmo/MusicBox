@@ -1,5 +1,7 @@
 package com.musicbox.app.ui.tracklist
 
+import com.musicbox.app.data.MissingTrack
+import com.musicbox.app.data.PlaylistGap
 import com.musicbox.app.track
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -37,11 +39,22 @@ class TrackListOrganizerTest {
 
     @Test
     fun `row index counts the group titles`() {
-        val plain = TrackListOrganizer.groups(tracks, TrackGroup.NONE)
-        val grouped = TrackListOrganizer.groups(tracks, TrackGroup.ALBUM)
+        val plain = TrackListOrganizer.rows(TrackListOrganizer.groups(tracks, TrackGroup.NONE))
+        val grouped = TrackListOrganizer.rows(TrackListOrganizer.groups(tracks, TrackGroup.ALBUM))
         assertEquals(1, TrackListOrganizer.rowIndex(plain, "2"))
         assertEquals(1, TrackListOrganizer.rowIndex(grouped, "1"))
         assertEquals(3, TrackListOrganizer.rowIndex(grouped, "2"))
         assertEquals(null, TrackListOrganizer.rowIndex(plain, "missing"))
+    }
+
+    @Test
+    fun `missing songs keep their place only in the order of the playlist`() {
+        val songs = listOf("" to listOf(track("1"), track("2")))
+        val gaps = listOf("a" to 0, "b" to 1, "c" to 1, "d" to 2).map { (id, songsBefore) ->
+            PlaylistGap(MissingTrack(id, "p", id, "", 0L, 0), songsBefore)
+        }
+        assertEquals(listOf("a", "1", "b", "c", "2", "d"), TrackListOrganizer.rows(songs, gaps, gapsInPlace = true).map { it.key })
+        assertEquals(listOf("1", "2", "a", "b", "c", "d"), TrackListOrganizer.rows(songs, gaps).map { it.key })
+        assertEquals(listOf("a", "b", "c", "d"), TrackListOrganizer.rows(emptyList(), gaps, gapsInPlace = true).map { it.key })
     }
 }

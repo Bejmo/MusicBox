@@ -18,9 +18,9 @@ internal fun DeleteTracksDialog(tracks: List<MusicTrack>, onDelete: () -> Unit, 
         text = {
             Text(
                 if (single != null) {
-                    "Se eliminará «${single.title}» de la biblioteca y de las playlists locales. Las playlists de YouTube la recuperarán al sincronizarse."
+                    "Se eliminará «${single.title}» de la biblioteca y de las playlists locales. Las playlists sincronizadas la recuperarán al sincronizarse."
                 } else {
-                    "Se eliminarán ${tracks.size} canciones de la biblioteca y de las playlists locales. Las playlists de YouTube las recuperarán al sincronizarse."
+                    "Se eliminarán ${tracks.size} canciones de la biblioteca y de las playlists locales. Las playlists sincronizadas las recuperarán al sincronizarse."
                 },
             )
         },

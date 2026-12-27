@@ -24,10 +24,13 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `data/` | Room entities (one per file), DAO, migrations, repository, local audio import |
 | `artwork/` | Cover loading, caching, cropping and notification artwork |
 | `youtube/` | Link parsing, audio and playlist resolution; `attestation/` (PoToken), `sabr/` (streaming protocol) |
+| `spotify/` | Spotify playlists: links, reading their public page, choosing the same song on YouTube |
 | `download/` | Download queue, retry, playlist synchronization |
 | `lyrics/` | Lyrics search (YouTube Music, LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
 | `car/` | Android Auto: browsable catalog, search, buttons and covers for the media session |
+| `playlistfile/` | Playlists of other players: M3U8 and XSPF parsing, matching with the library |
+| `backup/` | Backup file: what it has, reading and writing it, restoring |
 | `share/` | The panel that opens when a link is shared from YouTube to MusicBox |
 | `widget/` | Home screen widget: provider, drawing, settings screen |
 | `update/` | Finds, downloads and installs the versions published on GitHub |
@@ -51,6 +54,9 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Title, search and menu of a list | `ui/components/SearchTopBar.kt` |
 | What changes with the phone on its side | whoever calls `isLowAndWide()` (`ui/components/WindowShape.kt`) |
 | Header of a playlist, artist or album | `ui/tracklist/TrackListHeader.kt` |
+| Importing a playlist file | `playlistfile/PlaylistFile.kt` (formats), `playlistfile/LibraryMatcher.kt` (which song is which) |
+| What a backup keeps | `backup/LibraryBackup.kt`; the file, `backup/BackupArchive.kt`; its settings, `ui/settings/BackupSection.kt` |
+| Songs missing from an imported playlist | `data/MissingTrack.kt`, `ui/tracklist/MissingTrackRow.kt`; the panel that looks for them, `ui/search/MissingTrackSheet.kt` |
 | Options of a song | `ui/tracklist/TrackMenuSheet.kt` |
 | Sharing from YouTube | `share/` |
 | Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
@@ -71,7 +77,9 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Download behaviour | `download/` |
 | Download queue: order, duplicates, cancel, retry | `download/DownloadQueue.kt` (pure), run by `download/DownloadManager.kt` |
 | Downloads screen | `ui/downloads/` |
+| Which song is the one of a Spotify playlist | `spotify/SpotifyMatcher.kt`, asked by `download/SpotifySongFinder.kt`; kept in `data/SongMatch.kt` |
 | Updates | `update/UpdateManager.kt`, shown by `ui/settings/UpdateSection.kt` |
+| What is new in each version | `CHANGELOG.md`, under `## NEXT VERSION` until it is published |
 | Publishing a version | `docs/releasing.md`, `.github/workflows/release.yml` |
 
 ## Invariants
@@ -83,5 +91,6 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 - Persisted locations: database `musicbox.db`, preferences `musicbox_player`, audio in `filesDir/music`, custom covers in `filesDir/artwork`.
 - Composables receive state and callbacks, never the repository.
 - Put new logic that does not need Android in plain classes and test it in `app/src/test`.
-- User-facing text is Spanish. Documentation is English.
+- User-facing text is Spanish. Documentation is English, `CHANGELOG.md` included.
+- A change that users notice adds a line to `CHANGELOG.md`.
 - `youtube/attestation/` derives from Metrolist (GPL-3.0): keep the license notices.

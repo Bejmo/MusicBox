@@ -2,6 +2,7 @@ package com.musicbox.app.data
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.musicbox.app.spotify.SpotifyLinks
 
 @Entity(tableName = "playlists")
 data class MusicPlaylist(
@@ -12,4 +13,7 @@ data class MusicPlaylist(
     val sourcePlaylistId: String? = null,
     val sourceUrl: String? = null,
     val lastSyncedAt: Long? = null,
-)
+) {
+    /** The service it is synchronized with; null in the local ones. */
+    val sourceName: String? get() = sourcePlaylistId?.let { if (SpotifyLinks.isSourceId(it)) "Spotify" else "YouTube" }
+}

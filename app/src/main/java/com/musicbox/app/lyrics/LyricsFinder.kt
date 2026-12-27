@@ -40,5 +40,7 @@ internal fun lyricsToSave(trackId: String, stored: TrackLyrics?, found: FoundLyr
         synced = found?.synced,
         plain = stored?.plain,
         instrumental = found != null && found.synced == null,
+        // One restored from a backup waits for its lyrics. That of other lyrics would not suit the new ones.
+        offsetMs = stored?.offsetMs?.takeUnless { stored.found },
     )
 }

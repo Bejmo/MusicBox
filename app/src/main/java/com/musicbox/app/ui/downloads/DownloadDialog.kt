@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.download.DownloadState
+import com.musicbox.app.spotify.SpotifyLinks
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.youtube.YouTubeIds
 
@@ -31,10 +32,12 @@ internal fun DownloadDialog(
 ) {
     val queued = state.queue.active.size
     var url by rememberSaveable { mutableStateOf(initialUrl) }
+    val isSpotifyPlaylist = SpotifyLinks.extractPlaylistId(url) != null
+    val isUnsupported = SpotifyLinks.isSpotify(url) && !isSpotifyPlaylist
     AlertDialog(
         modifier = Modifier.fillMaxWidth(),
         onDismissRequest = onDismiss,
-        title = { Text("Añadir de YouTube") },
+        title = { Text("Añadir de YouTube o Spotify") },
         text = {
             Column {
                 OutlinedTextField(
@@ -43,9 +46,14 @@ internal fun DownloadDialog(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Enlace de vídeo o playlist") },
                     singleLine = true,
+                    isError = isUnsupported,
                 )
                 Text(
-                    "Las playlists públicas y no listadas se sincronizan sin iniciar sesión. Actualizar refleja sus canciones y su orden.",
+                    when {
+                        isUnsupported -> "De Spotify solo se pueden añadir playlists, con su enlace de open.spotify.com."
+                        isSpotifyPlaylist -> "Las canciones se buscan y se descargan de YouTube. Las que no se encuentren quedarán en su sitio para que las elijas. Spotify solo deja ver las 100 primeras."
+                        else -> "Las playlists públicas y no listadas se sincronizan sin iniciar sesión. Actualizar refleja sus canciones y su orden."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.LightGray,
                     modifier = Modifier.padding(top = 8.dp),
@@ -62,11 +70,11 @@ internal fun DownloadDialog(
             }
         },
         confirmButton = {
-            Button(enabled = url.isNotBlank(), onClick = { onDownload(url) }) {
+            Button(enabled = url.isNotBlank() && !isUnsupported, onClick = { onDownload(url) }) {
                 Text(
                     when {
                         queued > 0 -> "Añadir a la cola"
-                        YouTubeIds.extractPlaylistId(url) != null -> "Sincronizar playlist"
+                        isSpotifyPlaylist || YouTubeIds.extractPlaylistId(url) != null -> "Sincronizar playlist"
                         else -> "Descargar canción"
                     },
                 )

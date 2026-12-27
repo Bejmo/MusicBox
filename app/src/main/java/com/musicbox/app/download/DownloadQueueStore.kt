@@ -2,6 +2,7 @@ package com.musicbox.app.download
 
 import android.content.Context
 import androidx.core.content.edit
+import com.musicbox.app.spotify.SpotifyLinks
 import com.musicbox.app.youtube.YouTubeIds
 import org.json.JSONArray
 import org.json.JSONObject
@@ -98,9 +99,16 @@ internal object DownloadQueueJson {
     private fun JSONArray.objects(): List<JSONObject> = List(length(), ::getJSONObject)
 }
 
+/** In place of a link, asks for the audio of the songs of the library that lack it, as if they were a playlist. */
+internal const val PENDING_SONGS = "musicbox:pending-songs"
+
 /** A request for a link. A link with a playlist asks for the playlist. */
 internal fun newDownloadRequest(sourceUrl: String): DownloadRequest {
     val url = sourceUrl.trim()
+    if (url == PENDING_SONGS) return DownloadRequest(id = url, sourceUrl = url, isPlaylist = true, title = "Canciones de la copia")
+    SpotifyLinks.extractPlaylistId(url)?.let {
+        return DownloadRequest(id = SpotifyLinks.sourceId(it), sourceUrl = SpotifyLinks.playlistUrl(it), isPlaylist = true)
+    }
     YouTubeIds.extractPlaylistId(url)?.let { return DownloadRequest(id = it, sourceUrl = url, isPlaylist = true) }
     val videoId = YouTubeIds.extractVideoId(url)
     return DownloadRequest(

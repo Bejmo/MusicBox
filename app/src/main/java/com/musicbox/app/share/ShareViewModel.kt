@@ -9,6 +9,7 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistSummary
 import com.musicbox.app.data.playlistSummaries
+import com.musicbox.app.spotify.SpotifyPlaylistReader
 import com.musicbox.app.youtube.YouTubeOEmbed
 import com.musicbox.app.youtube.YouTubePreview
 import kotlinx.coroutines.CancellationException
@@ -34,7 +35,7 @@ internal sealed interface ShareTarget {
 
 internal data class ShareState(
     val link: SharedLink?,
-    /** What YouTube says of the link, or what came with it while that is not known. */
+    /** What YouTube or Spotify say of the link, or what came with it while that is not known. */
     val title: String,
     val author: String = "",
     val coverId: String? = null,
@@ -61,6 +62,7 @@ internal data class ShareState(
 internal class ShareViewModel(private val container: AppContainer, text: String, subject: String) : ViewModel() {
     private val repository = container.repository
     private val youTube = YouTubeOEmbed()
+    private val spotify = SpotifyPlaylistReader()
     private val mutableState = MutableStateFlow(initialState(SharedLink.parse(text), subject))
     val state = mutableState.asStateFlow()
 
@@ -129,7 +131,7 @@ internal class ShareViewModel(private val container: AppContainer, text: String,
         viewModelScope.launch {
             // Without a connection the sheet still works, with less to show.
             val preview: YouTubePreview? = try {
-                youTube.preview(url)
+                asked.link?.spotifyPlaylistId?.let { YouTubePreview(spotify.title(it), "", null) } ?: youTube.preview(url)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

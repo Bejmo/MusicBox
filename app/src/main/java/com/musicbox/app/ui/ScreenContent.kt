@@ -9,10 +9,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import com.musicbox.app.data.CollectionKind
+import com.musicbox.app.data.MissingTrack
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.data.TrackCollections
@@ -30,8 +34,12 @@ import com.musicbox.app.ui.library.PlaylistsActions
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
+import com.musicbox.app.ui.search.MissingTrackActions
+import com.musicbox.app.ui.search.MissingTrackSheet
 import com.musicbox.app.ui.search.SearchView
 import com.musicbox.app.ui.search.YouTubeSearchActions
+import com.musicbox.app.ui.settings.BackupActions
+import com.musicbox.app.ui.settings.BackupUiState
 import com.musicbox.app.ui.settings.SettingsView
 import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
@@ -39,6 +47,7 @@ import com.musicbox.app.ui.tracklist.TrackListActions
 import com.musicbox.app.ui.tracklist.TrackListMode
 import com.musicbox.app.ui.tracklist.TrackMenuActions
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** What can be done with a song that is played from YouTube. Whatever needs it in the library downloads it first. */
 internal fun streamedMenuActions(
@@ -76,6 +85,8 @@ internal fun streamedMenuActions(
 @Composable
 internal fun ScreenContent(
     screen: Destination,
+    /** Whether it is the open one, and not one that leaves or is seen under it while swiping back. */
+    current: Boolean,
     viewModel: MusicBoxViewModel,
     state: MusicBoxUiState,
     playback: PlaybackState,
@@ -87,7 +98,7 @@ internal fun ScreenContent(
     footer: @Composable () -> Unit,
 ) {
     val player = viewModel.player
-    val destination = state.navigation.destination
+    val active = current && state.navigation.destination == screen
     val currentTrackId = playback.track?.id
     val summaries by viewModel.playlistSummaries.collectAsState()
     val favoriteIds = remember(state.favorites) { state.favorites.mapTo(HashSet()) { it.id } }
@@ -135,6 +146,7 @@ internal fun ScreenContent(
             // The download runs with or without the permission; it only decides if the progress is shown.
             val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
             SearchView(
+                current = current,
                 tracks = state.tracks,
                 playlists = state.playlists,
                 youTube = youTube,
@@ -172,7 +184,7 @@ internal fun ScreenContent(
             playlists = state.playlists,
             summaries = summaries,
             favoritesCount = state.favorites.size,
-            screenActive = destination == screen,
+            screenActive = active,
             playlistsActions = PlaylistsActions(
                 openFavorites = viewModel::openFavorites,
                 open = viewModel::openPlaylist,
@@ -190,7 +202,7 @@ internal fun ScreenContent(
             TrackList(
                 title = "Biblioteca",
                 mode = TrackListMode.LIBRARY,
-                screenActive = destination == screen,
+                screenActive = active,
                 tracks = state.tracks,
                 currentTrackId = currentTrackId,
                 isPlaying = playback.isPlaying,
@@ -214,7 +226,7 @@ internal fun ScreenContent(
         Destination.FAVORITES -> TrackList(
             title = "Favoritos",
             mode = TrackListMode.FAVORITES,
-            screenActive = destination == screen,
+            screenActive = active,
             tracks = state.favorites,
             currentTrackId = currentTrackId,
             isPlaying = playback.isPlaying,
@@ -235,6 +247,8 @@ internal fun ScreenContent(
             }
             val playlistTracks by remember(playlist.id) { viewModel.playlistTracks(playlist.id) }
                 .collectAsState(initial = emptyList())
+            val gaps by remember(playlist.id) { viewModel.playlistGaps(playlist.id) }.collectAsState(initial = emptyList())
+            var searched by remember(playlist.id) { mutableStateOf<MissingTrack?>(null) }
             val request = playlist.sourcePlaylistId?.let { downloads.queue[it] }?.takeIf { it.isActive }
             val refreshing = request?.status == RequestStatus.RUNNING
             // Keyed by playlist only: a refresh keeps scroll, search and selection.
@@ -242,9 +256,12 @@ internal fun ScreenContent(
                 TrackList(
                     title = playlist.name,
                     emptyText = if (playlist.sourcePlaylistId == null) "Añade canciones con el botón +" else "Actualiza la playlist para descargar sus canciones",
-                    mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.YOUTUBE_PLAYLIST,
-                    screenActive = destination == screen,
+                    mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.SYNCED_PLAYLIST,
+                    sourceName = playlist.sourceName,
+                    screenActive = active,
                     tracks = playlistTracks,
+                    gaps = gaps,
+                    downloads = downloads.queue,
                     currentTrackId = currentTrackId,
                     isPlaying = playback.isPlaying,
                     favoriteIds = favoriteIds,
@@ -257,10 +274,14 @@ internal fun ScreenContent(
                         refreshPlaylist = { viewModel.download(playlist.sourceUrl.orEmpty(), inPlace = true) },
                         refreshMetadata = { viewModel.showDialog(AppDialog.RefreshMetadata(playlist)) },
                         refreshMessageShown = viewModel::consumeRefreshNotice,
+                        unlinkPlaylist = { viewModel.showDialog(AppDialog.UnlinkPlaylist(playlist)) },
                         renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(playlist)) },
                         deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(playlist)) },
-                        moveTrack = { track, steps -> viewModel.moveTrack(playlist.id, track.id, steps) },
+                        moveEntry = { entryId, steps -> viewModel.movePlaylistEntry(playlist.id, entryId, steps) },
                         removeFromPlaylist = { viewModel.removeFromPlaylist(it, playlist.id) },
+                        findMissing = { searched = it },
+                        removeMissing = viewModel::removeMissing,
+                        cancelDownload = viewModel::removeDownload,
                     ),
                     bottomPlayer = footer,
                     isRefreshing = refreshing && request.work.isEmpty(),
@@ -275,6 +296,32 @@ internal fun ScreenContent(
                         ?.takeIf { it.sourcePlaylistId == playlist.sourcePlaylistId }?.message.orEmpty(),
                 )
             }
+            // The download runs with or without the permission; it only decides if the progress is shown.
+            val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            searched?.let { missing ->
+                val youTube by viewModel.missingSearcher.state.collectAsState()
+                MissingTrackSheet(
+                    missing = missing,
+                    tracks = state.tracks,
+                    youTube = youTube,
+                    downloads = downloads.queue,
+                    actions = MissingTrackActions(
+                        search = viewModel.missingSearcher::search,
+                        loadMore = viewModel.missingSearcher::loadMore,
+                        use = {
+                            viewModel.fillGap(missing, it)
+                            searched = null
+                        },
+                        download = {
+                            if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            viewModel.downloadForGap(missing, it)
+                            searched = null
+                        },
+                        cancel = { viewModel.removeDownload(it.id) },
+                    ),
+                    onDismiss = { searched = null },
+                )
+            }
         }
         Destination.COLLECTION -> {
             val collection = state.navigation.selectedCollection
@@ -287,7 +334,7 @@ internal fun ScreenContent(
                 TrackList(
                     title = collection.name,
                     mode = TrackListMode.COLLECTION,
-                    screenActive = destination == screen,
+                    screenActive = active,
                     tracks = collectionTracks,
                     currentTrackId = currentTrackId,
                     isPlaying = playback.isPlaying,
@@ -321,6 +368,18 @@ internal fun ScreenContent(
             val defaultLibraryTab by viewModel.defaultLibraryTab.collectAsState()
             val lyricsOffset by viewModel.lyricsOffset.collectAsState()
             val updateState by viewModel.updateState.collectAsState()
+            val backupWork by viewModel.backupWork.collectAsState()
+            val importedAudio by viewModel.importedAudio.collectAsState()
+            val songsWithoutAudio by viewModel.songsWithoutAudio.collectAsState()
+            // Saved: the app may be closed while the place is chosen.
+            var includeAudio by rememberSaveable { mutableStateOf(false) }
+            val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+                if (uri != null) viewModel.exportBackup(uri, includeAudio)
+            }
+            // The type of the file changes from one phone to another, so any can be picked.
+            val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) viewModel.openBackup(uri)
+            }
             SettingsView(
                 defaultLibraryTab,
                 onDefaultLibraryTab = viewModel::setDefaultLibraryTab,
@@ -331,6 +390,15 @@ internal fun ScreenContent(
                     check = viewModel::checkUpdates,
                     download = viewModel::downloadUpdate,
                     install = viewModel::installUpdate,
+                ),
+                backup = BackupUiState(backupWork, importedAudio, songsWithoutAudio),
+                backupActions = BackupActions(
+                    export = {
+                        includeAudio = it
+                        exportBackup.launch("MusicBox ${LocalDate.now()}.zip")
+                    },
+                    restore = { openBackup.launch(arrayOf("*/*")) },
+                    downloadSongs = viewModel::downloadPendingSongs,
                 ),
             )
         }

@@ -144,6 +144,24 @@ private val MIGRATION_14_15 =
         }
     }
 
+private val MIGRATION_15_16 =
+    object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS missing_tracks (id TEXT NOT NULL, playlistId TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, durationMs INTEGER NOT NULL, position INTEGER NOT NULL, chosenId TEXT, PRIMARY KEY(id), FOREIGN KEY(playlistId) REFERENCES playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_missing_tracks_playlistId ON missing_tracks (playlistId)")
+        }
+    }
+
+private val MIGRATION_16_17 =
+    object : Migration(16, 17) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE missing_tracks ADD COLUMN sourceId TEXT")
+            db.execSQL("CREATE TABLE IF NOT EXISTS song_matches (sourceId TEXT NOT NULL, trackId TEXT NOT NULL, PRIMARY KEY(sourceId))")
+        }
+    }
+
 internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -159,4 +177,6 @@ internal val DatabaseMigrations: Array<Migration> = arrayOf(
     MIGRATION_12_13,
     MIGRATION_13_14,
     MIGRATION_14_15,
+    MIGRATION_15_16,
+    MIGRATION_16_17,
 )

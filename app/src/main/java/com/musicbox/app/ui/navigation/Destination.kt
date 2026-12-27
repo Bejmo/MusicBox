@@ -19,6 +19,10 @@ data class CollectionRef(val kind: CollectionKind, val name: String)
 internal val Destination.isInLibrary: Boolean
     get() = this == Destination.LIBRARY || this == Destination.FAVORITES || this == Destination.PLAYLIST || this == Destination.COLLECTION
 
+/** Screens with the back button at the top left. */
+internal val Destination.hasBackButton: Boolean
+    get() = this == Destination.SETTINGS || isInLibrary && this != Destination.LIBRARY
+
 /** Title of the screens that do not draw their own bar; null for the others. */
 internal fun screenTitle(destination: Destination): String? = when (destination) {
     Destination.QUEUE -> "Cola"

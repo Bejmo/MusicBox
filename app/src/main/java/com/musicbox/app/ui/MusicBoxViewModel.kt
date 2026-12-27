@@ -1,17 +1,25 @@
 package com.musicbox.app.ui
 
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.musicbox.app.AppContainer
+import com.musicbox.app.backup.ImportedAudio
+import com.musicbox.app.backup.LibraryBackup
 import com.musicbox.app.data.CollectionKind
+import com.musicbox.app.data.MissingTrack
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
+import com.musicbox.app.data.PlaylistGap
+import com.musicbox.app.data.PlaylistTrack
+import com.musicbox.app.data.entryId
 import com.musicbox.app.data.playlistSummaries
 import com.musicbox.app.lyrics.LyricsState
+import com.musicbox.app.playlistfile.LibraryMatcher
 import com.musicbox.app.ui.navigation.CollectionRef
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.navigation.LibraryTab
@@ -19,6 +27,7 @@ import com.musicbox.app.ui.navigation.NavigationState
 import com.musicbox.app.ui.navigation.Place
 import com.musicbox.app.ui.search.YouTubeSearcher
 import com.musicbox.app.ui.search.toStreamedTrack
+import com.musicbox.app.ui.settings.BackupWork
 import com.musicbox.app.youtube.YouTubeResult
 import com.musicbox.app.youtube.YouTubeSearch
 import java.util.UUID
@@ -47,6 +56,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** The dialog on screen, if any. */
 sealed interface AppDialog {
@@ -57,10 +67,12 @@ sealed interface AppDialog {
     data class AddTracks(val playlist: MusicPlaylist) : AppDialog
     data class RenamePlaylist(val playlist: MusicPlaylist) : AppDialog
     data class DeletePlaylist(val playlist: MusicPlaylist) : AppDialog
+    data class UnlinkPlaylist(val playlist: MusicPlaylist) : AppDialog
     data class DeleteTrack(val track: MusicTrack) : AppDialog
     data class EditTrack(val track: MusicTrack) : AppDialog
     data class RefreshMetadata(val playlist: MusicPlaylist) : AppDialog
     data object RefreshLibraryMetadata : AppDialog
+    data class RestoreBackup(val source: Uri, val backup: LibraryBackup) : AppDialog
 }
 
 /** A removal that can still be taken back. */
@@ -83,6 +95,7 @@ data class MusicBoxUiState(
 class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val repository = container.repository
     private val importer = container.importer
+    private val playlistFiles = container.playlistFiles
     private val downloadManager = container.downloads
     private val librarySettings = container.librarySettings
     private val lyricsService = container.lyrics
@@ -90,6 +103,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val updateManager = container.updates
     private val playlistService = container.playlistService
     private val metadataRefresher = container.metadataRefresher
+    private val backups = container.backups
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
@@ -120,6 +134,9 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     internal val youTubeSearcher = YouTubeSearcher(YouTubeSearch(), viewModelScope)
 
+    /** Of the songs missing from a playlist, apart so that the search screen keeps its results. */
+    internal val missingSearcher = YouTubeSearcher(YouTubeSearch(), viewModelScope)
+
     private val mutableOpeningId = MutableStateFlow<String?>(null)
 
     /** The YouTube playlist whose songs are being read, to play them. */
@@ -127,7 +144,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private var openingJob: Job? = null
     private val mutableNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
-    /** What went wrong while playing, to show it for a moment. */
+    /** What went wrong while playing or importing, to show it for a moment. */
     val notices = merge(player.failures, mutableNotices)
 
     val playlistSummaries = combine(repository.tracks, repository.allPlaylistLinks, ::playlistSummaries)
@@ -198,6 +215,79 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun showDialog(dialog: AppDialog) = navigation.update { it.copy(dialog = dialog) }
 
     fun dismissDialog() = navigation.update { it.copy(dialog = null) }
+
+    // --- Backups ---
+
+    private val mutableBackupWork = MutableStateFlow<BackupWork?>(null)
+    val backupWork = mutableBackupWork.asStateFlow()
+
+    val importedAudio = backups.importedAudio.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ImportedAudio())
+
+    /** Songs of a restored backup whose audio is not on the phone. */
+    val songsWithoutAudio = repository.withoutAudio.map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+
+    fun exportBackup(target: Uri, includeAudio: Boolean) = workOnBackup(BackupWork.EXPORTING, "No se ha podido guardar la copia") {
+        backups.export(target, includeAudio)
+        mutableNotices.emit("Copia de seguridad guardada")
+    }
+
+    /** Reads the file and asks before changing anything. */
+    fun openBackup(source: Uri) {
+        viewModelScope.launch {
+            val backup = try {
+                backups.read(source)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("MusicBoxViewModel", "Could not read the backup", error)
+                null
+            }
+            if (backup == null) mutableNotices.emit("Ese archivo no es una copia de MusicBox, o es de una versión más nueva") else showDialog(AppDialog.RestoreBackup(source, backup))
+        }
+    }
+
+    fun restoreBackup(source: Uri, backup: LibraryBackup) {
+        dismissDialog()
+        // A download could change a playlist that is being replaced.
+        if (downloads.value.isDownloading) {
+            mutableNotices.tryEmit("Espera a que terminen las descargas, o ponlas en pausa")
+            return
+        }
+        workOnBackup(BackupWork.RESTORING, "No se ha podido restaurar la copia") {
+            backups.restore(source, backup)
+            val kept = backup.playlists.mapTo(HashSet()) { it.id }
+            navigation.update { state ->
+                val open = state.origins + state.leftInLibrary
+                (open.mapNotNull { it.playlist?.id } + listOfNotNull(state.selectedPlaylist?.id)).filterNot { it in kept }
+                    .fold(state) { cleaned, id -> cleaned.without(id) }
+            }
+            val pending = repository.withoutAudio.first().size
+            if (pending > 0) downloadManager.downloadPendingSongs()
+            val songs = if (pending == 1) "1 canción" else "$pending canciones"
+            mutableNotices.emit(if (pending == 0) "Copia restaurada" else "Copia restaurada. Se descargarán $songs")
+        }
+    }
+
+    fun downloadPendingSongs() {
+        if (downloadManager.downloadPendingSongs()) navigation.update { it.switchTo(Destination.DOWNLOADS) }
+    }
+
+    private fun workOnBackup(work: BackupWork, failure: String, action: suspend () -> Unit) {
+        if (mutableBackupWork.value != null) return
+        mutableBackupWork.value = work
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("MusicBoxViewModel", failure, error)
+                mutableNotices.emit(failure)
+            } finally {
+                mutableBackupWork.value = null
+            }
+        }
+    }
 
     // --- Downloads ---
 
@@ -368,6 +458,53 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun playlistTracks(playlistId: String): Flow<List<MusicTrack>> = repository.tracksInPlaylist(playlistId)
 
+    /** The songs of the playlist that are not in the library. */
+    fun playlistGaps(playlistId: String): Flow<List<PlaylistGap>> = repository.gapsInPlaylist(playlistId)
+
+    /** Makes a playlist with the songs of the library that a file names, keeping the place of the ones it lacks. */
+    fun importPlaylist(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val file = playlistFiles.read(uri)
+                if (file == null) {
+                    mutableNotices.emit("Ese archivo no es una playlist M3U8 o XSPF")
+                    return@launch
+                }
+                val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = file.name)
+                val library = repository.tracks.first()
+                val entries = withContext(Dispatchers.Default) {
+                    val matcher = LibraryMatcher(library)
+                    file.songs.distinct().map { song ->
+                        matcher.find(song)?.let { PlaylistTrack(playlist.id, it.id, 0) }
+                            ?: MissingTrack("missing:${UUID.randomUUID()}", playlist.id, song.title, song.artist, song.durationMs, 0)
+                    }.distinctBy { it.entryId }
+                }
+                repository.importPlaylist(playlist, entries)
+                openPlaylist(playlist)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableNotices.emit("No se ha podido importar la playlist")
+            }
+        }
+    }
+
+    /** Puts a song of the library in the place of a missing one. */
+    fun fillGap(missing: MissingTrack, track: MusicTrack) {
+        viewModelScope.launch {
+            repository.chooseForMissing(missing, track.id)
+            repository.addTracksToPlaylist(missing.playlistId, listOf(track))
+        }
+    }
+
+    /** The same with a song of YouTube, once it is downloaded. */
+    fun downloadForGap(missing: MissingTrack, result: YouTubeResult) {
+        viewModelScope.launch {
+            repository.chooseForMissing(missing, result.id)
+            downloadManager.enqueue(result.url, targetPlaylistId = missing.playlistId)
+        }
+    }
+
     /** Opens the new playlist, unless it is only made to put [tracks] in it. */
     fun createPlaylist(name: String, tracks: List<MusicTrack> = emptyList()) {
         val playlist = MusicPlaylist(id = "local:${UUID.randomUUID()}", name = name.trim())
@@ -380,6 +517,17 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun renamePlaylist(playlist: MusicPlaylist, name: String) {
         viewModelScope.launch { repository.savePlaylist(playlist.copy(name = name.trim())) }
+        dismissDialog()
+    }
+
+    /** Turns a YouTube playlist into a local one, which is no longer synchronized. */
+    fun unlinkPlaylist(playlist: MusicPlaylist) {
+        // What is left of its download would import it again.
+        playlist.sourcePlaylistId?.let(downloadManager::remove)
+        viewModelScope.launch {
+            repository.unlinkPlaylist(playlist.id)
+            mutableNotices.emit("Ahora es una playlist local")
+        }
         dismissDialog()
     }
 
@@ -397,9 +545,10 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         }
     }
 
-    fun moveTrack(playlistId: String, trackId: String, steps: Int) {
+    /** Moves a song, or one that is missing. */
+    fun movePlaylistEntry(playlistId: String, entryId: String, steps: Int) {
         viewModelScope.launch {
-            trackMoves.withLock { repeat(abs(steps)) { repository.movePlaylistTrack(playlistId, trackId, steps.sign) } }
+            trackMoves.withLock { repeat(abs(steps)) { repository.movePlaylistEntry(playlistId, entryId, steps.sign) } }
         }
     }
 
@@ -414,14 +563,18 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         streamed.forEach { downloadManager.enqueue(videoUrl(it.id), targetPlaylistId = playlistId) }
     }
 
-    fun removeFromPlaylist(tracks: List<MusicTrack>, playlistId: String) {
-        if (tracks.isEmpty()) return
+    fun removeFromPlaylist(tracks: List<MusicTrack>, playlistId: String) = removeEntries(tracks.mapTo(HashSet()) { it.id }, playlistId)
+
+    /** Takes out of its playlist a song that is not in the library. */
+    fun removeMissing(missing: MissingTrack) = removeEntries(setOf(missing.id), missing.playlistId)
+
+    private fun removeEntries(ids: Set<String>, playlistId: String) {
+        if (ids.isEmpty()) return
         viewModelScope.launch {
-            val ids = tracks.mapTo(HashSet()) { it.id }
-            val before = trackMoves.withLock { repository.removeTracksFromPlaylist(playlistId, ids.toList()) }
+            val before = trackMoves.withLock { repository.removeFromPlaylist(playlistId, ids) }
             val message = if (ids.size == 1) "Canción quitada de la playlist" else "${ids.size} canciones quitadas de la playlist"
             offerUndo(message) {
-                viewModelScope.launch { trackMoves.withLock { repository.restorePlaylistTracks(playlistId, before, ids) } }
+                viewModelScope.launch { trackMoves.withLock { repository.restoreToPlaylist(playlistId, before, ids) } }
             }
         }
     }

@@ -56,7 +56,7 @@ internal data class TrackRowActions(
 /** Height of a row; dragging to reorder moves one position per row. */
 internal val TRACK_ROW_HEIGHT = 72.dp
 
-private val ROW_SHAPE = RoundedCornerShape(10.dp)
+internal val ROW_SHAPE = RoundedCornerShape(10.dp)
 
 /** One song. Swiping it right adds it to the queue. */
 @Composable

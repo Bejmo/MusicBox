@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.Observer
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -50,17 +51,39 @@ class MusicPlaybackService : MediaSessionService() {
         )
         val session = MediaSession.Builder(this, SessionPlayer(playback))
             .setSessionActivity(openApp)
-            .setCallback(CarSessionCallback(playback, container.repository, container.playRequests, scope))
+            .setCallback(
+                CarSessionCallback(
+                    playback,
+                    container.repository,
+                    container.playRequests,
+                    scope,
+                    close = { closeNotification(playback) },
+                ),
+            )
             .build()
+        session.player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Playing again after closing it: from now on it stays if a song fails, as by default.
+                if (playbackState != Player.STATE_IDLE) {
+                    setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_AFTER_STOP_OR_ERROR)
+                }
+            }
+        })
         mediaSession = session
         carConnection.observeForever(carObserver)
-        scope.launch { showCarButtons(session, playback) }
+        scope.launch { showButtons(session, playback) }
         Log.i(TAG, "Media session ready")
     }
 
-    /** Only in the car: the phone notification shares the session and keeps just its three buttons. */
-    private suspend fun showCarButtons(session: MediaSession, playback: LocalAudioPlayer) {
-        combine(inCar, playback.state) { inCar, state -> if (inCar) CarButtons.forState(state) else emptyList() }
+    /** The notification comes back when something plays again. */
+    private fun closeNotification(playback: LocalAudioPlayer) {
+        playback.stop()
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
+    }
+
+    /** The phone notification shares the session with the car: it only adds the button that closes it. */
+    private suspend fun showButtons(session: MediaSession, playback: LocalAudioPlayer) {
+        combine(inCar, playback.state) { inCar, state -> if (inCar) CarButtons.forState(state) else listOf(CarButtons.close()) }
             .distinctUntilChanged()
             .collect { session.setMediaButtonPreferences(it) }
     }

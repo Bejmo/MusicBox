@@ -147,6 +147,14 @@ class LocalAudioPlayer(
         }
     }
 
+    /** Pauses and releases the engine, keeping the song and its position for the next time play is pressed. */
+    fun stop() {
+        player.pause()
+        audioFocus.abandon()
+        player.stop()
+        persist()
+    }
+
     fun seekTo(positionMs: Long) {
         val current = mutableState.value
         val duration = player.duration.takeIf { it > 0L } ?: current.track?.durationMs ?: 0L
@@ -348,6 +356,7 @@ class LocalAudioPlayer(
                 when (step) {
                     NextStep.Replay -> {
                         player.seekTo(0L)
+                        if (player.playbackState == Player.STATE_IDLE) player.prepare()
                         player.play()
                         mutablePosition.value = 0L
                         mutableState.value = current.copy(isPlaying = true)
@@ -445,7 +454,7 @@ class LocalAudioPlayer(
                 is NextStep.FromSource -> step.item.track
                 NextStep.Replay -> playing
                 NextStep.SleepStop, NextStep.End -> null
-            }?.takeIf { it.isStreamed || File(it.filePath).exists() }
+            }?.takeIf { it.playsFromYouTube || File(it.filePath).exists() }
             if (track == null) {
                 dropPreload()
                 return@launch
@@ -535,7 +544,7 @@ class LocalAudioPlayer(
         // Before publishing the state: the old track must not move on while the new one loads.
         loadPending = true
         dropPreload()
-        mutableState.value = next.copy(track = track, isPlaying = true, isLoading = track.isStreamed)
+        mutableState.value = next.copy(track = track, isPlaying = true, isLoading = track.playsFromYouTube)
         startTrackJob?.cancel()
         startTrackJob = scope.launch {
             serviceConnection.ensureReady()
@@ -598,7 +607,7 @@ class LocalAudioPlayer(
     private fun updateLoading() {
         if (loadPending) return
         val current = mutableState.value
-        val loading = current.track?.isStreamed == true && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+        val loading = current.track?.playsFromYouTube == true && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
         if (loading != current.isLoading) mutableState.value = current.copy(isLoading = loading)
     }
 
@@ -638,7 +647,7 @@ class LocalAudioPlayer(
         // Rewrites the rows so their positions match the restored cursor.
         persist(positionMs = positionMs, includeQueue = true)
         val track = restored.track ?: return
-        if (!File(track.filePath).exists()) return
+        if (!track.playsFromYouTube && !File(track.filePath).exists()) return
         load(track, positionMs)
         player.playWhenReady = false
         loadNotificationArtwork(track)

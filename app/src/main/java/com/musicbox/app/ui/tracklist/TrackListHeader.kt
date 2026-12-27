@@ -63,17 +63,19 @@ internal fun TrackListHeader(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     canPlay: Boolean,
+    sourceName: String? = null,
+    missingCount: Int = 0,
     buttons: @Composable RowScope.() -> Unit,
 ) {
     val duration = remember(tracks) { totalDurationMs(tracks) }
-    val fromYouTube = mode == TrackListMode.YOUTUBE_PLAYLIST
+    val synced = mode == TrackListMode.SYNCED_PLAYLIST
     val low = isLowAndWide()
     val coverSize = if (low) LOW_HEADER_COVER_DP else HEADER_COVER_DP
     val coverContent: @Composable () -> Unit = {
         when {
             cover != null -> Artwork(cover, coverSize, corner = 16.dp)
             mode == TrackListMode.FAVORITES -> IconCover(MusicBoxIcon.Heart, coverSize, highlighted = true)
-            else -> IconCover(if (fromYouTube) MusicBoxIcon.YouTubePlaylist else MusicBoxIcon.Playlist, coverSize)
+            else -> IconCover(if (synced) MusicBoxIcon.YouTubePlaylist else MusicBoxIcon.Playlist, coverSize)
         }
     }
     val details: @Composable () -> Unit = {
@@ -90,12 +92,13 @@ internal fun TrackListHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (fromYouTube) MusicBoxIcon(MusicBoxIcon.YouTubePlaylist, tint = Color.LightGray, size = 16.dp)
+            if (synced) MusicBoxIcon(MusicBoxIcon.YouTubePlaylist, tint = Color.LightGray, size = 16.dp)
             Text(
                 listOfNotNull(
-                    "YouTube".takeIf { fromYouTube },
+                    sourceName,
                     songCount(tracks.size),
                     formatTotalDuration(duration).takeIf { duration > 0L },
+                    (if (missingCount == 1) "falta 1" else "faltan $missingCount").takeIf { missingCount > 0 },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.LightGray,

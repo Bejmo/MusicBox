@@ -32,4 +32,12 @@ class DominantColorTest {
         val dark = 0xFF101820.toInt()
         assertEquals(dark, darkenForText(dark))
     }
+
+    @Test
+    fun almostBlackColorsAreLightenedBetweenTheFloorAndTheCeiling() {
+        for (color in listOf(0xFF000000.toInt(), 0xFF101820.toInt(), 0xFF000040.toInt())) {
+            assertTrue(relativeLuminance(lightenForCover(color)) in MIN_BACKGROUND_LUMINANCE..MAX_BACKGROUND_LUMINANCE)
+        }
+        assertEquals(gray, lightenForCover(gray))
+    }
 }

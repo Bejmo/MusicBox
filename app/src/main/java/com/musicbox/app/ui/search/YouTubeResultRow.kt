@@ -18,18 +18,21 @@ import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.youtube.YouTubeResult
 import kotlin.math.roundToInt
 
-/** What the second line says of a result: how its download goes, or else what it is. */
-internal fun resultSubtitle(result: YouTubeResult, saved: Boolean, request: DownloadRequest?): String {
-    val progress = request?.takeIf { !it.isPlaylist }?.tracks?.firstOrNull()?.progress
-    return when (request?.status) {
+/** How a download goes, in words. */
+internal fun downloadStatus(request: DownloadRequest): String {
+    val progress = request.takeIf { !it.isPlaylist }?.tracks?.firstOrNull()?.progress
+    return when (request.status) {
         RequestStatus.RUNNING -> listOfNotNull("Descargando", progress?.let { "${(it * 100).roundToInt()} %" }).joinToString(" · ")
         RequestStatus.WAITING -> "En la cola de descargas"
         RequestStatus.POSTPONED -> "Descarga pospuesta"
-        RequestStatus.FAILED -> if (result.isPlaylist) "Hay canciones sin descargar" else "No se ha podido descargar"
-        null -> (if (saved) listOf("En tu biblioteca", result.detail) else listOf(result.listType, result.author, result.detail))
-            .filter { it.isNotBlank() }.joinToString(" · ")
+        RequestStatus.FAILED -> if (request.isPlaylist) "Hay canciones sin descargar" else "No se ha podido descargar"
     }
 }
+
+/** What the second line says of a result: how its download goes, or else what it is. */
+internal fun resultSubtitle(result: YouTubeResult, saved: Boolean, request: DownloadRequest?): String = request?.let(::downloadStatus)
+    ?: (if (saved) listOf("En tu biblioteca", result.detail) else listOf(result.listType, result.author, result.detail))
+        .filter { it.isNotBlank() }.joinToString(" · ")
 
 /**
  * A song or list of YouTube, with the button that downloads it or cancels its download.

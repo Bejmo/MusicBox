@@ -88,6 +88,8 @@ internal data class YouTubeSearchActions(
 /** Searches the songs of the whole library, and the music of YouTube to play it or download it. */
 @Composable
 internal fun SearchView(
+    /** The keyboard waits until it is the open screen. */
+    current: Boolean,
     tracks: List<MusicTrack>,
     playlists: List<MusicPlaylist>,
     youTube: YouTubeSearchState,
@@ -123,8 +125,8 @@ internal fun SearchView(
     fun notify(message: String) {
         scope.launch { snackbarHostState.showBriefMessage(message) }
     }
-    LaunchedEffect(Unit) {
-        if (query.isEmpty()) {
+    LaunchedEffect(current) {
+        if (current && query.isEmpty()) {
             withFrameNanos { }
             focusRequester.requestFocus()
             keyboard?.show()
@@ -259,7 +261,7 @@ internal fun SearchView(
 }
 
 @Composable
-private fun SectionTitle(title: String, more: String?, onMore: () -> Unit) {
+internal fun SectionTitle(title: String, more: String?, onMore: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (more != null) TextButton(onClick = onMore) { Text(more) }
@@ -267,4 +269,4 @@ private fun SectionTitle(title: String, more: String?, onMore: () -> Unit) {
 }
 
 @Composable
-private fun Note(text: String) = Text(text, color = Color.Gray, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+internal fun Note(text: String) = Text(text, color = Color.Gray, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

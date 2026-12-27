@@ -25,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -51,7 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaylistGap
 import com.musicbox.app.data.PlaylistSummary
+import com.musicbox.app.download.DownloadQueue
 import com.musicbox.app.ui.components.BRIEF_MESSAGE_MS
 import com.musicbox.app.ui.components.BarButton
 import com.musicbox.app.ui.components.FastScroller
@@ -78,6 +81,9 @@ private const val TITLE_THRESHOLD = 0.6f
 /**
  * The list screen shared by library, favorites, playlists, artists and albums, with search, sort and selection.
  *
+ * @param sourceName the service that a playlist is synchronized with.
+ * @param gaps the songs of the playlist that are not in the library.
+ * @param downloads tells how the ones chosen for the [gaps] go.
  * @param tabs shown under the title of the library.
  * @param onSettings set in the library.
  * @param onBack set in the lists opened from another screen.
@@ -97,6 +103,9 @@ internal fun TrackList(
     playlistSummaries: Map<String, PlaylistSummary>,
     actions: TrackListActions,
     bottomPlayer: @Composable () -> Unit,
+    sourceName: String? = null,
+    gaps: List<PlaylistGap> = emptyList(),
+    downloads: DownloadQueue = DownloadQueue(),
     tabs: (@Composable () -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
@@ -134,6 +143,11 @@ internal fun TrackList(
         TrackListOrganizer.visibleTracks(tracks, state.query, state.sort)
     }
     val groupedTracks = remember(visibleTracks, state.group) { TrackListOrganizer.groups(visibleTracks, state.group) }
+    val onlyMissing = state.onlyMissing && gaps.isNotEmpty()
+    val visibleGaps = remember(gaps, state.query) { TrackListOrganizer.matchingGaps(gaps, state.query) }
+    val rows = remember(groupedTracks, visibleGaps, onlyMissing, state.canDragRows) {
+        TrackListOrganizer.rows(if (onlyMissing) emptyList() else groupedTracks, visibleGaps, gapsInPlace = state.canDragRows)
+    }
 
     // Saved, so that a song that changed while another screen was open is also followed on return.
     var followedTrackId by rememberSaveable { mutableStateOf(currentTrackId) }
@@ -148,7 +162,7 @@ internal fun TrackList(
         val changed = followedTrackId != null
         followedTrackId = currentTrackId
         if (!changed || currentTrackId == null || state.selectionMode || state.reorderMode) return@LaunchedEffect
-        val index = TrackListOrganizer.rowIndex(groupedTracks, currentTrackId) ?: return@LaunchedEffect
+        val index = TrackListOrganizer.rowIndex(rows, currentTrackId) ?: return@LaunchedEffect
         // The controls are the first item.
         listState.center(index + 1, animate)
     }
@@ -215,8 +229,10 @@ internal fun TrackList(
                     onPlay = ::playAll,
                     onShuffle = ::shuffleAll,
                     canPlay = visibleTracks.isNotEmpty(),
+                    sourceName = sourceName,
+                    missingCount = gaps.size,
                 ) {
-                    if (mode == TrackListMode.YOUTUBE_PLAYLIST) {
+                    if (mode == TrackListMode.SYNCED_PLAYLIST) {
                         BarButton(MusicBoxIcon.Refresh, "Actualizar playlist", actions.refreshPlaylist, tint = Color.LightGray, enabled = refreshEnabled)
                     }
                     if (mode == TrackListMode.LOCAL_PLAYLIST) {
@@ -226,7 +242,7 @@ internal fun TrackList(
                             if (state.reorderMode) "Terminar de reordenar" else "Reordenar canciones",
                             onClick = ::toggleReorder,
                             tint = if (state.reorderMode) AppAccent else Color.LightGray,
-                            enabled = tracks.size > 1,
+                            enabled = tracks.size + gaps.size > 1,
                         )
                     }
                     BarButton(MusicBoxIcon.Sort, "Ordenar", onClick = { sortDialog = true }, tint = Color.LightGray, enabled = tracks.isNotEmpty())
@@ -235,8 +251,14 @@ internal fun TrackList(
         } else if (!hasHeader && !state.search.visible) {
             LibraryControls(state.orderLabel, visibleTracks.isNotEmpty(), onSort = { sortDialog = true }, onPlay = ::playAll, onShuffle = ::shuffleAll)
         }
-        if (state.query.isNotBlank() && visibleTracks.isNotEmpty()) {
-            val matches = if (visibleTracks.size == 1) "1 coincidencia" else "${visibleTracks.size} coincidencias"
+        if (gaps.isNotEmpty() && !state.selectionMode && !state.reorderMode) {
+            TextButton(onClick = { state.onlyMissing = !onlyMissing }, Modifier.padding(start = 4.dp)) {
+                Text(if (onlyMissing) "Ver todas las canciones" else "Ver solo las que faltan")
+            }
+        }
+        val matchCount = visibleGaps.size + if (onlyMissing) 0 else visibleTracks.size
+        if (state.query.isNotBlank() && matchCount > 0) {
+            val matches = if (matchCount == 1) "1 coincidencia" else "$matchCount coincidencias"
             Text(matches, color = Color.LightGray, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         if (state.actionMessage.isNotBlank()) {
@@ -250,48 +272,61 @@ internal fun TrackList(
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
                 item(key = "list-controls", contentType = "controls") { Column { controls() } }
-                if (visibleTracks.isEmpty()) {
+                if (rows.isEmpty()) {
                     item(key = "no-songs", contentType = "empty") {
-                        Text(if (tracks.isEmpty()) emptyText else "No hay coincidencias", color = Color.LightGray, modifier = Modifier.padding(16.dp))
+                        Text(if (tracks.isEmpty() && gaps.isEmpty()) emptyText else "No hay coincidencias", color = Color.LightGray, modifier = Modifier.padding(16.dp))
                     }
                 }
-                groupedTracks.forEach { (groupTitle, groupTracks) ->
-                    if (groupTitle.isNotBlank()) {
-                        item(key = "group-$groupTitle", contentType = "group") {
-                            Text(groupTitle, style = MaterialTheme.typography.titleSmall, color = AppAccent, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
-                        }
-                    }
-                    itemsIndexed(groupTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
-                        val reorder = rememberReorderState(track.id)
-                        val showHandle = state.reorderMode && canRemove && state.canDragRows && !state.selectionMode
-                        TrackRow(
-                            track = track,
-                            isCurrent = track.id == currentTrackId,
+                itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
+                    val reorder = rememberReorderState(row.key)
+                    val showHandle = state.reorderMode && canRemove && state.canDragRows && !state.selectionMode
+                    val handle: (@Composable () -> Unit)? = if (!showHandle) null else ({
+                        ReorderHandle(
+                            state = reorder,
+                            listState = listState,
+                            itemKey = row.key,
+                            index = index,
+                            itemCount = rows.size,
+                            stepHeight = TRACK_ROW_HEIGHT,
+                            scrollFraction = 0.5f,
+                            label = "Mantén pulsado y arrastra para reordenar",
+                            onMove = { steps -> actions.moveEntry(row.key, steps) },
+                        )
+                    })
+                    when (row) {
+                        is TrackListRow.GroupTitle ->
+                            Text(row.title, style = MaterialTheme.typography.titleSmall, color = AppAccent, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+                        is TrackListRow.Song -> TrackRow(
+                            track = row.track,
+                            isCurrent = row.track.id == currentTrackId,
                             isPlaying = isPlaying,
                             selectionMode = state.selectionMode,
-                            selected = track.id in selectedIds,
+                            selected = row.track.id in selectedIds,
                             dragging = reorder.isDragging,
-                            actions = rowActions(track),
+                            actions = rowActions(row.track),
                             modifier = Modifier.animateItem().padding(ROW_PADDING),
-                            reorderHandle = if (!showHandle) null else ({
-                                ReorderHandle(
-                                    state = reorder,
-                                    listState = listState,
-                                    itemKey = track.id,
-                                    index = index,
-                                    itemCount = groupTracks.size,
-                                    stepHeight = TRACK_ROW_HEIGHT,
-                                    scrollFraction = 0.5f,
-                                    label = "Mantén pulsado y arrastra para reordenar",
-                                    onMove = { steps -> actions.moveTrack(track, steps) },
-                                )
-                            }),
+                            reorderHandle = handle,
                         )
+                        is TrackListRow.Gap -> {
+                            val missing = row.gap.track
+                            MissingTrackRow(
+                                missing = missing,
+                                request = missing.chosenId?.let { downloads[it] },
+                                enabled = !state.selectionMode && !state.reorderMode,
+                                dragging = reorder.isDragging,
+                                onFind = { actions.findMissing(missing) },
+                                onCancelDownload = { actions.cancelDownload(it.id) },
+                                // Synchronizing would bring it back.
+                                onRemove = if (canRemove) ({ actions.removeMissing(missing) }) else null,
+                                modifier = Modifier.animateItem().padding(ROW_PADDING),
+                                reorderHandle = handle,
+                            )
+                        }
                     }
                 }
             }
         }
-        if (tracks.isNotEmpty()) FastScroller(listState, Modifier.align(Alignment.CenterEnd))
+        if (tracks.isNotEmpty() || gaps.isNotEmpty()) FastScroller(listState, Modifier.align(Alignment.CenterEnd))
     }
 
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
@@ -310,7 +345,7 @@ internal fun TrackList(
             },
             titleAlpha = { titleAlpha },
             tabs = tabs,
-            canSearch = tracks.isNotEmpty(),
+            canSearch = tracks.isNotEmpty() || gaps.isNotEmpty(),
             onBack = onBack,
             onSettings = onSettings,
         ) { close ->
@@ -330,7 +365,7 @@ internal fun TrackList(
         }
         // Registered after the one of the search, so back leaves the selection first.
         BackHandler(enabled = screenActive && state.selectionMode) { state.clearSelection() }
-        if (mode == TrackListMode.YOUTUBE_PLAYLIST) {
+        if (mode == TrackListMode.SYNCED_PLAYLIST) {
             // Not PullToRefreshBox: a pull that cannot start a refresh would leave its indicator stuck.
             val pullState = rememberPullToRefreshState()
             Box(
@@ -440,27 +475,29 @@ private fun TrackListMenu(
     onClose: () -> Unit,
 ) {
     @Composable
-    fun option(label: String, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = {
+    fun option(label: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = {
         onClose()
         action()
     })
-    if (mode == TrackListMode.LIBRARY) option("Importar audio", actions.importAudio)
-    if (mode == TrackListMode.LOCAL_PLAYLIST) option("Añadir canciones", actions.addTracks)
+    if (mode == TrackListMode.LIBRARY) option("Importar audio", action = actions.importAudio)
+    if (mode == TrackListMode.LOCAL_PLAYLIST) option("Añadir canciones", action = actions.addTracks)
     if (hasTracks) {
-        option("Seleccionar canciones", onSelect)
-        option("Ordenar por", onSort)
-        option("Agrupar por", onGroup)
-        if (mode == TrackListMode.LIBRARY && canRefresh) option("Actualizar metadatos", actions.refreshMetadata)
+        option("Seleccionar canciones", action = onSelect)
+        option("Ordenar por", action = onSort)
+        option("Agrupar por", action = onGroup)
+        if (mode == TrackListMode.LIBRARY && canRefresh) option("Actualizar metadatos", action = actions.refreshMetadata)
     }
     when (mode) {
         TrackListMode.LIBRARY, TrackListMode.FAVORITES, TrackListMode.COLLECTION -> Unit
         TrackListMode.LOCAL_PLAYLIST -> {
-            option("Renombrar playlist", actions.renamePlaylist)
-            option("Eliminar playlist", actions.deletePlaylist)
+            option("Renombrar playlist", action = actions.renamePlaylist)
+            option("Eliminar playlist", action = actions.deletePlaylist)
         }
-        TrackListMode.YOUTUBE_PLAYLIST -> {
-            option("Actualizar metadatos", actions.refreshMetadata)
-            option("Quitar playlist de MusicBox", actions.deletePlaylist)
+        TrackListMode.SYNCED_PLAYLIST -> {
+            option("Actualizar metadatos", action = actions.refreshMetadata)
+            // Not while its download goes on changing it.
+            option("Convertir en playlist local", enabled = canRefresh, action = actions.unlinkPlaylist)
+            option("Quitar playlist de MusicBox", action = actions.deletePlaylist)
         }
     }
 }

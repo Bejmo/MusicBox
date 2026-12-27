@@ -76,10 +76,10 @@ object LyricsMatcher {
     private fun secondsApart(query: LyricsQuery, record: LrcLibRecord): Double =
         if (query.durationSeconds <= 0) 0.0 else abs((record.duration ?: 0.0) - query.durationSeconds)
 
-    private fun sameArtist(query: LyricsQuery, other: String): Boolean =
+    internal fun sameArtist(query: LyricsQuery, other: String): Boolean =
         containsWords(other, query.mainArtist) || containsWords(query.artist, other)
 
-    private fun sameTitle(wanted: String, other: String): Boolean {
+    internal fun sameTitle(wanted: String, other: String): Boolean {
         val candidate = cleanTitle(other)
         return versionWords(wanted) == versionWords(candidate) &&
             (containsWords(candidate, wanted) || containsWords(wanted, candidate))
@@ -93,7 +93,7 @@ object LyricsMatcher {
     }
 
     /** Lower case without accents or punctuation. */
-    private fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
+    internal fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
         .lowercase()
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")

@@ -1,12 +1,17 @@
 package com.musicbox.app.download
 
 import android.util.Log
+import com.musicbox.app.data.MissingTrack
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.TrackUpdate
+import com.musicbox.app.data.entryId
 import com.musicbox.app.lyrics.LyricsService
+import com.musicbox.app.spotify.SpotifyLinks
+import com.musicbox.app.spotify.SpotifyPlaylistReader
+import com.musicbox.app.spotify.SpotifySong
 import com.musicbox.app.youtube.DownloadsRefusedException
 import com.musicbox.app.youtube.YouTubeArtists
 import com.musicbox.app.youtube.YouTubeIds
@@ -27,16 +32,35 @@ data class PlaylistSyncResult(
     val changed: Boolean,
     val downloadErrors: Int,
     val metadataErrors: Int,
+    /** Songs of Spotify that were not found on YouTube. */
+    val notFound: Int,
+    /** Songs of Spotify still to be looked for, because Google refused. */
+    val notSearched: Int,
+    /** Songs of the original playlist that Spotify does not show. */
+    val hiddenCount: Int,
 )
 
-/** Current content of a YouTube playlist and which of its songs are not on the device. */
+/**
+ * A place of the original playlist.
+ *
+ * @param item null if it is not known which video it is, which only happens with the songs of Spotify.
+ * @param song only in the playlists of Spotify.
+ */
+class ListedEntry(val item: YouTubePlaylistItem?, val song: SpotifySong? = null)
+
+/** Current content of a playlist and which of its songs are not on the device. */
 class PlaylistListing(
     val title: String,
-    val items: List<YouTubePlaylistItem>,
+    val entries: List<ListedEntry>,
     /** Stored tracks by video ID, whether or not their file exists. */
     val library: Map<String, MusicTrack?>,
     skippedIds: Set<String>,
+    /** Whether the original has songs that could not be read, so those that are not here may still be in it. */
+    val isCut: Boolean = false,
+    val hiddenCount: Int = 0,
+    val notSearched: Int = 0,
 ) {
+    val items: List<YouTubePlaylistItem> = entries.mapNotNull { it.item }.distinctBy { it.videoId }
     val available: List<YouTubePlaylistItem>
     val absent: List<YouTubePlaylistItem>
 
@@ -52,7 +76,7 @@ class PlaylistListing(
 }
 
 /**
- * Mirrors a YouTube playlist touching only what differs: the stored playlist is never emptied,
+ * Mirrors a playlist of YouTube, or one of Spotify with the songs found on YouTube, touching only what differs: the stored playlist is never emptied,
  * and metadata is read only for tracks whose listing changed.
  */
 class YouTubePlaylistSynchronizer(
@@ -62,15 +86,39 @@ class YouTubePlaylistSynchronizer(
     private val network: NetworkMonitor,
     private val lyrics: LyricsService,
     private val artists: YouTubeArtists,
+    private val spotify: SpotifyPlaylistReader,
+    private val spotifySongs: SpotifySongFinder,
 ) {
-    /** Reads the playlist from YouTube without changing anything. */
-    suspend fun read(sourceUrl: String, skippedIds: Set<String> = emptySet()): PlaylistListing {
+    /** The name of a Spotify playlist, without looking for its songs. */
+    suspend fun spotifyTitle(sourceUrl: String): String = SpotifyLinks.extractPlaylistId(sourceUrl)?.let { spotify.title(it) }.orEmpty()
+
+    /** Reads the original playlist without changing the stored one. @param onWork progress of the search for the songs of Spotify. */
+    suspend fun read(sourceUrl: String, skippedIds: Set<String> = emptySet(), onWork: (String) -> Unit = {}): PlaylistListing {
+        SpotifyLinks.extractPlaylistId(sourceUrl)?.let { return readSpotify(it, skippedIds, onWork) }
         val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
         return PlaylistListing(
             title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim(),
-            items = items,
+            entries = items.map { ListedEntry(it) },
             library = items.associate { it.videoId to repository.getTrack(it.videoId) },
             skippedIds = skippedIds,
+        )
+    }
+
+    private suspend fun readSpotify(playlistId: String, skippedIds: Set<String>, onWork: (String) -> Unit): PlaylistListing {
+        val playlist = spotify.read(playlistId)
+        val found = spotifySongs.find(playlist.songs, onWork)
+        val trackIds = found.trackIds
+        return PlaylistListing(
+            title = playlist.title,
+            // Without duration: the one of the audio counts, and it may differ a little.
+            entries = playlist.songs.map { song ->
+                ListedEntry(trackIds[song.uri]?.let { YouTubePlaylistItem(it, song.title, song.artist, 0L) }, song)
+            },
+            library = trackIds.values.associateWith { repository.getTrack(it) },
+            skippedIds = skippedIds,
+            isCut = playlist.isCut,
+            notSearched = found.notSearched,
+            hiddenCount = ((playlist.totalCount ?: 0) - playlist.listedCount).coerceAtLeast(0),
         )
     }
 
@@ -93,16 +141,17 @@ class YouTubePlaylistSynchronizer(
         onTrackFailed: (videoId: String, error: Exception) -> Unit = { _, _ -> },
         onPlaylistReady: (MusicPlaylist) -> Unit = {},
     ): PlaylistSyncResult {
-        val listing = read(sourceUrl, skippedIds)
+        val listing = read(sourceUrl, skippedIds, onWork)
         val title = listing.title
         val items = listing.items
-        val playlistSourceId = YouTubeIds.extractPlaylistId(sourceUrl)
+        val playlistSourceId = SpotifyLinks.extractPlaylistId(sourceUrl)?.let(SpotifyLinks::sourceId)
+            ?: YouTubeIds.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
         val previous = repository.playlistBySourceId(playlistSourceId)
         val playlist = repository.savePlaylist(
             previous?.copy(name = title, sourceUrl = sourceUrl)
                 ?: MusicPlaylist(
-                    id = "youtube:$playlistSourceId",
+                    id = repository.newSyncedPlaylistId(playlistSourceId),
                     name = title,
                     sourcePlaylistId = playlistSourceId,
                     sourceUrl = sourceUrl,
@@ -110,14 +159,20 @@ class YouTubePlaylistSynchronizer(
         )
         onPlaylistReady(playlist)
 
-        val stored = repository.playlistLinks(playlist.id).associateBy { it.trackId }
-        val diff = PlaylistDiff.between(stored.values.toList(), items)
+        fun gap(song: SpotifySong) =
+            MissingTrack("missing:${playlist.id}:${song.uri}", playlist.id, song.title, song.artist, song.durationMs, 0, sourceId = song.uri)
+        val storedEntries = repository.playlistEntries(playlist.id)
+        val stored = storedEntries.filterIsInstance<PlaylistTrack>().associateBy { it.trackId }
+        val listedIds = items.map { it.videoId } + listing.entries.mapNotNull { entry -> entry.song?.let { gap(it).id } }
+        // They go last, as they are not known to have left the original.
+        val unseen = if (listing.isCut) storedEntries.filterNot { it.entryId in listedIds.toSet() } else emptyList()
+        val diff = PlaylistDiff.between(stored.values - unseen.filterIsInstance<PlaylistTrack>().toSet(), items)
         val available = listing.available
         val missing = listing.missing
         onListed(listing)
 
         val changedIds = diff.changed.toSet()
-        val stale = available.filter { allMetadata || it.videoId in changedIds }
+        val stale = available.filter { YouTubeIds.isVideoId(it.videoId) && (allMetadata || it.videoId in changedIds) }
         val updates = fetchUpdates(stale, resetArtwork = allMetadata) { done ->
             onWork("Actualizando metadatos $done de ${stale.size}…")
         }
@@ -135,11 +190,12 @@ class YouTubePlaylistSynchronizer(
         // A stored track stays in place while its file is downloaded again.
         val linked = (available.map { it.videoId } + stored.keys).toMutableSet()
         suspend fun applyStep(changes: List<TrackUpdate> = emptyList()) {
-            val links = items.filter { it.videoId in linked }.map { item ->
+            val entries = listing.entries.mapNotNull { entry ->
+                val item = entry.item?.takeIf { it.videoId in linked } ?: return@mapNotNull entry.song?.let(::gap)
                 stored[item.videoId]?.takeIf { item.videoId in pending && it.listingTitle != null }
                     ?: PlaylistTrack(playlist.id, item.videoId, 0, item.title, item.artist, item.durationMs)
             }
-            check(repository.applyPlaylistSync(playlist.id, links, changes)) { "La playlist se quitó de MusicBox" }
+            check(repository.applyPlaylistSync(playlist.id, entries + unseen, changes)) { "La playlist se quitó de MusicBox" }
         }
         applyStep(updates + albumUpdates)
         if (allMetadata) {
@@ -148,6 +204,12 @@ class YouTubePlaylistSynchronizer(
 
         var downloadErrors = 0
         missing.forEachIndexed { index, item ->
+            val song = listing.entries.firstOrNull { it.item?.videoId == item.videoId }?.song
+            if (song != null && repository.songMatches(listOf(song.uri))[song.uri] != item.videoId) {
+                // The user chose another one for its place meanwhile.
+                onTrackCompleted(item.videoId)
+                return@forEachIndexed
+            }
             onWork("Descargando canción ${index + 1} de ${missing.size}: ${item.title}")
             val track = try {
                 downloadWhenOnline(item, onTrackStatus, onTrackProgress)
@@ -161,7 +223,7 @@ class YouTubePlaylistSynchronizer(
                 onTrackFailed(item.videoId, error)
                 return@forEachIndexed
             }
-            repository.saveTrack(track)
+            repository.saveDownloaded(track)
             linked += track.id
             pending -= track.id
             applyStep()
@@ -174,10 +236,13 @@ class YouTubePlaylistSynchronizer(
         val syncedPlaylist = repository.savePlaylist(current.copy(lastSyncedAt = System.currentTimeMillis()))
         return PlaylistSyncResult(
             playlist = syncedPlaylist,
-            trackCount = linked.count { id -> items.any { it.videoId == id } },
+            trackCount = linked.count { id -> items.any { it.videoId == id } } + unseen.count { it is PlaylistTrack },
             changed = diff.hasChanges || missing.isNotEmpty() || stale.isNotEmpty() || previous?.name != title,
             downloadErrors = downloadErrors,
             metadataErrors = metadataErrors,
+            notFound = (listing.entries.count { it.item == null } - listing.notSearched).coerceAtLeast(0),
+            notSearched = listing.notSearched,
+            hiddenCount = listing.hiddenCount,
         )
     }
 

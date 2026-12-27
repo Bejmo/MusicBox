@@ -43,6 +43,7 @@ import com.musicbox.app.download.DownloadRequest
 import com.musicbox.app.download.DownloadState
 import com.musicbox.app.download.RequestStatus
 import com.musicbox.app.download.formatRemainingTime
+import com.musicbox.app.spotify.SpotifyLinks
 import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.ReorderHandle
@@ -201,7 +202,7 @@ private fun DownloadsHeader(state: DownloadState, actions: DownloadsActions) {
     Button(onClick = actions.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         MusicBoxIcon(MusicBoxIcon.Downloads, tint = AppOnAccent, size = 20.dp)
         Spacer(Modifier.size(8.dp))
-        Text("Añadir de YouTube")
+        Text("Añadir de YouTube o Spotify")
     }
     val outlined = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
     if (active.isNotEmpty()) {
@@ -236,7 +237,13 @@ private fun RequestHeader(
     onRemove: () -> Unit,
     reorderHandle: @Composable () -> Unit,
 ) {
-    val title = request.title.ifBlank { if (request.isPlaylist) "Playlist de YouTube" else "Canción de YouTube" }
+    val title = request.title.ifBlank {
+        when {
+            SpotifyLinks.isSourceId(request.id) -> "Playlist de Spotify"
+            request.isPlaylist -> "Playlist de YouTube"
+            else -> "Canción de YouTube"
+        }
+    }
     val corners = if (expanded) RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp) else RoundedCornerShape(14.dp)
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp).clip(corners).background(AppSurface)

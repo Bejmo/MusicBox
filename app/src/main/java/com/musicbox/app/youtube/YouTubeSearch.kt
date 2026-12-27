@@ -39,6 +39,15 @@ data class YouTubeResult(
 /** @param continuation asks for the next page; null on the last one. */
 data class YouTubeResults(val items: List<YouTubeResult>, val continuation: String?)
 
+/** Google refuses the searches of this connection for a while, after too many of them. */
+class SearchRefusedException : IOException("YouTube ha limitado las búsquedas desde tu conexión. Prueba más tarde")
+
+/** Milliseconds of a text like "5:04" or "1:02:03"; 0 if it is something else. */
+internal fun durationMs(text: String): Long {
+    val parts = text.split(':').map { it.toLongOrNull() ?: return 0L }
+    return if (parts.size < 2) 0L else parts.fold(0L) { total, part -> total * 60 + part } * 1_000L
+}
+
 /** Searches only music, through the private API of the YouTube Music website, without a key. */
 class YouTubeSearch {
     private val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
@@ -65,6 +74,7 @@ class YouTubeSearch {
             .post(body)
             .build()
         client.newCall(request).execute().use { response ->
+            if (response.code == 403 || response.code == 429) throw SearchRefusedException()
             if (!response.isSuccessful) throw IOException("YouTube respondió HTTP ${response.code}")
             parse(response.body.string(), kind)
         }

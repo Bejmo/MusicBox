@@ -19,6 +19,7 @@ import androidx.core.graphics.scale
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.artwork.darkenForText
 import com.musicbox.app.artwork.dominantColor
+import com.musicbox.app.artwork.lightenForCover
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.cachedArtwork
@@ -29,7 +30,7 @@ import kotlinx.coroutines.withContext
 private const val SAMPLE_SIZE = 32
 private val coverColors = LruCache<String, Color>(128)
 
-/** Darkened dominant color of the cover, fading from the previous one when the track changes. */
+/** Dominant color of the cover, neither too light nor black, fading from the previous one when the track changes. */
 @Composable
 internal fun rememberCoverColor(track: MusicTrack): State<Color> {
     val context = LocalContext.current
@@ -72,5 +73,5 @@ private fun colorOf(bitmap: Bitmap): Color? {
     val pixels = IntArray(SAMPLE_SIZE * SAMPLE_SIZE)
     sample.getPixels(pixels, 0, SAMPLE_SIZE, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
     if (sample !== bitmap) sample.recycle()
-    return dominantColor(pixels)?.let { Color(darkenForText(it)) }
+    return dominantColor(pixels)?.let { Color(lightenForCover(darkenForText(it))) }
 }

@@ -57,6 +57,27 @@ class NavigationStateTest {
     }
 
     @Test
+    fun `the library opens as it was left, and pressed again goes to its tabs`() {
+        val left = NavigationState(Destination.LIBRARY).enter(playlist).switchTo(Destination.DOWNLOADS).switchTo(Destination.HOME)
+
+        val returned = left.switchTo(Destination.LIBRARY)
+        assertEquals(Destination.PLAYLIST, returned.destination)
+        assertEquals(playlist.playlist, returned.selectedPlaylist)
+        assertEquals(Destination.LIBRARY, returned.back().destination)
+
+        val tabs = returned.switchTo(Destination.LIBRARY)
+        assertEquals(Destination.LIBRARY, tabs.destination)
+        assertEquals(Destination.LIBRARY, tabs.switchTo(Destination.HOME).switchTo(Destination.LIBRARY).destination)
+    }
+
+    @Test
+    fun `the library does not return to a playlist deleted meanwhile`() {
+        val state = NavigationState(Destination.LIBRARY).enter(playlist).switchTo(Destination.HOME).without("p")
+
+        assertEquals(Destination.LIBRARY, state.switchTo(Destination.LIBRARY).destination)
+    }
+
+    @Test
     fun `the settings return to the tab they were opened from, which stays lit`() {
         val state = NavigationState().switchTo(Destination.DOWNLOADS).enter(Place(Destination.SETTINGS))
 

@@ -1,8 +1,14 @@
 package com.musicbox.app.data
 
+import com.musicbox.app.spotify.SpotifyLinks
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: OrphanTracks) {
     /** What is played without being in the library. */
@@ -24,6 +30,26 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         orphans.remove(track.id)
         dao.saveTrack(track)
         streamed.takeLyrics(track.id)?.let { dao.saveLyrics(it) }
+    }
+
+    /** Saves a song just downloaded. One that was only waiting for its audio, from a backup, keeps the data it has. */
+    suspend fun saveDownloaded(track: MusicTrack) {
+        val stored = dao.getTrack(track.id)
+        val waiting = stored != null && withContext(Dispatchers.IO) { !File(stored.filePath).exists() }
+        saveTrack(if (waiting) stored.copy(filePath = track.filePath, mimeType = track.mimeType) else track)
+    }
+
+    /** Sets the audio of a song that waited for it. Returns false if it was deleted meanwhile. */
+    suspend fun setAudio(trackId: String, file: File, mimeType: String): Boolean = dao.setAudio(trackId, file.absolutePath, mimeType) > 0
+
+    /** The songs from YouTube whose audio is not on the device. */
+    val withoutAudio: Flow<List<MusicTrack>> = tracks.map { all -> all.filter { it.playsFromYouTube } }.flowOn(Dispatchers.IO)
+
+    suspend fun libraryContent(): LibraryContent = dao.libraryContent()
+
+    suspend fun restoreLibrary(content: LibraryContent) {
+        content.tracks.forEach { orphans.remove(it.id) }
+        dao.restoreLibrary(content)
     }
 
     /** Does nothing if the track was deleted meanwhile. */
@@ -55,7 +81,24 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
 
-    suspend fun playlistLinks(playlistId: String): List<PlaylistTrack> = dao.getPlaylistLinks(playlistId)
+    /** ID for a playlist that starts to be synchronized. One that was turned into a local playlist keeps the usual one. */
+    suspend fun newSyncedPlaylistId(sourcePlaylistId: String): String {
+        val id = if (SpotifyLinks.isSourceId(sourcePlaylistId)) sourcePlaylistId else "youtube:$sourcePlaylistId"
+        return if (dao.getPlaylist(id) == null) id else "$id:${UUID.randomUUID()}"
+    }
+
+    /** Turns a synchronized playlist into a local one, with the songs it has. */
+    suspend fun unlinkPlaylist(playlistId: String) = dao.unlinkPlaylist(playlistId)
+
+    suspend fun playlistEntries(playlistId: String): List<PlaylistEntry> = dao.getPlaylistEntries(playlistId)
+
+    /** Track or video IDs by the ID of the song in the other service. */
+    suspend fun songMatches(sourceIds: List<String>): Map<String, String> = dao.getSongMatches(sourceIds).associate { it.sourceId to it.trackId }
+
+    /** Those already known stay as they are. */
+    suspend fun addSongMatches(matches: List<SongMatch>) = dao.addSongMatches(matches)
+
+    suspend fun forgetSongMatches(sourceIds: List<String>) = dao.deleteSongMatches(sourceIds)
 
     /**
      * Sets the content of a synchronized playlist and prunes what left it. Returns false if the
@@ -63,23 +106,29 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
      */
     suspend fun applyPlaylistSync(
         playlistId: String,
-        links: List<PlaylistTrack>,
+        entries: List<PlaylistEntry>,
         updates: List<TrackUpdate> = emptyList(),
     ): Boolean {
-        val removed = dao.applyPlaylistSync(playlistId, links, updates)
-        (removed ?: links.map { it.trackId }).forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
+        val removed = dao.applyPlaylistSync(playlistId, entries, updates)
+        (removed ?: entries.filterIsInstance<PlaylistTrack>().map { it.trackId }).forEach { trackId -> pruneTrackIfUnreferenced(trackId) }
         return removed != null
     }
 
-    suspend fun movePlaylistTrack(playlistId: String, trackId: String, offset: Int) {
-        val links = dao.getPlaylistLinks(playlistId).toMutableList()
-        val from = links.indexOfFirst { it.trackId == trackId }
-        val to = from + offset
-        if (from < 0 || to !in links.indices) return
-        val moved = links.removeAt(from)
-        links.add(to, moved)
-        dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
+    /** Moves a song, or one that is missing. */
+    suspend fun movePlaylistEntry(playlistId: String, entryId: String, offset: Int) =
+        dao.changePlaylistEntries(playlistId) { moveEntry(it, entryId, offset) }
+
+    /** Saves a new local playlist with its songs and the missing ones, in order. */
+    suspend fun importPlaylist(playlist: MusicPlaylist, entries: List<PlaylistEntry>) {
+        entries.forEach { if (it is PlaylistTrack) orphans.remove(it.trackId) }
+        savePlaylist(playlist)
+        dao.changePlaylistEntries(playlist.id) { entries.numbered() }
     }
+
+    fun gapsInPlaylist(playlistId: String): Flow<List<PlaylistGap>> = dao.observeGaps(playlistId)
+
+    /** The song takes the place of the missing one when it is added to the playlist. */
+    suspend fun chooseForMissing(missing: MissingTrack, trackId: String) = dao.chooseForMissing(missing, trackId)
 
     suspend fun movePlaylist(playlistId: String, offset: Int) {
         val ordered = dao.playlistsInOrder().toMutableList()
@@ -95,27 +144,24 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         // It may have been deleted while a song for it was downloading.
         if (dao.getPlaylist(playlistId) == null) return
         tracks.forEach { orphans.remove(it.id) }
-        val links = dao.getPlaylistLinks(playlistId)
-        val existingIds = links.map { it.trackId }.toHashSet()
-        var position = (links.maxOfOrNull { it.position } ?: -1) + 1
-        tracks.distinctBy { it.id }.filterNot { it.id in existingIds }.forEach { track ->
-            dao.addTrackToPlaylist(PlaylistTrack(playlistId, track.id, position++))
-        }
+        dao.addTracksToPlaylist(playlistId, tracks.map { it.id })
     }
 
-    /** Returns the links as they were, so the removal can be undone. Tracks are never pruned here. */
-    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>): List<PlaylistTrack> {
-        val before = dao.getPlaylistLinks(playlistId)
-        if (trackIds.isNotEmpty()) dao.removePlaylistTracks(playlistId, trackIds.distinct())
-        return before
-    }
+    /**
+     * Removes songs or missing ones. Returns the content as it was, so the removal can be undone. Tracks are never
+     * pruned here.
+     */
+    suspend fun removeFromPlaylist(playlistId: String, entryIds: Set<String>): List<PlaylistEntry> =
+        dao.removePlaylistEntries(playlistId, entryIds.toList())
 
-    /** Links removed tracks again at their former places. Tracks deleted meanwhile stay out. */
-    suspend fun restorePlaylistTracks(playlistId: String, before: List<PlaylistTrack>, trackIds: Set<String>) {
+    /** Puts what was removed back at its former places. Tracks deleted meanwhile stay out. */
+    suspend fun restoreToPlaylist(playlistId: String, before: List<PlaylistEntry>, entryIds: Set<String>) {
         if (dao.getPlaylist(playlistId) == null) return
-        val existing = trackIds.filterTo(HashSet()) { dao.getTrack(it) != null }
-        val links = restoreRemoved(dao.getPlaylistLinks(playlistId), before, existing, PlaylistTrack::trackId)
-        dao.replacePlaylistTracks(playlistId, links.mapIndexed { index, link -> link.copy(position = index) })
+        val available = before.filter { it.entryId in entryIds && (it is MissingTrack || dao.getTrack(it.entryId) != null) }
+            .mapTo(HashSet()) { it.entryId }
+        dao.changePlaylistEntries(playlistId) { current ->
+            restoreRemoved(current, before, available, PlaylistEntry::entryId).numbered()
+        }
     }
 
     suspend fun setFavorite(trackId: String, isFavorite: Boolean) {

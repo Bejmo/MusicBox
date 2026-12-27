@@ -6,6 +6,7 @@ import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.lyrics.LyricsService
+import com.musicbox.app.spotify.SpotifyLinks
 import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.DownloadsRefusedException
 import com.musicbox.app.youtube.VideoUnavailableException
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -110,6 +112,9 @@ class DownloadManager(
         resumeUnlessPaused()
         return true
     }
+
+    /** Downloads the songs of the library that lack their audio, after restoring a backup. */
+    fun downloadPendingSongs() = enqueue(PENDING_SONGS)
 
     /** Goes on with what is waiting, if anything, ending the pause of the user. */
     fun resume() {
@@ -222,8 +227,18 @@ class DownloadManager(
     }
 
     private suspend fun readPlaylist(request: DownloadRequest) {
+        if (request.id == PENDING_SONGS) {
+            val songs = pendingSongs(request)
+            if (queue[request.id]?.status == RequestStatus.WAITING) showPendingSongs(request, songs)
+            return
+        }
         repository.playlistBySourceId(request.id)?.let { stored ->
             updateWaiting(request.id) { it.copy(title = stored.name) }
+        }
+        if (SpotifyLinks.isSourceId(request.id)) {
+            // Its songs are only looked for when its turn comes: Google does not allow many searches.
+            val title = queue[request.id]?.title.orEmpty().ifBlank { playlistSynchronizer.spotifyTitle(request.sourceUrl) }
+            return updateWaiting(request.id) { it.copy(title = title, unreadable = true) }
         }
         val listing = playlistSynchronizer.read(request.sourceUrl, request.skippedIds)
         if (queue[request.id]?.status == RequestStatus.WAITING) showListing(request.id, listing)
@@ -243,7 +258,11 @@ class DownloadManager(
     private suspend fun run(request: DownloadRequest) {
         while (true) {
             try {
-                if (request.isPlaylist) syncPlaylist(request) else downloadVideo(request)
+                when {
+                    request.id == PENDING_SONGS -> downloadPendingSongs(request)
+                    request.isPlaylist -> syncPlaylist(request)
+                    else -> downloadVideo(request)
+                }
                 return
             } catch (error: CancellationException) {
                 throw error
@@ -289,11 +308,60 @@ class DownloadManager(
             !result.changed -> "Ya está al día"
             else -> "Playlist actualizada"
         }
+        // Only the playlists of Spotify have them.
+        val gaps = listOfNotNull(
+            "Sin encontrar: ${result.notFound}".takeIf { result.notFound > 0 },
+            "YouTube ha limitado las búsquedas: actualízala más tarde para buscar las ${result.notSearched} restantes".takeIf { result.notSearched > 0 },
+            "Spotify no deja ver las últimas ${result.hiddenCount}".takeIf { result.hiddenCount > 0 },
+        ).joinToString("") { ". $it" }
         val warning = if (errors > 0) " ($errors con error)" else ""
         showMessage(
-            if (result.changed || errors > 0) "${result.playlist.name}: ${result.trackCount} canciones$warning" else notice,
+            (if (result.changed || errors > 0) "${result.playlist.name}: ${result.trackCount} canciones$warning" else notice) + gaps,
         )
-        if (request.inPlace) notifyRefresh(request, notice)
+        if (request.inPlace) notifyRefresh(request, notice + gaps)
+    }
+
+    private suspend fun pendingSongs(request: DownloadRequest): List<MusicTrack> =
+        repository.withoutAudio.first().filterNot { it.id in request.skippedIds }
+
+    private fun showPendingSongs(request: DownloadRequest, songs: List<MusicTrack>) = changeQueue {
+        it.setTracks(request.id, request.title, songs.firstOrNull()?.id, songs.map { song -> DownloadQueueItem(song.id, song.title, song.artist) })
+    }
+
+    /** Only the audio is taken from YouTube: the songs keep the data they have. */
+    private suspend fun downloadPendingSongs(request: DownloadRequest) {
+        val id = request.id
+        val songs = pendingSongs(request)
+        remainingTime.mark(SystemClock.elapsedRealtime())
+        if (queue.running?.id == id) showPendingSongs(request, songs)
+        var downloaded = 0
+        songs.forEach { song ->
+            updateTrack(id, song.id) { it.copy(status = "Preparando audio…") }
+            try {
+                val (audio, file) = trackDownloader.download(
+                    input = song.id,
+                    onResolved = { updateTrack(id, song.id) { it.copy(status = "Descargando…") } },
+                    onRetry = { updateTrack(id, song.id) { it.copy(status = "Renovando acceso…", progress = null) } },
+                    onProgress = { _, done, total -> reportProgress(id, song.id, done, total) },
+                )
+                if (!repository.setAudio(song.id, file, audio.mimeType)) file.delete()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: DownloadsRefusedException) {
+                // The rest would fail too.
+                throw error
+            } catch (error: Exception) {
+                // Without a connection the whole request waits, and starts with what is left.
+                if (!network.isOnline()) throw error
+                markFailed(id, song.id, error)
+                return@forEach
+            }
+            updateTrack(id, song.id) { it.copy(status = "Buscando letra…", progress = null) }
+            lyrics.fetchIfMissing(song.id)
+            complete(song.id)
+            downloaded++
+        }
+        showMessage("Canciones de la copia descargadas: $downloaded")
     }
 
     private suspend fun downloadVideo(request: DownloadRequest) {
@@ -312,7 +380,7 @@ class DownloadManager(
             onRetry = { updateTrack(id, id) { it.copy(status = "Renovando acceso…", progress = null) } },
             onProgress = { _, downloaded, total -> reportProgress(id, id, downloaded, total) },
         )
-        repository.saveTrack(
+        repository.saveDownloaded(
             MusicTrack(
                 id = audio.videoId,
                 title = audio.title,
@@ -353,7 +421,7 @@ class DownloadManager(
     }
 
     private fun showListing(id: String, listing: PlaylistListing) = changeQueue {
-        it.setTracks(id, listing.title, listing.items.firstOrNull()?.videoId, listing.missing.map(::queueItem))
+        it.setTracks(id, listing.title, listing.items.firstOrNull { YouTubeIds.isVideoId(it.videoId) }?.videoId, listing.missing.map(::queueItem))
     }
 
     private fun queueItem(item: YouTubePlaylistItem) = DownloadQueueItem(item.videoId, item.title, item.artist)
