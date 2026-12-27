@@ -67,6 +67,7 @@ internal fun PlaylistsView(
     favoritesCount: Int,
     screenActive: Boolean,
     actions: PlaylistsActions,
+    onSettings: () -> Unit,
     tabs: @Composable () -> Unit,
     footer: @Composable () -> Unit,
 ) {
@@ -103,7 +104,7 @@ internal fun PlaylistsView(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        SearchTopBar("Biblioteca", search, "Buscar playlist", screenActive, tabs = tabs)
+        SearchTopBar("Biblioteca", search, "Buscar playlist", screenActive, tabs = tabs, onSettings = onSettings)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (grid) {
                 PlaylistGrid(visible, summaries, favoritesCount, showFavorites, actions, controls)

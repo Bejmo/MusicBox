@@ -19,7 +19,6 @@ import com.musicbox.app.ui.navigation.NavigationState
 import com.musicbox.app.ui.navigation.Place
 import com.musicbox.app.ui.search.YouTubeSearcher
 import com.musicbox.app.ui.search.toStreamedTrack
-import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.YouTubeResult
 import com.musicbox.app.youtube.YouTubeSearch
 import java.util.UUID
@@ -61,6 +60,7 @@ sealed interface AppDialog {
     data class DeleteTrack(val track: MusicTrack) : AppDialog
     data class EditTrack(val track: MusicTrack) : AppDialog
     data class RefreshMetadata(val playlist: MusicPlaylist) : AppDialog
+    data object RefreshLibraryMetadata : AppDialog
 }
 
 /** A removal that can still be taken back. */
@@ -84,15 +84,18 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val repository = container.repository
     private val importer = container.importer
     private val downloadManager = container.downloads
-    private val downloadSettings = container.downloadSettings
+    private val librarySettings = container.librarySettings
     private val lyricsService = container.lyrics
     private val lyricsSettings = container.lyricsSettings
     private val updateManager = container.updates
     private val playlistService = container.playlistService
+    private val metadataRefresher = container.metadataRefresher
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
-    val downloadFormat = downloadSettings.format
+    val defaultLibraryTab = librarySettings.defaultTab
+    val metadataProgress = metadataRefresher.progress
+    val metadataOutcome = metadataRefresher.outcome
     val updateState = updateManager.state
     val updateNotice = updateManager.notice
     val verseVisible = lyricsSettings.verseVisible
@@ -104,7 +107,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         .flatMapLatest { id -> if (id == null) flowOf(LyricsState()) else lyricsService.observe(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LyricsState())
 
-    private val navigation = MutableStateFlow(NavigationState())
+    private val navigation = MutableStateFlow(NavigationState(libraryTab = librarySettings.defaultTab.value))
     private val playlistMoves = Mutex()
     private val trackMoves = Mutex()
     private val mutablePendingUndo = MutableStateFlow<PendingUndo?>(null)
@@ -154,6 +157,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun openSettings() = navigation.update { it.enter(Place(Destination.SETTINGS)) }
 
+    fun open(place: Place) = navigation.update { it.enter(place) }
+
     fun openFavorites() = navigation.update { it.enter(Place(Destination.FAVORITES)) }
 
     fun openPlaylist(playlist: MusicPlaylist) = navigation.update { it.enter(Place(Destination.PLAYLIST, playlist = playlist)) }
@@ -162,7 +167,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         it.enter(Place(Destination.COLLECTION, collection = CollectionRef(kind, name)))
     }
 
-    fun goBack() = navigation.update { it.back() }
+    fun goBack() = navigation.update { it.back(playerAvailable = playback.value.track != null) }
 
     fun selectLibraryTab(tab: LibraryTab) = navigation.update { it.copy(libraryTab = tab) }
 
@@ -223,6 +228,14 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         dismissDialog()
     }
 
+    /** The same for every song of the library that comes from YouTube. */
+    fun refreshLibraryMetadata() {
+        metadataRefresher.start()
+        dismissDialog()
+    }
+
+    fun consumeMetadataOutcome() = metadataRefresher.consumeOutcome()
+
     fun retryFailedDownloads() = downloadManager.retryFailed()
 
     fun cancelDownloads() = downloadManager.cancelAll()
@@ -244,7 +257,11 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun consumeRefreshNotice() = downloadManager.consumeRefreshNotice()
 
-    fun setDownloadFormat(format: AudioFormat) = downloadSettings.setFormat(format)
+    /** The library also changes to it now, not only the next time the app starts. */
+    fun setDefaultLibraryTab(tab: LibraryTab) {
+        librarySettings.setDefaultTab(tab)
+        selectLibraryTab(tab)
+    }
 
     // --- Playing from YouTube ---
 

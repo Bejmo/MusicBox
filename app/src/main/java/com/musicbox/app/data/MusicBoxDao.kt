@@ -76,6 +76,11 @@ interface MusicBoxDao {
         return previousIds - links.map { it.trackId }.toSet()
     }
 
+    @Transaction
+    suspend fun updateTrack(update: TrackUpdate) {
+        getTrack(update.trackId)?.let { saveTrack(update.applyTo(it)) }
+    }
+
     /**
      * Applies one synchronization step at once. Returns the IDs that left the playlist,
      * or null if the playlist no longer exists.

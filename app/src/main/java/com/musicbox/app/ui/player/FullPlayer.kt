@@ -75,10 +75,11 @@ internal fun FullPlayer(
     queueActions: QueueActions,
     /** Name of the list the song comes from. */
     sourceName: String,
+    /** Opens it; null when it has no screen. */
+    onSource: (() -> Unit)?,
     onArtist: (String) -> Unit,
     onAlbum: (String) -> Unit,
     onMenu: () -> Unit,
-    onTimer: () -> Unit,
 ) {
     val track = playback.track
     if (track == null) {
@@ -141,7 +142,7 @@ internal fun FullPlayer(
                 .padding(bottom = QUEUE_TAB_HEIGHT),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val topBar: @Composable () -> Unit = { PlayerTopBar(sourceName, onClose = { currentOnSettle(false, 0f) }, onMenu = onMenu) }
+            val topBar: @Composable () -> Unit = { PlayerTopBar(sourceName, onSource, onClose = { currentOnSettle(false, 0f) }, onMenu = onMenu) }
             val synced = lyrics.content as? LyricsContent.Synced
             val cover: @Composable (Modifier) -> Unit = { modifier ->
                 BoxWithConstraints(modifier.padding(vertical = 8.dp)) {
@@ -156,7 +157,7 @@ internal fun FullPlayer(
             }
             val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, download, onArtist, onAlbum) }
             val secondary: @Composable () -> Unit = {
-                SecondaryControls(playback, controls, verseAvailable = synced != null, verseVisible, lyricsActions, onTimer)
+                SecondaryControls(playback, controls, verseAvailable = synced != null, verseVisible, lyricsActions)
             }
             if (isLowAndWide()) {
                 // The bar, the cover and the verse on one side, and the rest on the other.

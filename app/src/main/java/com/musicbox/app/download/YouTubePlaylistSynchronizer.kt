@@ -8,6 +8,7 @@ import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.TrackUpdate
 import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.youtube.DownloadsRefusedException
+import com.musicbox.app.youtube.YouTubeArtists
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -60,6 +61,7 @@ class YouTubePlaylistSynchronizer(
     private val repository: MusicLibraryRepository,
     private val network: NetworkMonitor,
     private val lyrics: LyricsService,
+    private val artists: YouTubeArtists,
 ) {
     /** Reads the playlist from YouTube without changing anything. */
     suspend fun read(sourceUrl: String, skippedIds: Set<String> = emptySet()): PlaylistListing {
@@ -264,7 +266,7 @@ class YouTubePlaylistSynchronizer(
         return MusicTrack(
             id = item.videoId,
             title = resolved.title,
-            artist = resolved.artist,
+            artist = artists.find(item.videoId) ?: resolved.artist,
             album = item.album ?: resolved.album.orEmpty(),
             durationMs = item.durationMs.takeIf { it > 0L } ?: resolved.durationMs,
             filePath = file.absolutePath,

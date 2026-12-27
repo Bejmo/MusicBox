@@ -1,67 +1,59 @@
 package com.musicbox.app.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.musicbox.app.ui.theme.AppAccent
+import com.musicbox.app.ui.lyrics.formatSeconds
+import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.update.UpdateState
-import com.musicbox.app.youtube.AudioFormat
 
+/** The settings that are changed in a panel. */
+private enum class SettingsPanel { LIBRARY_TAB, LYRICS_OFFSET }
+
+/** The updates first, and then the settings in groups. Each row shows its value and opens a panel to change it. */
 @Composable
 internal fun SettingsView(
-    downloadFormat: AudioFormat,
-    onDownloadFormat: (AudioFormat) -> Unit,
+    defaultLibraryTab: LibraryTab,
+    onDefaultLibraryTab: (LibraryTab) -> Unit,
     lyricsOffsetMs: Long,
     onLyricsOffset: (Long) -> Unit,
     updateState: UpdateState,
     updateActions: UpdateActions,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Text("Formato de descarga", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Solo afecta a las descargas nuevas. Si un vídeo no ofrece Opus, se guarda en M4A.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.LightGray,
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-        )
-        Column(Modifier.selectableGroup()) {
-            AudioFormat.entries.forEach { format ->
-                val selected = format == downloadFormat
-                Row(
-                    Modifier.fillMaxWidth()
-                        .selectable(selected = selected, role = Role.RadioButton, onClick = { onDownloadFormat(format) })
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = AppAccent))
-                    Text(
-                        when (format) {
-                            AudioFormat.M4A -> "M4A (AAC)"
-                            AudioFormat.OPUS -> "Opus"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(start = 12.dp),
-                    )
-                }
-            }
+    var panel by rememberSaveable { mutableStateOf<SettingsPanel?>(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SettingsCard { UpdateSection(updateState, updateActions, Modifier.padding(16.dp)) }
+        SettingsGroup("Biblioteca") {
+            SettingsRow("Pestaña inicial", defaultLibraryTab.label) { panel = SettingsPanel.LIBRARY_TAB }
         }
-        LyricsOffsetSection(lyricsOffsetMs, onLyricsOffset, Modifier.padding(top = 24.dp))
-        UpdateSection(updateState, updateActions, Modifier.padding(top = 24.dp))
+        SettingsGroup("Letras") {
+            SettingsRow("Desfase", "${formatSeconds(lyricsOffsetMs)} s") { panel = SettingsPanel.LYRICS_OFFSET }
+        }
+    }
+    when (panel) {
+        SettingsPanel.LIBRARY_TAB -> SettingsSheet(onDismiss = { panel = null }) { close ->
+            SettingsOptions(
+                title = "Pestaña inicial",
+                description = "Con la que se abre la Biblioteca al iniciar la app.",
+                options = LibraryTab.entries,
+                current = defaultLibraryTab,
+                label = LibraryTab::label,
+                onSelect = {
+                    onDefaultLibraryTab(it)
+                    close()
+                },
+            )
+        }
+        SettingsPanel.LYRICS_OFFSET -> SettingsSheet(onDismiss = { panel = null }) { LyricsOffsetSection(lyricsOffsetMs, onLyricsOffset) }
+        null -> Unit
     }
 }

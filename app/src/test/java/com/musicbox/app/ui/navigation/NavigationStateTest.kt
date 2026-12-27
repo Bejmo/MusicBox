@@ -30,14 +30,18 @@ class NavigationStateTest {
     }
 
     @Test
-    fun `opening the artist from the player returns to the screen under it`() {
+    fun `opening the artist from the player returns to the player, over the same screen`() {
         val state = NavigationState().enter(playlist)
             .copy(destination = Destination.PLAYER, destinationBeforePlayer = Destination.PLAYLIST, playerQueueVisible = true)
             .enter(artist)
 
         assertEquals(Destination.COLLECTION, state.destination)
         assertEquals(false, state.playerQueueVisible)
-        assertEquals(Destination.PLAYLIST, state.back().destination)
+        val back = state.back()
+        assertEquals(Destination.PLAYER, back.destination)
+        assertEquals(Destination.PLAYLIST, back.backgroundDestination)
+        assertEquals(playlist.playlist, back.selectedPlaylist)
+        assertEquals(Destination.PLAYLIST, state.back(playerAvailable = false).destination)
     }
 
     @Test
@@ -50,6 +54,14 @@ class NavigationStateTest {
     @Test
     fun `the bottom bar forgets the history`() {
         assertTrue(NavigationState().enter(playlist).switchTo(Destination.DOWNLOADS).origins.isEmpty())
+    }
+
+    @Test
+    fun `the settings return to the tab they were opened from, which stays lit`() {
+        val state = NavigationState().switchTo(Destination.DOWNLOADS).enter(Place(Destination.SETTINGS))
+
+        assertEquals(Destination.DOWNLOADS, state.barDestination)
+        assertEquals(Destination.DOWNLOADS, state.back().destination)
     }
 
     @Test

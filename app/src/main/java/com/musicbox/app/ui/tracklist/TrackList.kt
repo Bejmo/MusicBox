@@ -79,6 +79,7 @@ private const val TITLE_THRESHOLD = 0.6f
  * The list screen shared by library, favorites, playlists, artists and albums, with search, sort and selection.
  *
  * @param tabs shown under the title of the library.
+ * @param onSettings set in the library.
  * @param onBack set in the lists opened from another screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +98,7 @@ internal fun TrackList(
     actions: TrackListActions,
     bottomPlayer: @Composable () -> Unit,
     tabs: (@Composable () -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     isRefreshing: Boolean = false,
     refreshEnabled: Boolean = true,
@@ -310,10 +312,12 @@ internal fun TrackList(
             tabs = tabs,
             canSearch = tracks.isNotEmpty(),
             onBack = onBack,
+            onSettings = onSettings,
         ) { close ->
             TrackListMenu(
                 mode = mode,
                 hasTracks = tracks.isNotEmpty(),
+                canRefresh = refreshEnabled,
                 actions = actions,
                 onSelect = {
                     state.clearSelection()
@@ -428,6 +432,7 @@ internal fun TrackList(
 private fun TrackListMenu(
     mode: TrackListMode,
     hasTracks: Boolean,
+    canRefresh: Boolean,
     actions: TrackListActions,
     onSelect: () -> Unit,
     onSort: () -> Unit,
@@ -445,6 +450,7 @@ private fun TrackListMenu(
         option("Seleccionar canciones", onSelect)
         option("Ordenar por", onSort)
         option("Agrupar por", onGroup)
+        if (mode == TrackListMode.LIBRARY && canRefresh) option("Actualizar metadatos", actions.refreshMetadata)
     }
     when (mode) {
         TrackListMode.LIBRARY, TrackListMode.FAVORITES, TrackListMode.COLLECTION -> Unit

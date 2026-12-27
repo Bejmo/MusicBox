@@ -64,6 +64,7 @@ internal class SearchState {
  * @param active whether the screen is in front, so that Back closes its search.
  * @param tabs go below, or in place of the title where height is short.
  * @param onBack shows the back button.
+ * @param onSettings shows the settings button, in the corner.
  * @param menu options of the "more" button, hidden when null. They call what they are given to close it.
  */
 @Composable
@@ -77,6 +78,7 @@ internal fun SearchTopBar(
     tabs: (@Composable () -> Unit)? = null,
     canSearch: Boolean = true,
     onBack: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -121,6 +123,7 @@ internal fun SearchTopBar(
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
         }
+        if (onSettings != null) BarButton(MusicBoxIcon.Settings, "Ajustes", onSettings)
     }
     if (tabs != null && !tabsAsTitle) tabs()
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -51,7 +52,6 @@ import com.musicbox.app.data.ArtistNames
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.PlaybackState
 import com.musicbox.app.player.RepeatMode
-import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.BarButton
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.formatDuration
@@ -68,14 +68,33 @@ private const val TEXT_SCALE = 1.16f
 
 private fun TextStyle.enlarged() = copy(fontSize = fontSize * TEXT_SCALE, lineHeight = lineHeight * TEXT_SCALE)
 
-/** Closes the player, tells what list is playing and opens the options of the song. */
+/**
+ * Closes the player, tells what list is playing and opens the options of the song.
+ *
+ * @param onSource opens that list; null when it has no screen.
+ */
 @Composable
-internal fun PlayerTopBar(sourceName: String, onClose: () -> Unit, onMenu: () -> Unit) {
+internal fun PlayerTopBar(sourceName: String, onSource: (() -> Unit)?, onClose: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         BarButton(MusicBoxIcon.Expand, "Cerrar el reproductor", onClose)
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                .then(if (onSource == null) Modifier else Modifier.clickable(onClickLabel = "Abrir", role = Role.Button, onClick = onSource))
+                .heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text("Reproduciendo desde", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
-            Text(sourceName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sourceName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (onSource != null) MusicBoxIcon(MusicBoxIcon.Forward, tint = Color.LightGray, size = 14.dp)
+            }
         }
         BarButton(MusicBoxIcon.More, "Opciones de la canción", onMenu)
     }
@@ -221,7 +240,7 @@ internal fun PlaybackControls(playback: PlaybackState, actions: PlayerActions, p
 
 /**
  * Shuffle and repeat sit at opposite ends of the row below the transport buttons, away from them, so they are not
- * tapped by accident. Between them, the two ways of seeing the lyrics and the sleep timer.
+ * tapped by accident. Between them, the two ways of seeing the lyrics.
  */
 @Composable
 internal fun SecondaryControls(
@@ -230,7 +249,6 @@ internal fun SecondaryControls(
     verseAvailable: Boolean,
     verseVisible: Boolean,
     lyricsActions: LyricsActions,
-    onTimer: () -> Unit,
 ) {
     val repeatMode = playback.repeatMode
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -252,8 +270,6 @@ internal fun SecondaryControls(
             onClick = lyricsActions.toggleVerse,
         )
         ToggleButton(MusicBoxIcon.Lyrics, "Ver la letra a pantalla completa", active = false, onClick = lyricsActions.open)
-        val timerActive = playback.sleepTimerMode != SleepTimerMode.OFF
-        ToggleButton(MusicBoxIcon.Timer, if (timerActive) "Temporizador activado" else "Temporizador", active = timerActive, onClick = onTimer)
         ToggleButton(
             icon = if (repeatMode == RepeatMode.ONE) MusicBoxIcon.RepeatOne else MusicBoxIcon.Repeat,
             label = when (repeatMode) {

@@ -28,7 +28,7 @@ data class YouTubePlaylistPage(
     val continuation: String?,
 )
 
-class YouTubePlaylistService {
+class YouTubePlaylistService(private val artists: YouTubeArtists) {
     // La versión de cliente web que publica la propia página de la última playlist leída.
     @Volatile private var webClientVersion: String? = null
 
@@ -82,10 +82,11 @@ class YouTubePlaylistService {
     }
 
     // Solo metadatos: sin atestación la respuesta no trae audio, pero sí los datos del vídeo.
+    // Falla si no se pueden leer los artistas, para no cambiar los guardados por el canal.
     suspend fun fetchMetadata(videoId: String): YouTubePlaylistItem = withContext(Dispatchers.IO) {
         val clientContext = JSONObject()
             .put("clientName", "WEB")
-            .put("clientVersion", checkNotNull(webClientVersion) { "Lee antes la playlist" })
+            .put("clientVersion", webClientVersion ?: DEFAULT_CLIENT_VERSION)
             .put("hl", "en")
             .put("gl", "US")
         val body = JSONObject()
@@ -110,7 +111,7 @@ class YouTubePlaylistService {
             YouTubePlaylistItem(
                 videoId = videoId,
                 title = details.optString("title"),
-                artist = details.optString("author").removeSuffix(" - Topic").ifBlank { UNKNOWN_ARTIST },
+                artist = artists.read(videoId) ?: details.optString("author").removeSuffix(" - Topic").ifBlank { UNKNOWN_ARTIST },
                 durationMs = details.optString("lengthSeconds").toLongOrNull()?.times(1000L) ?: 0L,
                 album = album,
                 year = year,
@@ -290,6 +291,8 @@ class YouTubePlaylistService {
     }
 
     private companion object {
+        // Mientras no se haya leído ninguna playlist.
+        const val DEFAULT_CLIENT_VERSION = "2.20261201.01.00"
         const val MAX_PAGES = 100
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }

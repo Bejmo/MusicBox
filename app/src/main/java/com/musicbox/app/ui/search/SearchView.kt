@@ -38,7 +38,9 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistSummary
 import com.musicbox.app.download.DownloadQueue
+import com.musicbox.app.ui.components.BarButton
 import com.musicbox.app.ui.components.EmptyState
+import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.PillTabs
 import com.musicbox.app.ui.components.SearchField
 import com.musicbox.app.ui.components.isLowAndWide
@@ -100,6 +102,9 @@ internal fun SearchView(
     snackbarHostState: SnackbarHostState,
     actions: TrackListActions,
     youTubeActions: YouTubeSearchActions,
+    /** Of the field, which the button of the bottom bar also focuses. */
+    focusRequester: FocusRequester,
+    onSettings: () -> Unit,
 ) {
     // Saved, to find the results again on return from an artist or an album.
     var query by rememberSaveable { mutableStateOf("") }
@@ -111,7 +116,6 @@ internal fun SearchView(
     val songs = remember(tracks) { tracks.associateBy { it.id } }
     // What is typed is only sent to YouTube when its results are asked for.
     LaunchedEffect(query, filter) { filter.youTube?.let { youTubeActions.search(query, it) } }
-    val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // Another search or filter starts at the top; on return to the screen the list stays where it was.
     val listState = rememberSaveable(query, filter, saver = LazyListState.Saver) { LazyListState() }
@@ -128,14 +132,18 @@ internal fun SearchView(
     }
     Column(Modifier.fillMaxSize()) {
         // Without height, the field says enough.
-        if (!isLowAndWide()) AppTopBar("Buscar")
-        SearchField(
-            query,
-            onQuery = { query = it },
-            hint = "Título, artista, álbum o año",
-            onClear = if (query.isEmpty()) null else ({ query = "" }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focusRequester),
-        )
+        val low = isLowAndWide()
+        if (!low) AppTopBar("Buscar", onSettings = onSettings)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchField(
+                query,
+                onQuery = { query = it },
+                hint = "Título, artista, álbum o año",
+                onClear = if (query.isEmpty()) null else ({ query = "" }),
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focusRequester),
+            )
+            if (low) BarButton(MusicBoxIcon.Settings, "Ajustes", onSettings, Modifier.padding(end = 8.dp))
+        }
         PillTabs(SearchFilter.entries, filter, SearchFilter::label) { filter = it }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {

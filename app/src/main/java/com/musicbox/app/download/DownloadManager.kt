@@ -9,6 +9,7 @@ import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.youtube.AudioFormat
 import com.musicbox.app.youtube.DownloadsRefusedException
 import com.musicbox.app.youtube.VideoUnavailableException
+import com.musicbox.app.youtube.YouTubeArtists
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistItem
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -53,6 +54,7 @@ data class DownloadState(
 class DownloadManager(
     private val playlistSynchronizer: YouTubePlaylistSynchronizer,
     private val playlistService: YouTubePlaylistService,
+    private val artists: YouTubeArtists,
     private val trackDownloader: TrackDownloader,
     private val repository: MusicLibraryRepository,
     private val lyrics: LyricsService,
@@ -302,7 +304,7 @@ class DownloadManager(
         val stored = repository.getTrack(id)?.takeIf { File(it.filePath).exists() }
         val (audio, file) = trackDownloader.download(
             input = request.sourceUrl,
-            format = stored?.let { AudioFormat.fromMimeType(it.mimeType) },
+            format = stored?.let { AudioFormat.fromMimeType(it.mimeType) } ?: AudioFormat.M4A,
             onResolved = { resolved ->
                 updateRunning(id) { it.copy(title = resolved.title) }
                 updateTrack(id, id) { it.copy(title = resolved.title, artist = resolved.artist, status = "Descargando…") }
@@ -314,7 +316,7 @@ class DownloadManager(
             MusicTrack(
                 id = audio.videoId,
                 title = audio.title,
-                artist = audio.artist,
+                artist = artists.find(audio.videoId) ?: audio.artist,
                 album = audio.album.orEmpty(),
                 durationMs = audio.durationMs,
                 filePath = file.absolutePath,

@@ -30,6 +30,7 @@ internal fun CollectionsView(
     kind: CollectionKind,
     tracks: List<MusicTrack>,
     screenActive: Boolean,
+    onSettings: () -> Unit,
     tabs: @Composable () -> Unit,
     onOpen: (TrackCollection) -> Unit,
     footer: @Composable () -> Unit,
@@ -40,7 +41,7 @@ internal fun CollectionsView(
     val visible = remember(collections, query) { collections.filter { it.name.contains(query, ignoreCase = true) } }
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        SearchTopBar("Biblioteca", search, if (kind == CollectionKind.ARTIST) "Buscar artista" else "Buscar álbum", screenActive, tabs = tabs)
+        SearchTopBar("Biblioteca", search, if (kind == CollectionKind.ARTIST) "Buscar artista" else "Buscar álbum", screenActive, tabs = tabs, onSettings = onSettings)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (visible.isEmpty()) {
                 EmptyState(if (tracks.isEmpty()) "Tus canciones descargadas aparecerán aquí" else "No hay coincidencias")

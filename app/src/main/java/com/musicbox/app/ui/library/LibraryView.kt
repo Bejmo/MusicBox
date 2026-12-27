@@ -20,14 +20,15 @@ internal fun LibraryView(
     screenActive: Boolean,
     playlistsActions: PlaylistsActions,
     onOpenCollection: (TrackCollection) -> Unit,
+    onSettings: () -> Unit,
     footer: @Composable () -> Unit,
     songs: @Composable (tabs: @Composable () -> Unit) -> Unit,
 ) {
     val tabs: @Composable () -> Unit = { LibraryTabs(tab, onTab) }
     when (tab) {
         LibraryTab.SONGS -> songs(tabs)
-        LibraryTab.PLAYLISTS -> PlaylistsView(playlists, summaries, favoritesCount, screenActive, playlistsActions, tabs, footer)
-        LibraryTab.ARTISTS -> CollectionsView(CollectionKind.ARTIST, tracks, screenActive, tabs, onOpenCollection, footer)
-        LibraryTab.ALBUMS -> CollectionsView(CollectionKind.ALBUM, tracks, screenActive, tabs, onOpenCollection, footer)
+        LibraryTab.PLAYLISTS -> PlaylistsView(playlists, summaries, favoritesCount, screenActive, playlistsActions, onSettings, tabs, footer)
+        LibraryTab.ARTISTS -> CollectionsView(CollectionKind.ARTIST, tracks, screenActive, onSettings, tabs, onOpenCollection, footer)
+        LibraryTab.ALBUMS -> CollectionsView(CollectionKind.ALBUM, tracks, screenActive, onSettings, tabs, onOpenCollection, footer)
     }
 }

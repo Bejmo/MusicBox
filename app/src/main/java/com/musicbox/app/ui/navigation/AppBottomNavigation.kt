@@ -39,10 +39,7 @@ internal fun AppBottomNavigation(
     onNavigate: (Destination) -> Unit,
 ) {
     val items = listOfNotNull(
-        // The settings are opened from here.
-        BottomNavItem(MusicBoxIcon.Home, "Inicio", destination == Destination.HOME || destination == Destination.SETTINGS) {
-            onNavigate(Destination.HOME)
-        },
+        BottomNavItem(MusicBoxIcon.Home, "Inicio", destination == Destination.HOME) { onNavigate(Destination.HOME) },
         BottomNavItem(MusicBoxIcon.Search, "Buscar", destination == Destination.SEARCH) { onNavigate(Destination.SEARCH) },
         BottomNavItem(MusicBoxIcon.Library, "Biblioteca", destination.isInLibrary) {
             onNavigate(Destination.LIBRARY)

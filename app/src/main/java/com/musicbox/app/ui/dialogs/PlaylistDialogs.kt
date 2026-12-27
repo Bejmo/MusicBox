@@ -46,13 +46,16 @@ private fun PlaylistNameDialog(
     )
 }
 
+/** @param playlist null for the whole library. */
 @Composable
-internal fun RefreshMetadataDialog(playlist: MusicPlaylist, onRefresh: () -> Unit, onDismiss: () -> Unit) {
+internal fun RefreshMetadataDialog(playlist: MusicPlaylist?, onRefresh: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Actualizar metadatos") },
         text = {
-            Text("Se volverán a leer de YouTube los datos de todas las canciones de «${playlist.name}». Los cambios que hayas hecho a mano en título, artista, álbum, año o carátula se perderán. También se buscará la letra de las que no la tengan.")
+            val source = if (playlist == null) "la biblioteca que vienen de YouTube" else "«${playlist.name}»"
+            val note = if (playlist == null) "Tardará un rato si tienes muchas: deja la app abierta." else "También se buscará la letra de las que no la tengan."
+            Text("Se volverán a leer de YouTube los datos de todas las canciones de $source. Los cambios que hayas hecho a mano en título, artista, álbum, año o carátula se perderán. $note")
         },
         confirmButton = { Button(onClick = onRefresh) { Text("Actualizar") } },
         dismissButton = { Button(onClick = onDismiss) { Text("Cancelar") } },

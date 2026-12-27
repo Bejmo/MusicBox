@@ -14,7 +14,7 @@ import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
 import com.musicbox.app.download.DownloadQueueStore
 import com.musicbox.app.download.DownloadService
-import com.musicbox.app.download.DownloadSettings
+import com.musicbox.app.download.LibraryMetadataRefresher
 import com.musicbox.app.download.NetworkMonitor
 import com.musicbox.app.download.TrackDownloader
 import com.musicbox.app.download.YouTubePlaylistSynchronizer
@@ -27,7 +27,9 @@ import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.lyrics.YouTubeMusicLyrics
 import com.musicbox.app.player.LocalAudioPlayer
 import com.musicbox.app.player.PlayHistory
+import com.musicbox.app.ui.library.LibrarySettings
 import com.musicbox.app.update.UpdateManager
+import com.musicbox.app.youtube.YouTubeArtists
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubeIds
 import com.musicbox.app.youtube.YouTubePlaylistService
@@ -86,13 +88,14 @@ class AppContainer(private val context: Context) {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
-    val downloadSettings by lazy { DownloadSettings(context) }
+    val librarySettings by lazy { LibrarySettings(context) }
     /** One for downloads and playback: they share the attestation, which takes a while to get. */
     val audioResolver by lazy { YouTubeAudioResolver(context) }
-    val playlistService by lazy { YouTubePlaylistService() }
+    private val artists by lazy { YouTubeArtists() }
+    val playlistService by lazy { YouTubePlaylistService(artists) }
 
     private fun trackDownloader(directory: File, played: TrackDownloader? = null) =
-        TrackDownloader(audioResolver, DirectAudioDownloader(), directory, played) { downloadSettings.format.value }
+        TrackDownloader(audioResolver, DirectAudioDownloader(), directory, played)
 
     private val streamsDirectory by lazy { File(context.cacheDir, "streams") }
     private val streamDownloader by lazy { trackDownloader(streamsDirectory) }
@@ -111,8 +114,9 @@ class AppContainer(private val context: Context) {
     val downloads by lazy {
         val trackDownloader = trackDownloader(musicDirectory, played = streamDownloader)
         DownloadManager(
-            YouTubePlaylistSynchronizer(playlistService, trackDownloader, repository, network, lyrics),
+            YouTubePlaylistSynchronizer(playlistService, trackDownloader, repository, network, lyrics, artists),
             playlistService,
+            artists,
             trackDownloader,
             repository,
             lyrics,
@@ -121,6 +125,10 @@ class AppContainer(private val context: Context) {
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             onStarted = { DownloadService.start(context) },
         )
+    }
+
+    val metadataRefresher by lazy {
+        LibraryMetadataRefresher(playlistService, repository, network, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
 
     val updates by lazy { UpdateManager(context, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }

@@ -14,12 +14,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
 
 internal enum class MusicBoxIcon {
     Playlist, YouTubePlaylist, Heart, Star, Selection, Home, Library, Queue, Downloads,
     Add, Search, Sort, Group, Close, More, Menu, Timer, Refresh, Previous, Next, Play, Pause, Shuffle, Repeat,
     RepeatOne, SelectAll, Delete, MoveUp, MoveDown, DragHandle, Settings, Verse, Lyrics, Expand, Collapse,
-    Back, Grid, PlayNext, Artist, Album, Edit,
+    Back, Forward, Grid, PlayNext, Artist, Album, Edit,
 }
 
 @Composable
@@ -137,8 +139,17 @@ internal fun MusicBoxIcon(
                 MusicBoxIcon.Expand -> path(listOf(Offset(6f, 9f), Offset(12f, 15f), Offset(18f, 9f)))
                 MusicBoxIcon.Collapse -> path(listOf(Offset(6f, 15f), Offset(12f, 9f), Offset(18f, 15f)))
                 MusicBoxIcon.Settings -> {
-                    line(4f, 7f, 20f, 7f); circle(15f, 7f, 2.5f, fill = true)
-                    line(4f, 17f, 20f, 17f); circle(9f, 17f, 2.5f, fill = true)
+                    fun rim(degrees: Double, radius: Float): Offset {
+                        val angle = Math.toRadians(degrees)
+                        return Offset(12f + radius * cos(angle).toFloat(), 12f + radius * sin(angle).toFloat())
+                    }
+                    // Six teeth, the first one pointing up.
+                    val teeth = (0 until 6).flatMap { tooth ->
+                        val center = tooth * 60.0 - 90.0
+                        listOf(rim(center - 21, 7f), rim(center - 13, 9.8f), rim(center + 13, 9.8f), rim(center + 21, 7f))
+                    }
+                    path(teeth, closeShape = true)
+                    circle(12f, 12f, 2.8f)
                 }
                 MusicBoxIcon.Verse -> {
                     path(listOf(Offset(3f, 6f), Offset(21f, 6f), Offset(21f, 18f), Offset(3f, 18f)), closeShape = true)
@@ -152,6 +163,7 @@ internal fun MusicBoxIcon(
                     line(8f, 9f, 16f, 9f); line(8f, 12f, 14f, 12f); line(8f, 15f, 16f, 15f)
                 }
                 MusicBoxIcon.Back -> path(listOf(Offset(15f, 5f), Offset(8f, 12f), Offset(15f, 19f)))
+                MusicBoxIcon.Forward -> path(listOf(Offset(9f, 5f), Offset(16f, 12f), Offset(9f, 19f)))
                 MusicBoxIcon.Grid -> listOf(4f, 14f).forEach { x ->
                     listOf(4f, 14f).forEach { y -> path(listOf(Offset(x, y), Offset(x + 6f, y), Offset(x + 6f, y + 6f), Offset(x, y + 6f)), closeShape = true) }
                 }

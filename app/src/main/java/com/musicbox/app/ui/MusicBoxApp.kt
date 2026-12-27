@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,12 +48,15 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.artwork.ArtworkLoader
 import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.player.PlaybackQueue
+import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.player.TrackNeighbors
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
@@ -70,6 +75,7 @@ import com.musicbox.app.ui.player.PlayerSheetState
 import com.musicbox.app.ui.player.StreamDownload
 import com.musicbox.app.ui.player.drawCoverStatusBar
 import com.musicbox.app.ui.player.playbackSourceName
+import com.musicbox.app.ui.player.playbackSourcePlace
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.theme.AppBackground
@@ -91,6 +97,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
     val player = viewModel.player
 
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val keyboardInsets = WindowInsets.ime
+    val density = LocalDensity.current
+    val searchFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val screenStateHolder = rememberSaveableStateHolder()
     val playerSheet = remember { PlayerSheetState(scope) }
@@ -218,7 +229,11 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             ) {
                 Column(Modifier.fillMaxSize()) {
                     screenTitle(backgroundDestination)?.let { title ->
-                        AppTopBar(title, onBack = if (backgroundDestination == Destination.SETTINGS) viewModel::goBack else null)
+                        AppTopBar(
+                            title,
+                            onBack = if (backgroundDestination == Destination.SETTINGS) viewModel::goBack else null,
+                            onSettings = if (backgroundDestination == Destination.DOWNLOADS) viewModel::openSettings else null,
+                        )
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
@@ -243,6 +258,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                     queueActions = queueActions,
                                     onImportAudio = { importAudio.launch(arrayOf("audio/*")) },
                                     snackbarHostState = snackbarHostState,
+                                    searchFocus = searchFocus,
                                     footer = { MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions) },
                                 )
                             }
@@ -253,10 +269,21 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                     if (!backgroundDestination.isInLibrary) MiniPlayer(playback, neighbors, player.position, playerSheet, playerActions)
 
                     AppBottomNavigation(
-                        destination = backgroundDestination,
+                        destination = navigation.barDestination,
                         queueCount = playback.queue.size.takeIf { playback.track == null && it > 0 || backgroundDestination == Destination.QUEUE },
                         downloadsActive = downloads.isDownloading,
-                        onNavigate = viewModel::navigate,
+                        onNavigate = {
+                            // Pressed again, the search closes the keyboard and leaves its field, or goes back to it.
+                            if (it == Destination.SEARCH && backgroundDestination == it) {
+                                if (keyboardInsets.getBottom(density) > 0) {
+                                    focus.clearFocus()
+                                } else {
+                                    searchFocus.requestFocus()
+                                    keyboard?.show()
+                                }
+                            }
+                            viewModel.navigate(it)
+                        },
                     )
                 }
                 if (playerSheetVisible || destination == Destination.PLAYER) {
@@ -283,10 +310,12 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                 play = { player.playQueueItem(it); viewModel.showPlayerQueue(false) },
                             ),
                             sourceName = PlaybackQueue.current(playback).let { playbackSourceName(it?.sourceType, it?.sourcePlaylistId, state.playlists) },
+                            onSource = PlaybackQueue.current(playback)
+                                .let { playbackSourcePlace(it?.sourceType, it?.sourcePlaylistId, state.playlists) }
+                                ?.let { place -> { viewModel.open(place) } },
                             onArtist = { viewModel.openCollection(CollectionKind.ARTIST, it) },
                             onAlbum = { viewModel.openCollection(CollectionKind.ALBUM, it) },
                             onMenu = { playerMenuTrack = playback.track },
-                            onTimer = { viewModel.showDialog(AppDialog.SleepTimer) },
                         )
                     }
                 }
@@ -346,6 +375,8 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                 delete = { viewModel.showDialog(AppDialog.DeleteTrack(track)) },
             ),
             onDismiss = { playerMenuTrack = null },
+            onTimer = { viewModel.showDialog(AppDialog.SleepTimer) },
+            timerActive = playback.sleepTimerMode != SleepTimerMode.OFF,
         )
     }
     AppDialogs(viewModel, state, playback.sleepTimerMode, downloads)

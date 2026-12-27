@@ -77,6 +77,7 @@ internal fun AppDialogs(
             onRefresh = { viewModel.refreshMetadata(dialog.playlist) },
             onDismiss = dismiss,
         )
+        AppDialog.RefreshLibraryMetadata -> RefreshMetadataDialog(playlist = null, onRefresh = viewModel::refreshLibraryMetadata, onDismiss = dismiss)
         is AppDialog.DeleteTrack -> DeleteTracksDialog(
             listOf(dialog.track),
             onDelete = { viewModel.deleteTracks(listOf(dialog.track)); dismiss() },

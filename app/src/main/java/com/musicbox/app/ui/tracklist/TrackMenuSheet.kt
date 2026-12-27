@@ -80,6 +80,9 @@ internal fun TrackMenuSheet(
     summaries: Map<String, PlaylistSummary>,
     actions: TrackMenuActions,
     onDismiss: () -> Unit,
+    /** Only in the player. */
+    onTimer: (() -> Unit)? = null,
+    timerActive: Boolean = false,
 ) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
@@ -133,6 +136,9 @@ internal fun TrackMenuSheet(
                     }
                 }
                 actions.openAlbum?.let { MenuRow(MusicBoxIcon.Album, "Ir al álbum") { run(it) } }
+                onTimer?.let {
+                    MenuRow(MusicBoxIcon.Timer, if (timerActive) "Temporizador activado" else "Temporizador", if (timerActive) AppAccent else Color.White) { run(it) }
+                }
                 actions.edit?.let { MenuRow(MusicBoxIcon.Edit, "Editar datos y carátula") { run(it) } }
                 actions.select?.let { MenuRow(MusicBoxIcon.Selection, "Seleccionar varias") { run(it) } }
                 actions.removeFromPlaylist?.let { MenuRow(MusicBoxIcon.Close, "Quitar de esta playlist") { run(it) } }

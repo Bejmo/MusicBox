@@ -14,7 +14,6 @@ class TrackDownloader(
     private val musicDirectory: File,
     /** The one of the songs played from YouTube, which may already have the audio. */
     private val played: TrackDownloader? = null,
-    private val preferredFormat: () -> AudioFormat,
 ) {
     private val attestationRetry = AttestationRetry()
 
@@ -28,19 +27,18 @@ class TrackDownloader(
 
     /**
      * @param input video ID or link.
-     * @param format overrides the preferred format.
+     * @param format M4A, except to keep the one of a song already saved.
      * @param onResolved called once, before the first download attempt.
      * @param onRetry called before retrying with a fresh attestation.
      */
     suspend fun download(
         input: String,
-        format: AudioFormat? = null,
+        format: AudioFormat = AudioFormat.M4A,
         onResolved: (ResolvedYouTubeAudio) -> Unit = {},
         onRetry: () -> Unit = {},
         onProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result {
-        val wanted = format ?: preferredFormat()
-        played?.resolved?.get(YouTubeIds.extractVideoId(input).orEmpty())?.takeIf { AudioFormat.fromMimeType(it.mimeType) == wanted }?.let { audio ->
+        played?.resolved?.get(YouTubeIds.extractVideoId(input).orEmpty())?.takeIf { AudioFormat.fromMimeType(it.mimeType) == format }?.let { audio ->
             copyPlayed(audio)?.let { file ->
                 onResolved(audio)
                 return Result(audio, file)
@@ -48,7 +46,7 @@ class TrackDownloader(
         }
         var audio = attestationRetry.run { fresh ->
             if (fresh) onRetry()
-            resolver.resolve(input, wanted, freshAttestation = fresh)
+            resolver.resolve(input, format, freshAttestation = fresh)
         }
         onResolved(audio)
         // Played before the app was restarted.
@@ -61,7 +59,7 @@ class TrackDownloader(
         } catch (error: Exception) {
             if (error.message?.contains(ATTESTATION_REJECTED) != true) throw error
             onRetry()
-            audio = resolver.resolve(input, wanted, freshAttestation = true)
+            audio = resolver.resolve(input, format, freshAttestation = true)
             fetch()
         }
         resolved[audio.videoId] = audio

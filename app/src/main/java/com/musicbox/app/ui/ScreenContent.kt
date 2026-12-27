@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
 import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaybackSource
@@ -18,7 +19,6 @@ import com.musicbox.app.data.TrackCollections
 import com.musicbox.app.download.DownloadState
 import com.musicbox.app.download.RequestStatus
 import com.musicbox.app.player.PlaybackState
-import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.components.EmptyState
 import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.downloads.DownloadsActions
@@ -83,6 +83,7 @@ internal fun ScreenContent(
     queueActions: QueueActions,
     onImportAudio: () -> Unit,
     snackbarHostState: SnackbarHostState,
+    searchFocus: FocusRequester,
     footer: @Composable () -> Unit,
 ) {
     val player = viewModel.player
@@ -119,12 +120,10 @@ internal fun ScreenContent(
                 played = played,
                 playlists = state.playlists,
                 summaries = summaries,
-                timerActive = playback.sleepTimerMode != SleepTimerMode.OFF,
                 actions = HomeActions(
                     openFavorites = viewModel::openFavorites,
                     openPlaylist = viewModel::openPlaylist,
                     play = { player.playNow(it, PlaybackSource.LIBRARY) },
-                    timer = { viewModel.showDialog(AppDialog.SleepTimer) },
                     settings = viewModel::openSettings,
                 ),
             )
@@ -162,6 +161,8 @@ internal fun ScreenContent(
                     cancel = { viewModel.removeDownload(it.id) },
                     openPlaylist = viewModel::openPlaylist,
                 ),
+                focusRequester = searchFocus,
+                onSettings = viewModel::openSettings,
             )
         }
         Destination.LIBRARY -> LibraryView(
@@ -181,8 +182,11 @@ internal fun ScreenContent(
                 move = viewModel::movePlaylist,
             ),
             onOpenCollection = { viewModel.openCollection(it.kind, it.name) },
+            onSettings = viewModel::openSettings,
             footer = footer,
         ) { tabs ->
+            val metadataProgress by viewModel.metadataProgress.collectAsState()
+            val metadataOutcome by viewModel.metadataOutcome.collectAsState()
             TrackList(
                 title = "Biblioteca",
                 mode = TrackListMode.LIBRARY,
@@ -194,9 +198,17 @@ internal fun ScreenContent(
                 snackbarHostState = snackbarHostState,
                 localPlaylists = state.localPlaylists,
                 playlistSummaries = summaries,
-                actions = listActions(PlaybackSource.LIBRARY).copy(importAudio = onImportAudio),
+                actions = listActions(PlaybackSource.LIBRARY).copy(
+                    importAudio = onImportAudio,
+                    refreshMetadata = { viewModel.showDialog(AppDialog.RefreshLibraryMetadata) },
+                    refreshMessageShown = viewModel::consumeMetadataOutcome,
+                ),
+                refreshEnabled = metadataProgress.isEmpty(),
+                refreshProgress = metadataProgress,
+                refreshMessage = metadataOutcome,
                 bottomPlayer = footer,
                 tabs = tabs,
+                onSettings = viewModel::openSettings,
             )
         }
         Destination.FAVORITES -> TrackList(
@@ -306,12 +318,12 @@ internal fun ScreenContent(
             ),
         )
         Destination.SETTINGS -> {
-            val downloadFormat by viewModel.downloadFormat.collectAsState()
+            val defaultLibraryTab by viewModel.defaultLibraryTab.collectAsState()
             val lyricsOffset by viewModel.lyricsOffset.collectAsState()
             val updateState by viewModel.updateState.collectAsState()
             SettingsView(
-                downloadFormat,
-                onDownloadFormat = viewModel::setDownloadFormat,
+                defaultLibraryTab,
+                onDefaultLibraryTab = viewModel::setDefaultLibraryTab,
                 lyricsOffsetMs = lyricsOffset,
                 onLyricsOffset = viewModel::setLyricsOffset,
                 updateState = updateState,

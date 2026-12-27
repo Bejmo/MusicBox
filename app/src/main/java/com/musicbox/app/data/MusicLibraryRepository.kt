@@ -26,6 +26,9 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         streamed.takeLyrics(track.id)?.let { dao.saveLyrics(it) }
     }
 
+    /** Does nothing if the track was deleted meanwhile. */
+    suspend fun updateTrack(update: TrackUpdate) = dao.updateTrack(update)
+
     suspend fun deleteTracks(trackIds: List<String>) {
         val uniqueIds = trackIds.distinct()
         val paths = uniqueIds.mapNotNull { dao.getTrack(it)?.filePath }

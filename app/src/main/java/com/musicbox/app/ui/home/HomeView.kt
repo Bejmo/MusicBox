@@ -36,7 +36,6 @@ import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.library.IconCover
 import com.musicbox.app.ui.library.PlaylistCover
-import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppSurface
 
 private const val SHELF_COVER_DP = 132
@@ -50,7 +49,6 @@ internal data class HomeActions(
     val openFavorites: () -> Unit,
     val openPlaylist: (MusicPlaylist) -> Unit,
     val play: (MusicTrack) -> Unit,
-    val timer: () -> Unit,
     val settings: () -> Unit,
 )
 
@@ -61,13 +59,11 @@ internal fun HomeView(
     played: List<MusicTrack>,
     playlists: List<MusicPlaylist>,
     summaries: Map<String, PlaylistSummary>,
-    timerActive: Boolean,
     actions: HomeActions,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Inicio", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            BarButton(MusicBoxIcon.Timer, if (timerActive) "Temporizador activado" else "Temporizador", actions.timer, tint = if (timerActive) AppAccent else Color.White)
             BarButton(MusicBoxIcon.Settings, "Ajustes", actions.settings)
         }
         if (tracks.isEmpty() && playlists.isEmpty()) {
