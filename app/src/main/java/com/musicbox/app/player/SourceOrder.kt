@@ -10,6 +10,13 @@ internal object SourceOrder {
             ?: if (repeatAll) source.firstOrNull() else null
     }
 
+    /** Everything that follows, starting with [next]. When repeating it goes round until the anchor. */
+    fun upcoming(source: List<MusicTrack>, anchorId: String?, repeatAll: Boolean): List<MusicTrack> {
+        val anchorIndex = source.indexOfFirst { it.id == anchorId }
+        val rest = source.drop(anchorIndex + 1)
+        return if (repeatAll) rest + source.take(anchorIndex + 1) else rest
+    }
+
     fun previous(source: List<MusicTrack>, trackId: String?, repeatAll: Boolean): MusicTrack? {
         val index = source.indexOfFirst { it.id == trackId }
         return when {

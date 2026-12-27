@@ -56,4 +56,6 @@ data class PlaybackState(
     val threadCursor: Int = -1,
     /** Pending tracks, played once the thread runs out. */
     val queue: List<QueuedTrack> = emptyList(),
+    /** The last track played from its own list and not from [queue]: that list goes on after it. */
+    val sourceAnchor: QueuedTrack? = null,
 )

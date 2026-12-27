@@ -8,7 +8,7 @@ internal sealed interface NextStep {
     /** The first pending entry or, without any, the next one of the thread. */
     data class Queued(val item: QueuedTrack) : NextStep
 
-    /** The source of the last thread track goes on with [item], picked after [anchorId]. */
+    /** The source that was playing goes on with [item], which comes after [anchorId]. */
     data class FromSource(val item: QueuedTrack, val anchorId: String?, val source: List<MusicTrack>) : NextStep
 
     data object Replay : NextStep
@@ -24,7 +24,7 @@ internal sealed interface NextStep {
         /**
          * [naturalEnd] is true when the track finishes by itself, false for the next button, which
          * ignores repeat-one and the sleep timer. [source] is only read once thread and pending
-         * tracks run out. With shuffle the pick is reserved in [shuffle], not counted as played.
+         * tracks run out. [shuffle] is not changed: the pick does not count as played yet.
          */
         fun decide(
             state: PlaybackState,
@@ -46,10 +46,10 @@ internal sealed interface NextStep {
             }
             if (stopsAfter(SleepTimerMode.END_OF_QUEUE)) return SleepStop
 
-            val last = state.thread.lastOrNull()
-            val type = last?.sourceType ?: PlaybackSource.LIBRARY
-            val playlistId = last?.sourcePlaylistId
-            val anchorId = last?.track?.id ?: state.track?.id
+            val after = PlaybackQueue.afterSource(state)
+            val type = after?.sourceType ?: PlaybackSource.LIBRARY
+            val playlistId = after?.sourcePlaylistId
+            val anchorId = after?.track?.id ?: state.track?.id
             val consumed = ShuffleCycle.consumedIds(state, source, type, playlistId)
             if (stopsAfter(SleepTimerMode.END_OF_SOURCE)) {
                 val finished = when {
@@ -62,7 +62,7 @@ internal sealed interface NextStep {
 
             val repeatAll = state.repeatMode == RepeatMode.ALL
             val track = if (state.shuffleEnabled) {
-                shuffle.peek(type, playlistId, source, consumed, anchorId, repeatAll)
+                shuffle.upcoming(type, playlistId, source, consumed, anchorId, repeatAll).firstOrNull()
             } else {
                 SourceOrder.next(source, anchorId, repeatAll)
             }

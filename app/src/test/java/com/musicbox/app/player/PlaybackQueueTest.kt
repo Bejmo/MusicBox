@@ -110,9 +110,20 @@ class PlaybackQueueTest {
     }
 
     @Test
-    fun `playback continues from the last pending track or the end of the thread`() {
-        assertEquals("d", PlaybackQueue.afterSource(state("ab", pending = "cd"))?.entryId)
-        assertEquals("b", PlaybackQueue.afterSource(state("ab", cursor = 0))?.entryId)
+    fun `playback continues from the last track that was not queued`() {
+        assertEquals("b", PlaybackQueue.afterSource(state("ab", cursor = 0, pending = "cd"))?.entryId)
+        val picked = PlaybackQueue.play(state("a", pending = "cd"), item("x"))
+        val queued = PlaybackQueue.next(picked)!!
+        assertEquals("c", PlaybackQueue.current(queued)?.entryId)
+        assertEquals("x", PlaybackQueue.afterSource(queued)?.entryId)
+        // With nothing played before, the first queued one is all there is.
+        assertEquals("c", PlaybackQueue.afterSource(PlaybackQueue.next(state(pending = "cd"))!!)?.entryId)
+    }
+
+    @Test
+    fun `the source goes on from what is left of it when its track is deleted`() {
+        val playing = PlaybackQueue.play(state("ab"), item("x"))
+        assertEquals("b", PlaybackQueue.afterSource(PlaybackQueue.forget(playing, setOf("x")))?.entryId)
     }
 
     @Test

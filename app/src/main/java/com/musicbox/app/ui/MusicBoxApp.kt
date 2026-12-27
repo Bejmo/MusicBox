@@ -61,6 +61,7 @@ import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.player.PlaybackQueue
 import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.player.TrackNeighbors
+import com.musicbox.app.player.UpcomingTracks
 import com.musicbox.app.ui.components.LARGE_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.SMALL_ARTWORK_DECODE_DP
 import com.musicbox.app.ui.components.showBriefMessage
@@ -83,7 +84,9 @@ import com.musicbox.app.ui.player.drawCoverStatusBar
 import com.musicbox.app.ui.player.playbackSourceName
 import com.musicbox.app.ui.player.playbackSourcePlace
 import com.musicbox.app.ui.player.rememberCoverColor
+import com.musicbox.app.ui.player.upcomingSourceLabel
 import com.musicbox.app.ui.queue.QueueActions
+import com.musicbox.app.ui.queue.UpcomingSongs
 import com.musicbox.app.ui.theme.AppBackground
 import com.musicbox.app.ui.tracklist.TrackMenuActions
 import com.musicbox.app.ui.tracklist.TrackMenuSheet
@@ -150,6 +153,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
         playback.threadCursor,
         playback.shuffleEnabled,
         playback.repeatMode,
+        playback.sourceAnchor,
     ) {
         // The next track goes first: it is the most likely to be shown.
         // Each size is cached apart: the mini player shows the small one and the full player the large one.
@@ -159,6 +163,23 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
             ArtworkLoader.load(context, it, SMALL_ARTWORK_DECODE_DP)
             ArtworkLoader.load(context, it, LARGE_ARTWORK_DECODE_DP)
         }
+    }
+
+    // Only the queue panel of the player lists them.
+    val playerOpen = destination == Destination.PLAYER
+    var upcoming by remember { mutableStateOf<UpcomingTracks?>(null) }
+    LaunchedEffect(
+        playerOpen,
+        state.tracks,
+        playback.track?.id,
+        playback.queue,
+        playback.thread,
+        playback.threadCursor,
+        playback.shuffleEnabled,
+        playback.repeatMode,
+        playback.sourceAnchor,
+    ) {
+        if (playerOpen) upcoming = player.upcomingTracks()
     }
 
     val importAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -324,6 +345,13 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                             queueActions = queueActions.copy(
                                 play = { player.playQueueItem(it); viewModel.showPlayerQueue(false) },
                             ),
+                            upcoming = upcoming?.let { shown ->
+                                UpcomingSongs(
+                                    tracks = shown.tracks,
+                                    source = upcomingSourceLabel(shown.sourceType, shown.sourcePlaylistId, state.playlists),
+                                    play = { player.playUpcoming(shown, it); viewModel.showPlayerQueue(false) },
+                                )
+                            },
                             sourceName = PlaybackQueue.current(playback).let { playbackSourceName(it?.sourceType, it?.sourcePlaylistId, state.playlists) },
                             onSource = PlaybackQueue.current(playback)
                                 .let { playbackSourcePlace(it?.sourceType, it?.sourcePlaylistId, state.playlists) }

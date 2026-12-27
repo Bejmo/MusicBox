@@ -3,8 +3,7 @@ package com.musicbox.app.player
 import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.track
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -16,34 +15,55 @@ class ShuffleCycleTest {
     private fun cycle(played: Set<String> = emptySet()) =
         ShuffleCycle(Random(1)).apply { ensure(library, null, source, played) }
 
+    private fun ShuffleCycle.order(anchorId: String? = null, repeatAll: Boolean = false) =
+        upcoming(library, null, source, emptySet(), anchorId, repeatAll).map { it.id }
+
     @Test
     fun `every track plays once before the cycle ends`() {
         val cycle = cycle()
-        val picked = List(3) { cycle.takeNext(source, null, repeatAll = false)!!.id }
-        assertEquals(setOf("a", "b", "c"), picked.toSet())
-        assertNull(cycle.takeNext(source, picked.last(), repeatAll = false))
+        val order = cycle.order()
+        assertEquals(setOf("a", "b", "c"), order.toSet())
+        order.forEachIndexed { index, id ->
+            assertEquals(order.drop(index), cycle.order())
+            cycle.advanceTo(id, source, order.getOrNull(index - 1), repeatAll = false)
+        }
+        assertTrue(cycle.order(order.last()).isEmpty())
         assertTrue(cycle.hasPlayedAll(library, null, source, emptySet(), null))
     }
 
     @Test
     fun `repeating all starts a new cycle without the anchor`() {
         val cycle = cycle(setOf("a", "b", "c"))
-        val next = cycle.takeNext(source, anchorId = "a", repeatAll = true)
-        assertNotNull(next)
-        assertTrue(next!!.id != "a")
+        val order = cycle.order("a", repeatAll = true)
+        assertEquals(setOf("b", "c"), order.toSet())
+        cycle.advanceTo(order.first(), source, "a", repeatAll = true)
+        assertEquals(order.drop(1), cycle.order(order.first(), repeatAll = true))
     }
 
     @Test
-    fun `peek does not mark tracks as played`() {
-        val cycle = cycle(setOf("a", "b"))
-        assertEquals("c", cycle.peek(library, null, source, emptySet(), "a", repeatAll = false)?.id)
-        assertEquals("c", cycle.takeNext(source, "a", repeatAll = false)?.id)
+    fun `jumping ahead skips the tracks before`() {
+        val cycle = cycle()
+        val order = cycle.order()
+        cycle.advanceTo(order[1], source, null, repeatAll = false)
+        assertEquals(order.drop(2), cycle.order())
     }
 
     @Test
-    fun `played tracks survive a save and restore`() {
+    fun `another list gets a new order and the same one keeps it`() {
+        val cycle = cycle()
+        val seed = cycle.seed
+        cycle.startSource(library, null)
+        assertEquals(seed, cycle.seed)
+        cycle.startSource(PlaybackSource.PLAYLIST, "rock")
+        assertNotEquals(seed, cycle.seed)
+    }
+
+    @Test
+    fun `played tracks and the order survive a save and restore`() {
+        val saved = cycle(setOf("a"))
         val restored = ShuffleCycle()
-        restored.restore(library, null, cycle(setOf("a", "b")).serializedPlayedIds)
-        assertEquals("c", restored.takeNext(source, null, repeatAll = false)?.id)
+        restored.restore(library, null, saved.serializedPlayedIds, saved.seed)
+        assertEquals(2, restored.order().size)
+        assertEquals(saved.order(), restored.order())
     }
 }

@@ -60,6 +60,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Options of a song | `ui/tracklist/TrackMenuSheet.kt` |
 | Sharing from YouTube | `share/` |
 | Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
+| Songs listed after the queue | `player/UpcomingTracks.kt`, shown by `ui/queue/QueueView.kt` |
 | Shuffle | `player/ShuffleCycle.kt` |
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |
 | Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |

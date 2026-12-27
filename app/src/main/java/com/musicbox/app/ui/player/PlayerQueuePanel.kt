@@ -48,6 +48,7 @@ import com.musicbox.app.ui.components.Artwork
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.queue.QueueActions
 import com.musicbox.app.ui.queue.QueueView
+import com.musicbox.app.ui.queue.UpcomingSongs
 import com.musicbox.app.ui.theme.AppSurface
 
 /** Height of the part of the panel that shows while it is folded. */
@@ -67,6 +68,7 @@ internal fun queuePanelColor(progress: Float): Color =
 internal fun PlayerQueuePanel(
     playback: PlaybackState,
     next: MusicTrack?,
+    upcoming: UpcomingSongs?,
     sheet: QueueSheetState,
     actions: QueueActions,
     onRelease: (velocityY: Float) -> Unit,
@@ -146,6 +148,7 @@ internal fun PlayerQueuePanel(
         if (expanded) {
             QueueView(
                 queue = playback.queue,
+                upcoming = upcoming,
                 actions = actions,
                 modifier = Modifier.weight(1f),
                 onClose = { onOpenChange(false) },

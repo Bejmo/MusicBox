@@ -89,6 +89,17 @@ class NextStepTest {
         val state = playing("a", shuffle = true)
         val picked = decide(state, shuffle = shuffle).trackId()
         repeat(20) { assertEquals(picked, decide(state, naturalEnd = false, shuffle = shuffle).trackId()) }
-        assertEquals(picked, shuffle.takeNext(source, "a", repeatAll = false)?.id)
+        val upcoming = UpcomingTracks.of(state, source, shuffle)
+        assertEquals(picked, upcoming.tracks.first().id)
+    }
+
+    @Test
+    fun `after the queue, the list that was playing goes on where it was`() {
+        val other = QueuedTrack(track("x"), PlaybackSource.PLAYLIST, "rock", entryId = "x")
+        var state = PlaybackQueue.play(PlaybackState(), item("a"))
+        state = PlaybackQueue.next(PlaybackQueue.enqueue(state, other))!!
+        val step = decide(state) as NextStep.FromSource
+        assertEquals("b", step.item.track.id)
+        assertEquals(PlaybackSource.LIBRARY, step.item.sourceType)
     }
 }

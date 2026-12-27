@@ -13,15 +13,17 @@ internal data class RestoredSession(val state: PlaybackState, val positionMs: Lo
 
 /** Saves and restores what was playing across app restarts. */
 internal class PlaybackSessionStore(
-    private val context: Context,
+    context: Context,
     private val repository: MusicLibraryRepository,
 ) {
     private val mutex = Mutex()
+    private val preferences = context.getSharedPreferences("musicbox_player", Context.MODE_PRIVATE)
+    private var savedSeed: Long? = null
 
     /** Restores the last session into [shuffle] and returns its state and position. */
     suspend fun restore(shuffle: ShuffleCycle): RestoredSession {
         val session = repository.playbackSession()
-        shuffle.restore(session?.shuffleCycleSourceType, session?.shuffleCyclePlaylistId, session?.shufflePlayedTrackIds)
+        shuffle.restore(session?.shuffleCycleSourceType, session?.shuffleCyclePlaylistId, session?.shufflePlayedTrackIds, savedShuffleSeed())
         val entries = repository.playbackQueue().mapNotNull { entry ->
             repository.getTrack(entry.trackId)?.let {
                 val item = QueuedTrack(it, entry.sourceType, entry.sourcePlaylistId)
@@ -31,11 +33,15 @@ internal class PlaybackSessionStore(
         val current = session?.currentTrackId?.let { repository.getTrack(it) }?.let {
             QueuedTrack(it, session.currentSourceType, session.currentSourcePlaylistId)
         }
+        val anchor = session?.autoAnchorTrackId?.let { repository.getTrack(it) }?.let {
+            QueuedTrack(it, session.autoSourceType, session.autoSourcePlaylistId)
+        }
         val state = PlaybackQueue.restore(entries, session?.manualQueueCursor ?: -1, current).copy(
             repeatMode = restoreRepeatMode(session),
             shuffleEnabled = session?.shuffleEnabled ?: false,
             sleepTimerMode = SleepTimerMode.fromStorage(session?.sleepTimerMode),
             sleepTimerDeadlineMs = session?.sleepTimerDeadlineMs,
+            sourceAnchor = anchor,
         )
         return RestoredSession(state, session?.positionMs?.coerceAtLeast(0L) ?: 0L)
     }
@@ -65,6 +71,7 @@ internal class PlaybackSessionStore(
             sleepTimerMode = state.sleepTimerMode.name,
             sleepTimerDeadlineMs = state.sleepTimerDeadlineMs,
         )
+        saveShuffleSeed(shuffle.seed)
         mutex.withLock {
             if (includeQueue) {
                 val entries = state.thread.map { it to true } + state.queue.map { it to false }
@@ -78,9 +85,18 @@ internal class PlaybackSessionStore(
         }
     }
 
+    private fun savedShuffleSeed(): Long? =
+        if (preferences.contains(SHUFFLE_SEED)) preferences.getLong(SHUFFLE_SEED, 0L) else null
+
+    /** The session is saved every second, and the order hardly ever changes. */
+    private fun saveShuffleSeed(seed: Long) {
+        if (seed == savedSeed) return
+        savedSeed = seed
+        preferences.edit().putLong(SHUFFLE_SEED, seed).apply()
+    }
+
     /** Repeat-all became the default once; installs that predate it are migrated here. */
     private suspend fun restoreRepeatMode(session: PlaybackSessionEntity?): RepeatMode {
-        val preferences = context.getSharedPreferences("musicbox_player", Context.MODE_PRIVATE)
         val repeatMode = if (preferences.getBoolean("repeat_all_default_v1", false)) {
             RepeatMode.fromStorage(session?.repeatMode ?: RepeatMode.ALL.storageValue)
         } else {
@@ -91,5 +107,9 @@ internal class PlaybackSessionStore(
             repository.savePlaybackSession(session.copy(repeatMode = repeatMode.storageValue))
         }
         return repeatMode
+    }
+
+    private companion object {
+        const val SHUFFLE_SEED = "shuffle_seed"
     }
 }

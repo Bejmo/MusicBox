@@ -2,6 +2,12 @@
 
 What changes for MusicBox users in each version.
 
+## 1.2.1 - 2026-12-27
+
+- The queue of the player has two parts: the songs you added and, under them, "Siguientes", with the ones that come next in the playlist. Tap one to jump to it; your queue is kept.
+- Shuffle decides the order beforehand, so you can see it, and keeps it when the app is closed.
+- When your queue ends, the playlist you were listening to goes on where it was, even if you added songs from another one.
+
 ## 1.2.0 - 2026-12-27
 
 - Public Spotify playlists can be added with their link, from Downloads or by sharing them with MusicBox, and are updated like those of YouTube. Their songs are looked for in your library and on YouTube; the ones that are not found keep their place, and you can tap them to choose one. Spotify only shows the first 100 songs of each playlist.

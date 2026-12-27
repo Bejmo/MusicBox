@@ -50,7 +50,8 @@ Songs that are not found are stored in `missing_tracks`, which shares the number
 `LocalAudioPlayer` drives ExoPlayer and publishes `PlaybackState`. The playback position is a separate flow (`position`, every 250 ms) that only the seek bar and the mini player progress line collect, so the rest of the UI does not recompose while a song plays. Metadata edits are copied into the state from `repository.tracks`. The rules it applies are separate and mostly pure:
 
 - `PlaybackQueue`: the thread and the pending queue (below), and how a saved session is read back.
-- `ShuffleCycle`: no repeats until every track of the source was played.
+- `ShuffleCycle`: the shuffled order of the source, with no repeats until every track was played.
+- `UpcomingTracks`: what follows the pending queue, for the queue panel.
 - `NextStep`: what happens when the current track ends or the next button is pressed.
 - `SourceOrder`: next and previous without shuffle.
 - `AudioFocusController`, `PlaybackSessionStore`, `PlaybackServiceConnection`: Android integration.
@@ -59,7 +60,7 @@ Songs that are not found are stored in `missing_tracks`, which shares the number
 
 ExoPlayer holds at most two items: the current track and the one `NextStep` says follows it, so there is no silence between songs. The second item is decided again, without touching the current one, when the thread, the queue, shuffle, repeat or the sleep timer change, and when tracks or playlist contents change in the database. Nothing is preloaded past a sleep timer stop or the end of the source; the player then ends and `LocalAudioPlayer` handles it. Repeat-one preloads the same track.
 
-When ExoPlayer moves to the second item, `onMediaItemTransition` applies the step to the state (thread, queue, shuffle cycle, persistence, notification cover) and preloads the following one. A shuffle pick is reserved in `ShuffleCycle` until it plays, so the preload, the next button and the cover preload agree. The reservation is not saved: after a restart a new pick is made.
+When ExoPlayer moves to the second item, `onMediaItemTransition` applies the step to the state (thread, queue, shuffle cycle, persistence, notification cover) and preloads the following one. The shuffled order comes from a seed kept by `ShuffleCycle`, so the preload, the next button, the cover preload and the queue panel agree. The seed is saved in the preferences (`shuffle_seed`), and changes with each cycle, with another list and when shuffle is turned on again.
 
 The media session does not give controllers the timeline or the commands that change the items, so the preloaded item is not visible to them. `SessionPlayer` wraps ExoPlayer for the session: previous and next, from the notification, a headset or the steering wheel, always run the app's own rules.
 
@@ -67,13 +68,13 @@ The media session does not give controllers the timeline or the commands that ch
 
 The queue follows AIMP. `PlaybackState.thread` holds the tracks actually played (at most 200) with a cursor on the current one, and `queue` holds the pending ones.
 
-- Next takes the first pending track, even after going back: the rest of the thread is skipped. Without pending tracks it moves forward through the thread, then continues the source (library, favorites or playlist) of the last thread track.
+- Next takes the first pending track, even after going back: the rest of the thread is skipped. Without pending tracks it moves forward through the thread, then continues the source (library, favorites or playlist) of `sourceAnchor`: the last track played from its own list. Queued songs do not move it, whatever list they were added from.
 - Previous always goes back one song. At the start of the thread it prepends the previous track of the source; with shuffle on it restarts the song.
 - A song picked from a list, or a pending one, goes to the end of the thread. The other pending ones stay.
-- The queue screen and panel only list the pending tracks; the thread is not shown.
+- The panel of the player lists the pending tracks and, under them, the ones that follow (`UpcomingTracks`), which can only be tapped to jump to them. With shuffle, those are the rest of the cycle. The queue screen only lists the pending tracks. What was already played is not shown.
 - "Play next", "add to queue", reordering and "clear" only touch the pending tracks.
 
-Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread. If it is the current track or a pending one, `OrphanTracks` remembers it and it is deleted once the player lets it go.
+Both are saved in `playback_queue`: thread rows have `isCompleted` set and `manualQueueCursor` is the position of the current row. `sourceAnchor` is in the `auto*` columns of `playback_session`. Thread rows do not keep a track alive: one dropped from its last playlist is deleted and leaves the thread. If it is the current track or a pending one, `OrphanTracks` remembers it and it is deleted once the player lets it go.
 
 ## Player UI
 

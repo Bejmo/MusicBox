@@ -3,28 +3,37 @@ package com.musicbox.app.player
 import com.musicbox.app.data.MusicTrack
 import kotlin.random.Random
 
-/** Remembers which tracks of a source were already played, so shuffle does not repeat them. */
+/**
+ * The shuffled order of a source and which of its tracks were already played, so that none repeats.
+ * The order comes from [seed] alone: it can be shown beforehand and is the same after a restart, and
+ * the tracks added to the source meanwhile get a place in it.
+ */
 internal class ShuffleCycle(private val random: Random = Random.Default) {
     var sourceType: String? = null
         private set
     var playlistId: String? = null
         private set
+    var seed: Long = random.nextLong()
+        private set
     private var playedIds: MutableSet<String>? = null
-
-    /** Pick handed out by [peek] and not played yet, so that asking again gives the same one. */
-    private var reserved: Triple<String, String?, String>? = null
 
     /** Newline-separated form stored in the playback session. */
     val serializedPlayedIds: String? get() = playedIds?.joinToString("\n")
 
-    fun restore(sourceType: String?, playlistId: String?, serializedPlayedIds: String?) {
+    /** Without a [seed], as in the sessions saved before it existed, the order is a new one. */
+    fun restore(sourceType: String?, playlistId: String?, serializedPlayedIds: String?, seed: Long? = null) {
         this.sourceType = sourceType
         this.playlistId = playlistId
         playedIds = serializedPlayedIds?.split('\n')?.filter(String::isNotBlank)?.toMutableSet()
-        reserved = null
+        this.seed = seed ?: random.nextLong()
     }
 
     fun reset() = restore(null, null, null)
+
+    /** A list chosen by the user gets a new order, unless its cycle is already under way. */
+    fun startSource(sourceType: String, playlistId: String?) {
+        if (!isSameSource(sourceType, playlistId)) restore(sourceType, playlistId, "")
+    }
 
     /** Counts a track that was played without shuffle picking it. */
     fun markPlayed(trackId: String) {
@@ -45,42 +54,38 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
         playedIds = played
     }
 
-    /** Picks the next track and marks it as played. Call [ensure] first. */
-    fun takeNext(sourceTracks: List<MusicTrack>, anchorId: String?, repeatAll: Boolean): MusicTrack? {
-        if (sourceTracks.isEmpty()) return null
-        var candidates = sourceTracks.filter { it.id !in playedIds.orEmpty() }
-        if (candidates.isEmpty()) {
-            if (!repeatAll) return null
-            playedIds = mutableSetOf<String>().apply {
-                anchorId?.takeIf { id -> sourceTracks.any { it.id == id } }?.let(::add)
-            }
-            candidates = sourceTracks.filter { it.id !in playedIds.orEmpty() }
-            if (candidates.isEmpty()) candidates = sourceTracks
+    /**
+     * Counts [trackId] as played, and also the tracks that came before it in [upcoming], which are
+     * skipped. Starts a new cycle if this one was over. Call [ensure] first.
+     */
+    fun advanceTo(trackId: String, sourceTracks: List<MusicTrack>, anchorId: String?, repeatAll: Boolean) {
+        val order = upcoming(sourceType ?: return, playlistId, sourceTracks, emptySet(), anchorId, repeatAll).map { it.id }
+        val played = playedIds.orEmpty()
+        if (repeatAll && sourceTracks.all { it.id in played }) {
+            seed++
+            playedIds = sourceTracks.filter { it.id == anchorId }.mapTo(mutableSetOf()) { it.id }
         }
-        val next = candidates.firstOrNull { it.id == reserved?.third } ?: candidates.random(random)
-        reserved = null
-        playedIds?.add(next.id)
-        return next
+        val counted = playedIds ?: mutableSetOf<String>().also { playedIds = it }
+        counted.addAll(order.take(order.indexOf(trackId) + 1))
+        counted.add(trackId)
     }
 
-    /** The track [takeNext] will pick, without advancing the cycle. Used to preload it. */
-    fun peek(
+    /**
+     * The tracks left in the cycle, in the order they will play. Once it is over, those of the next
+     * one if [repeatAll]. It does not advance the cycle.
+     */
+    fun upcoming(
         sourceType: String,
         playlistId: String?,
         sourceTracks: List<MusicTrack>,
         alreadyPlayed: Set<String>,
         anchorId: String?,
         repeatAll: Boolean,
-    ): MusicTrack? {
+    ): List<MusicTrack> {
         val inCycle = if (isSameSource(sourceType, playlistId)) playedIds.orEmpty() else emptySet()
-        var candidates = sourceTracks.filter { it.id !in alreadyPlayed && it.id !in inCycle }
-        if (candidates.isEmpty() && repeatAll) {
-            candidates = sourceTracks.filter { it.id != anchorId }.ifEmpty { sourceTracks }
-        }
-        val key = reserved?.takeIf { it.first == sourceType && it.second == playlistId }
-        val next = candidates.firstOrNull { it.id == key?.third } ?: candidates.randomOrNull(random)
-        reserved = next?.let { Triple(sourceType, playlistId, it.id) }
-        return next
+        val left = sourceTracks.filter { it.id !in alreadyPlayed && it.id !in inCycle }
+        if (left.isNotEmpty() || !repeatAll) return left.sortedBy { rank(seed, it.id) }
+        return sourceTracks.filter { it.id != anchorId }.ifEmpty { sourceTracks }.sortedBy { rank(seed + 1, it.id) }
     }
 
     /** Whether nothing would be left to play after [ensure], without changing the cycle. */
@@ -100,6 +105,14 @@ internal class ShuffleCycle(private val random: Random = Random.Default) {
         this.sourceType == sourceType && this.playlistId == playlistId
 
     companion object {
+        /** Place of a track in the order of [seed]: SplitMix64, so that close seeds give unrelated orders. */
+        private fun rank(seed: Long, trackId: String): Long {
+            var mixed = seed * 0x9E3779B97F4A7C15uL.toLong() + trackId.hashCode()
+            mixed = (mixed xor (mixed ushr 30)) * 0xBF58476D1CE4E5B9uL.toLong()
+            mixed = (mixed xor (mixed ushr 27)) * 0x94D049BB133111EBuL.toLong()
+            return mixed xor (mixed ushr 31)
+        }
+
         /** Tracks of a source that count as heard even though shuffle did not pick them. */
         fun consumedIds(
             state: PlaybackState,

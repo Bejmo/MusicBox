@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.player.QueuedTrack
@@ -46,23 +48,32 @@ internal data class QueueActions(
 
 private const val EMPTY_QUEUE = "No hay canciones pendientes. Añade canciones desde el menú de una canción."
 
-/** The pending songs only: neither the current one nor those already played. [onClose] is set when shown inside the player. */
+/** The songs that follow the queue. [source] says which list they come from. */
+internal data class UpcomingSongs(
+    val tracks: List<MusicTrack>,
+    val source: String,
+    val play: (index: Int) -> Unit,
+)
+
+/**
+ * The pending songs and, under them, the [upcoming] ones: neither the current one nor those already played.
+ * [onClose] is set when shown inside the player.
+ */
 @Composable
 internal fun QueueView(
     queue: List<QueuedTrack>,
     actions: QueueActions,
     modifier: Modifier = Modifier,
+    upcoming: UpcomingSongs? = null,
     onClose: (() -> Unit)? = null,
 ) {
-    if (queue.isEmpty()) {
+    val following = upcoming?.takeIf { it.tracks.isNotEmpty() }
+    if (queue.isEmpty() && following == null) {
         if (onClose == null) {
             EmptyState(EMPTY_QUEUE)
         } else {
             Column(modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Cola", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    CloseQueueButton(onClose)
-                }
+                QueueHeader("Cola", subtitle = null) { CloseQueueButton(onClose) }
                 EmptyState(EMPTY_QUEUE)
             }
         }
@@ -71,13 +82,13 @@ internal fun QueueView(
     // Deliberately not saveable: a restored position would be stale once playback has moved on.
     val listState = remember { LazyListState() }
     Column(modifier.fillMaxWidth().fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Cola", style = MaterialTheme.typography.titleLarge)
-                Text("${queue.size} pendientes", color = Color.LightGray)
+        if (queue.isNotEmpty()) {
+            QueueHeader("En cola", if (queue.size == 1) "1 añadida por ti" else "${queue.size} añadidas por ti") {
+                onClose?.let { CloseQueueButton(it) }
+                Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = actions.clear).padding(8.dp))
             }
-            onClose?.let { CloseQueueButton(it) }
-            Text("Vaciar", color = AppAccent, modifier = Modifier.clickable(onClick = actions.clear).padding(8.dp))
+        } else if (following != null) {
+            QueueHeader("Siguientes", following.source) { onClose?.let { CloseQueueButton(it) } }
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
             itemsIndexed(queue, key = { _, entry -> entry.entryId }, contentType = { _, _ -> "queued-track" }) { pendingIndex, entry ->
@@ -105,7 +116,42 @@ internal fun QueueView(
                     )
                 }
             }
+            if (following != null) {
+                if (queue.isNotEmpty()) {
+                    item(key = "upcoming-header", contentType = "upcoming-header") {
+                        Column(Modifier.animateItem()) {
+                            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), color = Color.DarkGray)
+                            QueueHeader("Siguientes", following.source, horizontalPadding = 8.dp)
+                        }
+                    }
+                }
+                // Without keys: a song can be twice, in what is left of the thread and in its list.
+                itemsIndexed(following.tracks, contentType = { _, _ -> "upcoming-track" }) { index, track ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        QueueTrackInfo(track, onClick = { following.play(index) })
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun QueueHeader(
+    title: String,
+    subtitle: String?,
+    horizontalPadding: Dp = 20.dp,
+    buttons: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            if (subtitle != null) Text(subtitle, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        buttons()
     }
 }
 

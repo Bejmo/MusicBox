@@ -46,6 +46,7 @@ import com.musicbox.app.ui.components.isLowAndWide
 import com.musicbox.app.ui.lyrics.CurrentVerse
 import com.musicbox.app.ui.lyrics.LyricsActions
 import com.musicbox.app.ui.queue.QueueActions
+import com.musicbox.app.ui.queue.UpcomingSongs
 import kotlinx.coroutines.flow.StateFlow
 
 private val COMPACT_HEADER_HEIGHT = 72.dp
@@ -73,6 +74,7 @@ internal fun FullPlayer(
     queueVisible: Boolean,
     onQueueVisibleChange: (Boolean) -> Unit,
     queueActions: QueueActions,
+    upcoming: UpcomingSongs?,
     /** Name of the list the song comes from. */
     sourceName: String,
     /** Opens it; null when it has no screen. */
@@ -207,6 +209,7 @@ internal fun FullPlayer(
         PlayerQueuePanel(
             playback = playback,
             next = neighbors?.next,
+            upcoming = upcoming,
             sheet = queueSheet,
             actions = queueActions,
             onRelease = ::releaseQueue,

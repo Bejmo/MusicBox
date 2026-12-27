@@ -16,6 +16,17 @@ internal fun playbackSourceName(sourceType: String?, sourceId: String?, playlist
     else -> "Biblioteca"
 }
 
+/** Where the songs that follow the queue come from. */
+internal fun upcomingSourceLabel(sourceType: String, sourceId: String?, playlists: List<MusicPlaylist>): String {
+    val name = playbackSourceName(sourceType, sourceId, playlists)
+    return when (sourceType) {
+        PlaybackSource.PLAYLIST -> "De la playlist «$name»"
+        PlaybackSource.ALBUM -> "Del álbum «$name»"
+        PlaybackSource.FAVORITES, PlaybackSource.ARTIST, PlaybackSource.YOUTUBE -> "De $name"
+        else -> "De la biblioteca"
+    }
+}
+
 /** Screen of the list a song was played from; null when it does not have one of its own. */
 internal fun playbackSourcePlace(sourceType: String?, sourceId: String?, playlists: List<MusicPlaylist>): Place? = when (sourceType) {
     PlaybackSource.FAVORITES -> Place(Destination.FAVORITES)

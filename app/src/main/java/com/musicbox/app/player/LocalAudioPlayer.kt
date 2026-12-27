@@ -122,6 +122,8 @@ class LocalAudioPlayer(
     // --- Playback commands ---
 
     fun playNow(track: MusicTrack, sourceType: String = PlaybackSource.LIBRARY, sourcePlaylistId: String? = null) {
+        // Before the state changes, so that what is decided from it already has the new order.
+        if (mutableState.value.shuffleEnabled) shuffle.startSource(sourceType, sourcePlaylistId)
         playCurrent(PlaybackQueue.play(mutableState.value, QueuedTrack(track, sourceType, sourcePlaylistId)))
         if (mutableState.value.shuffleEnabled) {
             scope.launch {
@@ -263,6 +265,23 @@ class LocalAudioPlayer(
         playCurrent(PlaybackQueue.select(mutableState.value, entryId) ?: return)
     }
 
+    /** Jumps to one of the tracks that follow the queue, skipping those before it. The queue stays. */
+    fun playUpcoming(shown: UpcomingTracks, index: Int) {
+        shown.thread.getOrNull(index)?.let { entry ->
+            playCurrent(PlaybackQueue.goTo(mutableState.value, entry.entryId) ?: return)
+            return
+        }
+        val trackId = shown.source.getOrNull(index - shown.thread.size)?.id ?: return
+        scope.launch {
+            val source = repository.sourceTracks(shown.sourceType, shown.sourcePlaylistId)
+            val track = source.firstOrNull { it.id == trackId } ?: return@launch
+            val current = mutableState.value
+            val item = QueuedTrack(track, shown.sourceType, shown.sourcePlaylistId)
+            val anchorId = PlaybackQueue.afterSource(current)?.track?.id
+            playCurrent(commit(NextStep.FromSource(item, anchorId, source), current) ?: return@launch)
+        }
+    }
+
     fun removeFromQueue(entryId: String) = editQueue { PlaybackQueue.remove(it, entryId) }
 
     fun moveInQueue(entryId: String, offset: Int) = editQueue { PlaybackQueue.move(it, entryId, offset) }
@@ -295,7 +314,7 @@ class LocalAudioPlayer(
     fun forgetTracks(trackIds: Set<String>) {
         val current = mutableState.value
         val currentTrackDeleted = current.track?.id in trackIds
-        if (!currentTrackDeleted && (current.thread + current.queue).none { it.track.id in trackIds }) return
+        if (!currentTrackDeleted && (current.thread + current.queue + listOfNotNull(current.sourceAnchor)).none { it.track.id in trackIds }) return
         if (currentTrackDeleted) {
             player.pause()
             audioFocus.abandon()
@@ -388,13 +407,14 @@ class LocalAudioPlayer(
     private suspend fun planStep(naturalEnd: Boolean): NextStep? {
         val current = mutableState.value
         val source = if (PlaybackQueue.next(current) == null) {
-            val last = current.thread.lastOrNull()
-            repository.sourceTracks(last?.sourceType ?: PlaybackSource.LIBRARY, last?.sourcePlaylistId)
+            val after = PlaybackQueue.afterSource(current)
+            repository.sourceTracks(after?.sourceType ?: PlaybackSource.LIBRARY, after?.sourcePlaylistId)
         } else {
             emptyList()
         }
         val latest = mutableState.value
         if (latest.thread != current.thread || latest.threadCursor != current.threadCursor) return null
+        if (latest.sourceAnchor != current.sourceAnchor) return null
         return NextStep.decide(latest, naturalEnd, source, shuffle)
     }
 
@@ -404,7 +424,7 @@ class LocalAudioPlayer(
         is NextStep.FromSource -> {
             if (current.shuffleEnabled) {
                 ensureShuffleCycle(current, step.source, step.item.sourceType, step.item.sourcePlaylistId)
-                shuffle.takeNext(step.source, step.anchorId, current.repeatMode == RepeatMode.ALL)
+                shuffle.advanceTo(step.item.track.id, step.source, step.anchorId, current.repeatMode == RepeatMode.ALL)
             }
             PlaybackQueue.play(current, step.item)
         }
@@ -421,13 +441,14 @@ class LocalAudioPlayer(
         val thread: List<QueuedTrack>,
         val threadCursor: Int,
         val queue: List<QueuedTrack>,
+        val sourceAnchor: QueuedTrack?,
         val repeatMode: RepeatMode,
         val shuffleEnabled: Boolean,
         val sleepTimerMode: SleepTimerMode,
     )
 
     private fun PlaybackState.planInputs() =
-        PlanInputs(thread, threadCursor, queue, repeatMode, shuffleEnabled, sleepTimerMode)
+        PlanInputs(thread, threadCursor, queue, sourceAnchor, repeatMode, shuffleEnabled, sleepTimerMode)
 
     private fun startPreloading() {
         scope.launch {
@@ -532,6 +553,15 @@ class LocalAudioPlayer(
         }
 
         return TrackNeighbors(entry.entryId, previousTrack, nextTrack)
+    }
+
+    /** What follows the pending tracks, to list it. Null without a track. */
+    suspend fun upcomingTracks(): UpcomingTracks? {
+        val current = mutableState.value
+        if (current.track == null) return null
+        val after = PlaybackQueue.afterSource(current)
+        val source = repository.sourceTracks(after?.sourceType ?: PlaybackSource.LIBRARY, after?.sourcePlaylistId)
+        return UpcomingTracks.of(current, source, shuffle)
     }
 
     // --- Engine ---

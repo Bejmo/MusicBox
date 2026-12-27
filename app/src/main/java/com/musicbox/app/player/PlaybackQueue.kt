@@ -15,12 +15,15 @@ internal object PlaybackQueue {
 
     fun current(state: PlaybackState): QueuedTrack? = state.thread.getOrNull(state.threadCursor)
 
-    /** Entry whose source playback continues from once the thread and the pending tracks run out. */
-    fun afterSource(state: PlaybackState): QueuedTrack? = state.queue.lastOrNull() ?: state.thread.lastOrNull()
+    /**
+     * Entry whose source playback continues from once the thread and the pending tracks run out. The
+     * pending tracks do not change it, whatever list they were added from.
+     */
+    fun afterSource(state: PlaybackState): QueuedTrack? = state.sourceAnchor ?: state.thread.lastOrNull()
 
     /**
-     * Plays [item] at the end of the thread, wherever the cursor is. A track that is already last
-     * is not repeated in the thread.
+     * Plays [item] at the end of the thread, wherever the cursor is, and goes on from it through its
+     * source. A track that is already last is not repeated in the thread.
      */
     fun play(state: PlaybackState, item: QueuedTrack): PlaybackState {
         val last = state.thread.lastOrNull()
@@ -29,7 +32,7 @@ internal object PlaybackQueue {
         } else {
             state.thread + item
         }
-        return state.withThread(thread, thread.lastIndex)
+        return state.copy(sourceAnchor = item).withThread(thread, thread.lastIndex)
     }
 
     /** Puts [item] before the whole thread and moves the cursor to it. */
@@ -49,11 +52,20 @@ internal object PlaybackQueue {
     fun back(state: PlaybackState): PlaybackState? =
         if (state.threadCursor > 0) state.copy(threadCursor = state.threadCursor - 1) else null
 
-    /** Plays a pending entry: it leaves the queue for the end of the thread. Null if it is not pending. */
+    /** Moves to an entry of the thread. Null if it is not there. */
+    fun goTo(state: PlaybackState, entryId: String): PlaybackState? {
+        val index = state.thread.indexOfFirst { it.entryId == entryId }
+        return if (index < 0) null else state.copy(threadCursor = index)
+    }
+
+    /**
+     * Plays a pending entry: it leaves the queue for the end of the thread. Null if it is not pending.
+     * Its source only counts when nothing had been played before.
+     */
     fun select(state: PlaybackState, entryId: String): PlaybackState? {
         val pending = state.queue.firstOrNull { it.entryId == entryId } ?: return null
         val thread = state.thread + pending
-        return state.copy(queue = state.queue - pending).withThread(thread, thread.lastIndex)
+        return state.copy(queue = state.queue - pending, sourceAnchor = afterSource(state) ?: pending).withThread(thread, thread.lastIndex)
     }
 
     fun playNext(state: PlaybackState, item: QueuedTrack): PlaybackState = state.copy(queue = listOf(item) + state.queue)
@@ -85,13 +97,22 @@ internal object PlaybackQueue {
 
     /**
      * Drops every entry of the deleted tracks. The cursor stays on the current entry, or moves to the
-     * one before it if that was deleted.
+     * one before it if that was deleted. The source goes on from the last track of it that is left.
      */
-    fun forget(state: PlaybackState, trackIds: Set<String>): PlaybackState = state.copy(
-        thread = state.thread.filterNot { it.track.id in trackIds },
-        threadCursor = state.thread.take(state.threadCursor + 1).count { it.track.id !in trackIds } - 1,
-        queue = state.queue.filterNot { it.track.id in trackIds },
-    )
+    fun forget(state: PlaybackState, trackIds: Set<String>): PlaybackState {
+        val thread = state.thread.filterNot { it.track.id in trackIds }
+        val anchor = state.sourceAnchor
+        return state.copy(
+            thread = thread,
+            threadCursor = state.thread.take(state.threadCursor + 1).count { it.track.id !in trackIds } - 1,
+            queue = state.queue.filterNot { it.track.id in trackIds },
+            sourceAnchor = if (anchor == null || anchor.track.id !in trackIds) {
+                anchor
+            } else {
+                thread.lastOrNull { it.sourceType == anchor.sourceType && it.sourcePlaylistId == anchor.sourcePlaylistId } ?: anchor
+            },
+        )
+    }
 
     /**
      * Swaps the copies of the tracks held by the state for their latest version, after a metadata
@@ -105,10 +126,11 @@ internal object PlaybackQueue {
         val track = state.track?.let { tracks[it.id] ?: it }
         val thread = state.thread.map { it.latest() }
         val queue = state.queue.map { it.latest() }
-        return if (track == state.track && thread == state.thread && queue == state.queue) {
+        val anchor = state.sourceAnchor?.latest()
+        return if (track == state.track && thread == state.thread && queue == state.queue && anchor == state.sourceAnchor) {
             state
         } else {
-            state.copy(track = track, thread = thread, queue = queue)
+            state.copy(track = track, thread = thread, queue = queue, sourceAnchor = anchor)
         }
     }
 
