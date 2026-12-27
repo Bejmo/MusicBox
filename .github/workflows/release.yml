@@ -23,6 +23,11 @@ jobs:
       - name: Check that the tag is in main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
+      - name: Read what is new from CHANGELOG.md
+        run: |
+          bash .github/release_notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -46,4 +51,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/MusicBox.apk dist/version.json --verify-tag --title "MusicBox ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/MusicBox.apk dist/version.json --verify-tag --title "MusicBox ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

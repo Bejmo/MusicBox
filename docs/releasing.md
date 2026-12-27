@@ -11,6 +11,14 @@
 
 ## Publish a version
 
+Each change that users notice is written in `CHANGELOG.md`, in English, under `## NEXT VERSION` at the top. Before publishing, replace that heading with the version and the date, like `## 1.2.0 - 2027-01-15`, and commit it in `dev`. That section becomes the text of the release. To see it:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" .github/release_notes.sh v1.2.0
+```
+
+Then:
+
 ```powershell
 git switch main
 git merge --ff-only dev
@@ -19,7 +27,7 @@ git push origin main v1.1.0
 git switch dev
 ```
 
-The tag starts `.github/workflows/release.yml`, which runs the tests, builds and signs the APK, and creates the release. If it fails, nothing is published: fix it and use a new tag. The version always goes up, or phones will not see it as new.
+The tag starts `.github/workflows/release.yml`, which stops if `CHANGELOG.md` has no section for the version, runs the tests, builds and signs the APK, and creates the release. If it fails, nothing is published: fix it and use a new tag. The version always goes up, or phones will not see it as new.
 
 ## Once, before the first version
 
