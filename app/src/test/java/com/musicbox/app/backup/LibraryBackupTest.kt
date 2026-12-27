@@ -14,6 +14,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +44,7 @@ class LibraryBackupTest {
         plays = listOf(TrackPlay(video, 11)),
         matches = listOf(SongMatch("spotify:track:2", video)),
     )
-    private val settings = BackupSettings("ALBUMS", 200, true, false, BackupWidget(-1, 2, 3, true, false))
+    private val settings = BackupSettings("ALBUMS", 200, true, false, BackupWidget(-1, 2, 3, true, false), "SAVER")
 
     private fun backup(covers: Set<String> = emptySet()) = LibraryBackup.of(content, covers, settings, createdAt = 1)
 
@@ -80,6 +81,14 @@ class LibraryBackupTest {
         assertEquals(listOf(null, null), saved.tracks.map { it.cover })
         assertEquals("file:///new", saved.restored(onDevice, mapOf(video to "file:///new")).tracks.first().artworkUri)
         assertEquals(YouTubeIds.thumbnailUrl(video), saved.restored(onDevice).tracks.first().artworkUri)
+    }
+
+    @Test
+    fun `listening to a song is not a change, and editing it is`() {
+        fun of(content: LibraryContent, createdAt: Long) = LibraryBackup.of(content, emptySet(), settings, createdAt).fingerprint(emptyList())
+        assertEquals(of(content, 1), of(content.copy(plays = emptyList()), 2))
+        assertNotEquals(of(content, 1), of(content.copy(tracks = content.tracks.map { it.copy(title = "Otro") }), 1))
+        assertNotEquals(backup().fingerprint(emptyList()), backup().fingerprint(listOf("cover")))
     }
 
     @Test

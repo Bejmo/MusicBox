@@ -4,11 +4,13 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.download.DownloadSettings
 import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.ui.library.LibrarySettings
 import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.widget.WidgetAppearance
 import com.musicbox.app.widget.WidgetSettings
+import com.musicbox.app.youtube.AudioQuality
 import com.musicbox.app.youtube.YouTubeIds
 import java.io.File
 import java.io.InputStream
@@ -21,6 +23,14 @@ import kotlinx.coroutines.withContext
 /** The songs imported from files of the phone, which cannot be downloaded again. */
 data class ImportedAudio(val count: Int = 0, val bytes: Long = 0L)
 
+/** A backup with the files that go with it, by the ID of their song. */
+class PreparedBackup(val backup: LibraryBackup, val covers: Map<String, File>, val audio: Map<String, File>) {
+    val isEmpty: Boolean get() = backup.tracks.isEmpty() && backup.playlists.isEmpty()
+
+    /** A cover changed by the user keeps its name. */
+    fun fingerprint(): String = backup.fingerprint(covers.map { (id, file) -> "$id:${file.length()}:${file.lastModified()}" })
+}
+
 /** Writes the library to a file that the user picks, and puts it back from it. */
 class BackupManager(
     private val contentResolver: ContentResolver,
@@ -28,6 +38,7 @@ class BackupManager(
     private val librarySettings: LibrarySettings,
     private val lyricsSettings: LyricsSettings,
     private val widgetSettings: WidgetSettings,
+    private val downloadSettings: DownloadSettings,
     private val musicDirectory: File,
     private val coversDirectory: File,
 ) {
@@ -37,14 +48,17 @@ class BackupManager(
     }.flowOn(Dispatchers.IO)
 
     /** @param includeAudio also of the imported songs, which would be lost otherwise. */
-    suspend fun export(target: Uri, includeAudio: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun prepare(includeAudio: Boolean): PreparedBackup = withContext(Dispatchers.IO) {
         val content = repository.libraryContent()
         val covers = content.tracks.mapNotNull { track -> customCover(track)?.let { track.id to it } }.toMap()
         val audio = if (includeAudio) content.tracks.mapNotNull { track -> importedFile(track)?.let { track.id to it } }.toMap() else emptyMap()
-        val backup = LibraryBackup.of(content, covers.keys, currentSettings(), System.currentTimeMillis())
+        PreparedBackup(LibraryBackup.of(content, covers.keys, currentSettings(), System.currentTimeMillis()), covers, audio)
+    }
+
+    suspend fun write(target: Uri, content: PreparedBackup) = withContext(Dispatchers.IO) {
         // Truncated, in case it takes the place of a longer file.
         val output = checkNotNull(contentResolver.openOutputStream(target, "wt")) { "Could not open the file to write" }
-        BackupArchive.write(output, backup, covers, audio)
+        BackupArchive.write(output, content.backup, content.covers, content.audio)
     }
 
     /** Null if it is not a backup that can be read. */
@@ -105,6 +119,7 @@ class BackupManager(
         verseVisible = lyricsSettings.verseVisible.value,
         carLyricsVisible = lyricsSettings.carLyricsVisible.value,
         widget = widgetSettings.appearance.value.let { BackupWidget(it.background, it.primary, it.secondary, it.hideCover, it.coverColors) },
+        downloadQuality = downloadSettings.quality.value.name,
     )
 
     private fun apply(settings: BackupSettings) {
@@ -112,6 +127,7 @@ class BackupManager(
         settings.lyricsOffsetMs?.let(lyricsSettings::setOffset)
         settings.verseVisible?.let(lyricsSettings::setVerseVisible)
         settings.carLyricsVisible?.let(lyricsSettings::setCarLyricsVisible)
+        AudioQuality.entries.firstOrNull { it.name == settings.downloadQuality }?.let(downloadSettings::setQuality)
         settings.widget?.let { widgetSettings.setAppearance(WidgetAppearance(it.background, it.primary, it.secondary, it.hideCover, it.coverColors)) }
     }
 }

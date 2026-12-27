@@ -30,6 +30,18 @@ class AudioFormatTest {
     }
 
     @Test
+    fun `saving takes the light opus and never a light m4a`() {
+        fun choose(quality: AudioQuality, vararg offered: Pair<String, Int>) =
+            chooseAudio(audioCandidates(offered.toList(), quality.format) { it.first }, quality, { it.first }, { it.second })?.second
+
+        val offered = arrayOf(m4a to 49_000, m4a to 130_000, opus to 54_000, opus to 71_000, opus to 139_000)
+        assertEquals(130_000, choose(AudioQuality.NORMAL, *offered))
+        assertEquals(71_000, choose(AudioQuality.SAVER, *offered))
+        assertEquals(120_000, choose(AudioQuality.SAVER, m4a to 130_000, opus to 120_000, opus to 139_000))
+        assertEquals(130_000, choose(AudioQuality.SAVER, m4a to 49_000, m4a to 130_000))
+    }
+
+    @Test
     fun `saved mime types map back to their format`() {
         AudioFormat.entries.forEach { assertEquals(it, AudioFormat.fromMimeType(it.mimeType)) }
         assertEquals("webm", AudioFormat.fromMimeType("audio/webm").extension)

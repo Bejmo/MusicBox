@@ -35,6 +35,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,12 +66,15 @@ import com.musicbox.app.ui.components.SearchTopBar
 import com.musicbox.app.ui.components.center
 import com.musicbox.app.ui.components.rememberReorderState
 import com.musicbox.app.ui.components.showBriefMessage
+import com.musicbox.app.ui.components.totalSizeBytes
 import com.musicbox.app.ui.dialogs.DeleteTracksDialog
 import com.musicbox.app.ui.player.rememberCoverColor
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.theme.AppBackground
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Kept by each row and not by the list, so that the header reaches the edges. */
 private val ROW_PADDING = PaddingValues(start = 8.dp, end = 4.dp)
@@ -203,6 +207,8 @@ internal fun TrackList(
     val cover = remember(tracks) { tracks.firstOrNull { it.artworkUri != null } ?: tracks.firstOrNull() }
     val noColor = remember { mutableStateOf(AppBackground) }
     val headerColor = if (hasHeader && cover != null) rememberCoverColor(cover) else noColor
+    // Kept here and not in the header, which leaves the list when scrolling.
+    val sizeBytes by produceState(0L, tracks) { if (hasHeader) value = withContext(Dispatchers.IO) { totalSizeBytes(tracks) } }
     val headerVisible = hasHeader && !state.search.visible
     var headerHeight by remember { mutableIntStateOf(1) }
     // Read while drawing, so that scrolling does not recompose.
@@ -231,6 +237,7 @@ internal fun TrackList(
                     canPlay = visibleTracks.isNotEmpty(),
                     sourceName = sourceName,
                     missingCount = gaps.size,
+                    sizeBytes = sizeBytes,
                 ) {
                     if (mode == TrackListMode.SYNCED_PLAYLIST) {
                         BarButton(MusicBoxIcon.Refresh, "Actualizar playlist", actions.refreshPlaylist, tint = Color.LightGray, enabled = refreshEnabled)

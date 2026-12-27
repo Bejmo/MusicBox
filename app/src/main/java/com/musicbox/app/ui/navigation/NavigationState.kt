@@ -48,7 +48,7 @@ data class NavigationState(
 
     /** Screen whose button is lit in the bottom bar: the settings keep the one they were opened from. */
     val barDestination: Destination
-        get() = if (backgroundDestination == Destination.SETTINGS) origins.lastOrNull()?.destination ?: Destination.HOME else backgroundDestination
+        get() = if (backgroundDestination.isInSettings) origins.lastOrNull { !it.destination.isInSettings }?.destination ?: Destination.HOME else backgroundDestination
 
     /** Screen drawn under the player sheet, with what it shows. */
     val shownScreen: ShownScreen

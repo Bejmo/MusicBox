@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.musicbox.app.AppContainer
+import com.musicbox.app.backup.BackupFrequency
 import com.musicbox.app.backup.ImportedAudio
 import com.musicbox.app.backup.LibraryBackup
 import com.musicbox.app.data.CollectionKind
@@ -28,6 +29,7 @@ import com.musicbox.app.ui.navigation.Place
 import com.musicbox.app.ui.search.YouTubeSearcher
 import com.musicbox.app.ui.search.toStreamedTrack
 import com.musicbox.app.ui.settings.BackupWork
+import com.musicbox.app.youtube.AudioQuality
 import com.musicbox.app.youtube.YouTubeResult
 import com.musicbox.app.youtube.YouTubeSearch
 import java.util.UUID
@@ -100,14 +102,17 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val librarySettings = container.librarySettings
     private val lyricsService = container.lyrics
     private val lyricsSettings = container.lyricsSettings
+    private val downloadSettings = container.downloadSettings
     private val updateManager = container.updates
     private val playlistService = container.playlistService
     private val metadataRefresher = container.metadataRefresher
     private val backups = container.backups
+    private val automaticBackups = container.automaticBackups
     val player = container.player
     val playback = player.state
     val downloads = downloadManager.state
     val defaultLibraryTab = librarySettings.defaultTab
+    val downloadQuality = downloadSettings.quality
     val metadataProgress = metadataRefresher.progress
     val metadataOutcome = metadataRefresher.outcome
     val updateState = updateManager.state
@@ -145,7 +150,7 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val mutableNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /** What went wrong while playing or importing, to show it for a moment. */
-    val notices = merge(player.failures, mutableNotices)
+    val notices = merge(player.failures, automaticBackups.messages, mutableNotices)
 
     val playlistSummaries = combine(repository.tracks, repository.allPlaylistLinks, ::playlistSummaries)
         .flowOn(Dispatchers.Default)
@@ -173,6 +178,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     fun navigate(destination: Destination) = navigation.update { it.switchTo(destination) }
 
     fun openSettings() = navigation.update { it.enter(Place(Destination.SETTINGS)) }
+
+    fun openBackups() = navigation.update { it.enter(Place(Destination.BACKUP)) }
 
     fun open(place: Place) = navigation.update { it.enter(place) }
 
@@ -227,9 +234,20 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     val songsWithoutAudio = repository.withoutAudio.map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
 
     fun exportBackup(target: Uri, includeAudio: Boolean) = workOnBackup(BackupWork.EXPORTING, "No se ha podido guardar la copia") {
-        backups.export(target, includeAudio)
+        backups.write(target, backups.prepare(includeAudio))
+        automaticBackups.backupSaved()
         mutableNotices.emit("Copia de seguridad guardada")
     }
+
+    val automaticBackup = automaticBackups.state
+
+    fun setBackupFrequency(frequency: BackupFrequency) = automaticBackups.setFrequency(frequency)
+
+    fun setBackupFolder(folder: Uri, frequency: BackupFrequency) = automaticBackups.setFolder(folder, frequency)
+
+    fun backUpNow() = automaticBackups.runNow()
+
+    fun backUpIfDue() = automaticBackups.runIfDue()
 
     /** Reads the file and asks before changing anything. */
     fun openBackup(source: Uri) {
@@ -412,6 +430,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     }
 
     fun shiftLyrics(deltaMs: Long) = withCurrentTrack { repository.shiftLyrics(it, deltaMs, lyricsOffset.value) }
+
+    fun setDownloadQuality(quality: AudioQuality) = downloadSettings.setQuality(quality)
 
     fun setLyricsOffset(offsetMs: Long) = lyricsSettings.setOffset(offsetMs)
 

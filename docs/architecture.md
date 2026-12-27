@@ -127,7 +127,7 @@ The buttons are broadcasts to `PlaybackWidgetProvider`, which may start the proc
 
 `TrackDownloader` resolves the video (`YouTubeAudioResolver`, which mints a PoToken in a hidden WebView), then `DirectAudioDownloader` fetches it, through SABR when the resolver returns a SABR stream and with a plain HTTP request otherwise. A rejected attestation is retried once with a fresh token.
 
-Audio is saved as YouTube serves it, without transcoding: `<videoId>.m4a` (AAC). Songs saved as `<videoId>.webm` (Opus), when the settings offered it, still play, and downloading them again keeps their format, falling back to M4A when the video has no Opus. `AudioFormat` picks the stream.
+Audio is saved as YouTube serves it, without transcoding: `<videoId>.m4a` (AAC) or, with the SAVER quality of `DownloadSettings`, `<videoId>.webm` (Opus of about 70 kbps), falling back to M4A when the video has no Opus. Downloading a saved song again keeps its format. `chooseAudio` in `AudioFormat.kt` picks the stream. Songs played without saving are always M4A.
 
 Synchronizing a playlist mirrors YouTube without emptying the stored copy. `PlaylistDiff` compares the new listing with the one recorded in `playlist_tracks` (`listingTitle`, `listingArtist`, `listingDurationMs`), not with the editable track metadata, so manual edits are not changes. Metadata is read only for tracks whose listing changed; the first synchronization after the upgrade just records the reference. Removals, order and changed data are applied in one transaction (`applyPlaylistSync`), then new songs join as they download; a failed download does not stop the rest. "Actualizar metadatos" reads every track again, four at a time, replacing manual edits. In the library, `LibraryMetadataRefresher` does the same for every song from YouTube, outside the download queue and without looking for lyrics. `unlinkPlaylist` turns a synchronized playlist into a local one by clearing its source; it keeps its ID, so synchronizing the same YouTube playlist again makes another one with a new ID (`newSyncedPlaylistId`).
 
@@ -152,6 +152,8 @@ Covers from the network are downloaded once to `cacheDir/artwork` (`ArtworkStore
 `BackupManager` exports the library to a ZIP that the user places wherever they want: `backup.json` (`LibraryBackup`) and the files that go with it. It only has what cannot be read again from YouTube: playlists and their order, the data of the songs, favorites, lyrics offsets, custom covers, the matches of the Spotify songs, settings and, if asked for, the audio of the imported songs. The titles of every song are there because nothing records which ones were edited.
 
 Restoring replaces the playlists and settings, and deletes no song or audio. A song from YouTube that is not on the device is stored with the path of a file that does not exist: `MusicTrack.playsFromYouTube` makes the player stream it meanwhile, and the `PENDING_SONGS` request of the download queue gets its audio without touching its data (`saveDownloaded` does the same if a playlist gets it first). An imported song without audio becomes a `MissingTrack` in its playlists.
+
+`AutomaticBackups` saves one in a folder chosen by the user when `MainActivity` starts, if it is time (`BackupFrequency`) and the content changed since the last one (`LibraryBackup.fingerprint`). It remembers the files it made and deletes only those, down to the last five.
 
 ## Updates
 

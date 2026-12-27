@@ -2,6 +2,7 @@ package com.musicbox.app
 
 import android.content.Context
 import com.musicbox.app.artwork.ArtworkPrefetcher
+import com.musicbox.app.backup.AutomaticBackups
 import com.musicbox.app.backup.BackupManager
 import com.musicbox.app.car.CarCatalog
 import com.musicbox.app.car.PlayRequests
@@ -13,6 +14,7 @@ import com.musicbox.app.data.OrphanTracks
 import com.musicbox.app.download.AudioStreams
 import com.musicbox.app.download.DirectAudioDownloader
 import com.musicbox.app.download.DownloadManager
+import com.musicbox.app.download.DownloadSettings
 import com.musicbox.app.download.DownloadQueueStore
 import com.musicbox.app.download.DownloadService
 import com.musicbox.app.download.LibraryMetadataRefresher
@@ -100,11 +102,10 @@ class AppContainer(private val context: Context) {
     private val artists by lazy { YouTubeArtists() }
     val playlistService by lazy { YouTubePlaylistService(artists) }
 
-    private fun trackDownloader(directory: File, played: TrackDownloader? = null) =
-        TrackDownloader(audioResolver, DirectAudioDownloader(), directory, played)
+    val downloadSettings by lazy { DownloadSettings(context) }
 
     private val streamsDirectory by lazy { File(context.cacheDir, "streams") }
-    private val streamDownloader by lazy { trackDownloader(streamsDirectory) }
+    private val streamDownloader by lazy { TrackDownloader(audioResolver, DirectAudioDownloader(), streamsDirectory) }
     private val streams by lazy {
         val downloader = streamDownloader
         AudioStreams(streamsDirectory, CoroutineScope(SupervisorJob() + Dispatchers.IO)) { videoId, report ->
@@ -118,7 +119,9 @@ class AppContainer(private val context: Context) {
         }
     }
     val downloads by lazy {
-        val trackDownloader = trackDownloader(musicDirectory, played = streamDownloader)
+        val trackDownloader = TrackDownloader(audioResolver, DirectAudioDownloader(), musicDirectory, played = streamDownloader) {
+            downloadSettings.quality.value
+        }
         DownloadManager(
             YouTubePlaylistSynchronizer(
                 playlistService,
@@ -149,8 +152,10 @@ class AppContainer(private val context: Context) {
     val updates by lazy { UpdateManager(context, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
 
     val backups by lazy {
-        BackupManager(context.contentResolver, repository, librarySettings, lyricsSettings, widgetSettings, musicDirectory, File(context.filesDir, "artwork"))
+        BackupManager(context.contentResolver, repository, librarySettings, lyricsSettings, widgetSettings, downloadSettings, musicDirectory, File(context.filesDir, "artwork"))
     }
+
+    val automaticBackups by lazy { AutomaticBackups(context, backups, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
 
     /** Starts storing the missing covers. Calling it again does nothing. */
     fun prefetchArtwork() {

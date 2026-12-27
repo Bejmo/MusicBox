@@ -55,14 +55,14 @@ internal fun SettingsGroup(title: String, rows: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun SettingsRow(label: String, value: String, onClick: () -> Unit) {
+internal fun SettingsRow(label: String, value: String, valueColor: Color = Color.LightGray, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor)
         MusicBoxIcon(MusicBoxIcon.Forward, tint = Color.LightGray, size = 18.dp)
     }
 }

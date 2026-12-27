@@ -1,6 +1,7 @@
 package com.musicbox.app.ui.components
 
 import com.musicbox.app.data.MusicTrack
+import java.io.File
 
 /** Milliseconds as m:ss. */
 internal fun formatDuration(durationMs: Long): String {
@@ -10,6 +11,10 @@ internal fun formatDuration(durationMs: Long): String {
 
 /** Sum of the known durations. */
 internal fun totalDurationMs(tracks: List<MusicTrack>): Long = tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
+
+/** What the audio on the phone takes. A song that is twice in the list has one file. Reads the disk. */
+internal fun totalSizeBytes(tracks: List<MusicTrack>): Long =
+    tracks.mapTo(HashSet()) { it.filePath }.sumOf { if (it.isEmpty()) 0L else File(it).length() }
 
 /** Length of a whole list: hours and minutes, or seconds under a minute. */
 internal fun formatTotalDuration(durationMs: Long): String {

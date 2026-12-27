@@ -372,7 +372,7 @@ class DownloadManager(
         val stored = repository.getTrack(id)?.takeIf { File(it.filePath).exists() }
         val (audio, file) = trackDownloader.download(
             input = request.sourceUrl,
-            format = stored?.let { AudioFormat.fromMimeType(it.mimeType) } ?: AudioFormat.M4A,
+            format = stored?.let { AudioFormat.fromMimeType(it.mimeType) },
             onResolved = { resolved ->
                 updateRunning(id) { it.copy(title = resolved.title) }
                 updateTrack(id, id) { it.copy(title = resolved.title, artist = resolved.artist, status = "Descargando…") }

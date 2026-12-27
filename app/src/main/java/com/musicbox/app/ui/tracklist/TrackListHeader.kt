@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.tracklist
 
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -65,6 +67,7 @@ internal fun TrackListHeader(
     canPlay: Boolean,
     sourceName: String? = null,
     missingCount: Int = 0,
+    sizeBytes: Long = 0L,
     buttons: @Composable RowScope.() -> Unit,
 ) {
     val duration = remember(tracks) { totalDurationMs(tracks) }
@@ -98,6 +101,7 @@ internal fun TrackListHeader(
                     sourceName,
                     songCount(tracks.size),
                     formatTotalDuration(duration).takeIf { duration > 0L },
+                    Formatter.formatShortFileSize(LocalContext.current, sizeBytes).takeIf { sizeBytes > 0L },
                     (if (missingCount == 1) "falta 1" else "faltan $missingCount").takeIf { missingCount > 0 },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,

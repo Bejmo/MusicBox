@@ -1,6 +1,7 @@
 package com.musicbox.app.download
 
 import com.musicbox.app.youtube.AudioFormat
+import com.musicbox.app.youtube.AudioQuality
 import com.musicbox.app.youtube.ResolvedYouTubeAudio
 import com.musicbox.app.youtube.YouTubeAudioResolver
 import com.musicbox.app.youtube.YouTubeIds
@@ -14,6 +15,7 @@ class TrackDownloader(
     private val musicDirectory: File,
     /** The one of the songs played from YouTube, which may already have the audio. */
     private val played: TrackDownloader? = null,
+    private val quality: () -> AudioQuality = { AudioQuality.NORMAL },
 ) {
     private val attestationRetry = AttestationRetry()
 
@@ -27,18 +29,20 @@ class TrackDownloader(
 
     /**
      * @param input video ID or link.
-     * @param format M4A, except to keep the one of a song already saved.
+     * @param format to keep the one of a song already saved. Null for the one of the quality chosen in the settings.
      * @param onResolved called once, before the first download attempt.
      * @param onRetry called before retrying with a fresh attestation.
      */
     suspend fun download(
         input: String,
-        format: AudioFormat = AudioFormat.M4A,
+        format: AudioFormat? = null,
         onResolved: (ResolvedYouTubeAudio) -> Unit = {},
         onRetry: () -> Unit = {},
         onProgress: (videoId: String, downloadedBytes: Long, estimatedTotalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result {
-        played?.resolved?.get(YouTubeIds.extractVideoId(input).orEmpty())?.takeIf { AudioFormat.fromMimeType(it.mimeType) == format }?.let { audio ->
+        val wanted = quality()
+        val wantedFormat = format ?: wanted.format
+        played?.resolved?.get(YouTubeIds.extractVideoId(input).orEmpty())?.takeIf { AudioFormat.fromMimeType(it.mimeType) == wantedFormat }?.let { audio ->
             copyPlayed(audio)?.let { file ->
                 onResolved(audio)
                 return Result(audio, file)
@@ -46,7 +50,7 @@ class TrackDownloader(
         }
         var audio = attestationRetry.run { fresh ->
             if (fresh) onRetry()
-            resolver.resolve(input, format, freshAttestation = fresh)
+            resolver.resolve(input, wantedFormat, wanted, freshAttestation = fresh)
         }
         onResolved(audio)
         // Played before the app was restarted.
@@ -59,7 +63,7 @@ class TrackDownloader(
         } catch (error: Exception) {
             if (error.message?.contains(ATTESTATION_REJECTED) != true) throw error
             onRetry()
-            audio = resolver.resolve(input, format, freshAttestation = true)
+            audio = resolver.resolve(input, wantedFormat, wanted, freshAttestation = true)
             fetch()
         }
         resolved[audio.videoId] = audio

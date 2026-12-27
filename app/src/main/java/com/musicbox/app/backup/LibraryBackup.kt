@@ -11,6 +11,7 @@ import com.musicbox.app.data.TrackPlay
 import com.musicbox.app.data.entryId
 import com.musicbox.app.data.numbered
 import com.musicbox.app.youtube.YouTubeIds
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -116,6 +117,13 @@ data class LibraryBackup(
         fun decode(text: String): LibraryBackup = json.decodeFromString(serializer(), text)
     }
 
+    /** The same while nothing that matters changes: listening to music or updating a playlist without news does not count. */
+    fun fingerprint(covers: List<String>): String {
+        val same = copy(createdAt = 0L, tracks = tracks.map { it.copy(playedAt = null) }, playlists = playlists.map { it.copy(lastSyncedAt = null) })
+        val digest = MessageDigest.getInstance("SHA-256").digest((same.encode() + covers.joinToString()).toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     fun encode(): String = json.encodeToString(serializer(), this)
 }
 
@@ -187,6 +195,7 @@ data class BackupSettings(
     val verseVisible: Boolean? = null,
     val carLyricsVisible: Boolean? = null,
     val widget: BackupWidget? = null,
+    val downloadQuality: String? = null,
 )
 
 @Serializable

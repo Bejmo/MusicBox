@@ -10,8 +10,11 @@ What changes for MusicBox users in each version.
 - The buttons that move the lyrics earlier or later go in steps of 0.1 seconds.
 - The Library button returns to the playlist, artist or album you had open. Pressed again, it goes to the library tabs.
 - "Convertir en playlist local", in the menu of a YouTube playlist, stops updating it from YouTube so that you can edit it.
-- Backups, in the settings: export your playlists, favorites, edits and settings to a small file, and restore them from it. The songs from YouTube are downloaded again, and play from YouTube until then. The audio you imported from the phone can go in the file too.
+- Backups, with a screen of their own in the settings: export your playlists, favorites, edits and settings to a small file, and restore them from it. The songs from YouTube are downloaded again, and play from YouTube until then. The audio you imported from the phone can go in the file too.
+- A backup can also be saved by itself every day, week or month, in the folder you choose. The last five are kept. "Hacer copia ahora" saves one there at once.
 - Swiping right from the left edge moves the screen away with the finger and uncovers the previous one, in the screens that have the back arrow.
+- "Calidad", in the settings, chooses between the usual downloads and "Ahorro", which take about 45% less space with slightly lower quality. The songs you already have do not change.
+- Playlists, favorites, artists and albums show how much space their songs take.
 - The playback notification has a cross that stops the music and closes it. The song and its position are kept.
 
 ## 1.1.1 - 2026-12-27

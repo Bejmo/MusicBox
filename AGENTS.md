@@ -75,6 +75,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Lyrics in the Android Auto player | `car/screens/CarPlayer.kt`, cut by `car/CarVerses.kt`; button in `car/CarButtons.kt` (plain interface) and `car/screens/CarScreens.kt` |
 | What Android Auto lists and its order | `car/CarCatalog.kt`; voice and search in `car/CarSearch.kt` and `car/PlayRequests.kt` |
 | Download behaviour | `download/` |
+| Download quality | `download/DownloadSettings.kt`; which stream it takes, `youtube/AudioFormat.kt` |
 | Download queue: order, duplicates, cancel, retry | `download/DownloadQueue.kt` (pure), run by `download/DownloadManager.kt` |
 | Downloads screen | `ui/downloads/` |
 | Which song is the one of a Spotify playlist | `spotify/SpotifyMatcher.kt`, asked by `download/SpotifySongFinder.kt`; kept in `data/SongMatch.kt` |

@@ -38,8 +38,10 @@ import com.musicbox.app.ui.search.MissingTrackActions
 import com.musicbox.app.ui.search.MissingTrackSheet
 import com.musicbox.app.ui.search.SearchView
 import com.musicbox.app.ui.search.YouTubeSearchActions
+import com.musicbox.app.backup.BackupFrequency
 import com.musicbox.app.ui.settings.BackupActions
 import com.musicbox.app.ui.settings.BackupUiState
+import com.musicbox.app.ui.settings.BackupView
 import com.musicbox.app.ui.settings.SettingsView
 import com.musicbox.app.ui.settings.UpdateActions
 import com.musicbox.app.ui.tracklist.TrackList
@@ -367,7 +369,27 @@ internal fun ScreenContent(
         Destination.SETTINGS -> {
             val defaultLibraryTab by viewModel.defaultLibraryTab.collectAsState()
             val lyricsOffset by viewModel.lyricsOffset.collectAsState()
+            val downloadQuality by viewModel.downloadQuality.collectAsState()
             val updateState by viewModel.updateState.collectAsState()
+            val automaticBackup by viewModel.automaticBackup.collectAsState()
+            SettingsView(
+                defaultLibraryTab,
+                onDefaultLibraryTab = viewModel::setDefaultLibraryTab,
+                lyricsOffsetMs = lyricsOffset,
+                onLyricsOffset = viewModel::setLyricsOffset,
+                downloadQuality = downloadQuality,
+                onDownloadQuality = viewModel::setDownloadQuality,
+                updateState = updateState,
+                updateActions = UpdateActions(
+                    check = viewModel::checkUpdates,
+                    download = viewModel::downloadUpdate,
+                    install = viewModel::installUpdate,
+                ),
+                automaticBackup = automaticBackup,
+                onBackups = viewModel::openBackups,
+            )
+        }
+        Destination.BACKUP -> {
             val backupWork by viewModel.backupWork.collectAsState()
             val importedAudio by viewModel.importedAudio.collectAsState()
             val songsWithoutAudio by viewModel.songsWithoutAudio.collectAsState()
@@ -376,26 +398,27 @@ internal fun ScreenContent(
             val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
                 if (uri != null) viewModel.exportBackup(uri, includeAudio)
             }
+            val automaticBackup by viewModel.automaticBackup.collectAsState()
+            var chosenFrequency by rememberSaveable { mutableStateOf(BackupFrequency.WEEKLY) }
+            val chooseBackupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                if (uri != null) viewModel.setBackupFolder(uri, chosenFrequency)
+            }
             // The type of the file changes from one phone to another, so any can be picked.
             val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) viewModel.openBackup(uri)
             }
-            SettingsView(
-                defaultLibraryTab,
-                onDefaultLibraryTab = viewModel::setDefaultLibraryTab,
-                lyricsOffsetMs = lyricsOffset,
-                onLyricsOffset = viewModel::setLyricsOffset,
-                updateState = updateState,
-                updateActions = UpdateActions(
-                    check = viewModel::checkUpdates,
-                    download = viewModel::downloadUpdate,
-                    install = viewModel::installUpdate,
-                ),
-                backup = BackupUiState(backupWork, importedAudio, songsWithoutAudio),
-                backupActions = BackupActions(
+            BackupView(
+                BackupUiState(backupWork, importedAudio, songsWithoutAudio, automaticBackup),
+                BackupActions(
                     export = {
                         includeAudio = it
                         exportBackup.launch("MusicBox ${LocalDate.now()}.zip")
+                    },
+                    setFrequency = viewModel::setBackupFrequency,
+                    saveNow = viewModel::backUpNow,
+                    chooseFolder = {
+                        chosenFrequency = it
+                        chooseBackupFolder.launch(null)
                     },
                     restore = { openBackup.launch(arrayOf("*/*")) },
                     downloadSongs = viewModel::downloadPendingSongs,

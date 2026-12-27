@@ -78,6 +78,14 @@ class NavigationStateTest {
     }
 
     @Test
+    fun `the backups go back to the settings and keep the button of the bar`() {
+        val state = NavigationState().switchTo(Destination.DOWNLOADS).enter(Place(Destination.SETTINGS)).enter(Place(Destination.BACKUP))
+        assertEquals(Destination.DOWNLOADS, state.barDestination)
+        assertEquals(Destination.SETTINGS, state.back().destination)
+        assertEquals(Destination.DOWNLOADS, state.back().back().destination)
+    }
+
+    @Test
     fun `the settings return to the tab they were opened from, which stays lit`() {
         val state = NavigationState().switchTo(Destination.DOWNLOADS).enter(Place(Destination.SETTINGS))
 

@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         viewModel.resumeInterruptedDownloads()
         viewModel.checkUpdatesDaily()
+        viewModel.backUpIfDue()
     }
 
     override fun onStop() {
