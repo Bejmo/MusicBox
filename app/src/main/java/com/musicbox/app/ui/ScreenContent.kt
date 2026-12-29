@@ -191,6 +191,7 @@ internal fun ScreenContent(
                 openFavorites = viewModel::openFavorites,
                 open = viewModel::openPlaylist,
                 create = { viewModel.showDialog(AppDialog.CreatePlaylist()) },
+                changeCover = { viewModel.showDialog(AppDialog.PlaylistCover(it)) },
                 rename = { viewModel.showDialog(AppDialog.RenamePlaylist(it)) },
                 delete = { viewModel.showDialog(AppDialog.DeletePlaylist(it)) },
                 move = viewModel::movePlaylist,
@@ -253,6 +254,10 @@ internal fun ScreenContent(
             var searched by remember(playlist.id) { mutableStateOf<MissingTrack?>(null) }
             val request = playlist.sourcePlaylistId?.let { downloads.queue[it] }?.takeIf { it.isActive }
             val refreshing = request?.status == RequestStatus.RUNNING
+            // With a type of its own, some phones would change the extension.
+            val exportPlaylist = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                if (uri != null) viewModel.exportPlaylist(playlist, uri)
+            }
             // Keyed by playlist only: a refresh keeps scroll, search and selection.
             key(playlist.id) {
                 TrackList(
@@ -260,6 +265,7 @@ internal fun ScreenContent(
                     emptyText = if (playlist.sourcePlaylistId == null) "Añade canciones con el botón +" else "Actualiza la playlist para descargar sus canciones",
                     mode = if (playlist.sourcePlaylistId == null) TrackListMode.LOCAL_PLAYLIST else TrackListMode.SYNCED_PLAYLIST,
                     sourceName = playlist.sourceName,
+                    customCover = playlist.customCover,
                     screenActive = active,
                     tracks = playlistTracks,
                     gaps = gaps,
@@ -277,6 +283,8 @@ internal fun ScreenContent(
                         refreshMetadata = { viewModel.showDialog(AppDialog.RefreshMetadata(playlist)) },
                         refreshMessageShown = viewModel::consumeRefreshNotice,
                         unlinkPlaylist = { viewModel.showDialog(AppDialog.UnlinkPlaylist(playlist)) },
+                        exportPlaylist = { exportPlaylist.launch("${playlist.name}.m3u8") },
+                        changeCover = { viewModel.showDialog(AppDialog.PlaylistCover(playlist)) },
                         renamePlaylist = { viewModel.showDialog(AppDialog.RenamePlaylist(playlist)) },
                         deletePlaylist = { viewModel.showDialog(AppDialog.DeletePlaylist(playlist)) },
                         moveEntry = { entryId, steps -> viewModel.movePlaylistEntry(playlist.id, entryId, steps) },
@@ -369,12 +377,18 @@ internal fun ScreenContent(
         Destination.SETTINGS -> {
             val defaultLibraryTab by viewModel.defaultLibraryTab.collectAsState()
             val lyricsOffset by viewModel.lyricsOffset.collectAsState()
+            val transitionMode by viewModel.transitionMode.collectAsState()
+            val transitionSeconds by viewModel.transitionSeconds.collectAsState()
             val downloadQuality by viewModel.downloadQuality.collectAsState()
             val updateState by viewModel.updateState.collectAsState()
             val automaticBackup by viewModel.automaticBackup.collectAsState()
             SettingsView(
                 defaultLibraryTab,
                 onDefaultLibraryTab = viewModel::setDefaultLibraryTab,
+                transitionMode = transitionMode,
+                onTransitionMode = viewModel::setTransitionMode,
+                transitionSeconds = transitionSeconds,
+                onTransitionSeconds = viewModel::setTransitionSeconds,
                 lyricsOffsetMs = lyricsOffset,
                 onLyricsOffset = viewModel::setLyricsOffset,
                 downloadQuality = downloadQuality,

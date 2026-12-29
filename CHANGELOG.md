@@ -2,6 +2,17 @@
 
 What changes for MusicBox users in each version.
 
+## 1.3.0 - 2026-12-29
+
+- "Exportar a un archivo", in the menu of a playlist, saves the titles and artists of its songs in an M3U8 file, to take the list to other players or to the services that import these files. The audio is not included.
+- "Cambiar portada", in the menu of a playlist, takes its cover from any picture of the phone: move it, zoom it and turn it to choose the square you want. "Quitar portada" goes back to the cover of its songs. Backups keep these covers.
+- Going back while you reorder a playlist, or the list of playlists, finishes reordering instead of leaving the screen.
+- In Android Auto, searching for something that is not in your library, typed or by voice, finds it on YouTube and plays it without saving it.
+- "Transición", in the settings, joins each song with the next one, for 1 to 12 seconds. "Fundido cruzado" plays the end of one over the start of the other. "Mezcla suave" also skips the silences between them and swaps the bass from one to the other. With either, skipping a song fades it out quickly. Consecutive songs of an album still follow each other without a transition.
+- Searching in your library finds much more: the words can be in any order and mix title, artist, album and year, without minding accents or symbols ("acdc" finds AC/DC). When nothing has them all, it accepts misspelled words, and in the search tab the closest songs go first.
+- Spotify albums can be added with their link, like the playlists, from Downloads or by sharing them with MusicBox.
+- Tapping the year in the player opens all the songs of that year.
+
 ## 1.2.1 - 2026-12-27
 
 - The queue of the player has two parts: the songs you added and, under them, "Siguientes", with the ones that come next in the playlist. Tap one to jump to it; your queue is kept.

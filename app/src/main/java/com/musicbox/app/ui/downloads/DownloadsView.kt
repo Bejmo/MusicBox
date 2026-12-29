@@ -239,6 +239,7 @@ private fun RequestHeader(
 ) {
     val title = request.title.ifBlank {
         when {
+            SpotifyLinks.isAlbumSourceId(request.id) -> "Álbum de Spotify"
             SpotifyLinks.isSourceId(request.id) -> "Playlist de Spotify"
             request.isPlaylist -> "Playlist de YouTube"
             else -> "Canción de YouTube"

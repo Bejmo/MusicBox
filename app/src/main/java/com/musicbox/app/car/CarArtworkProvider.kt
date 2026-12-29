@@ -9,8 +9,11 @@ import android.os.ParcelFileDescriptor
 import com.musicbox.app.BuildConfig
 import com.musicbox.app.MusicBoxApplication
 import com.musicbox.app.artwork.ArtworkLoader
+import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 
 /** Read-only covers for the lists in the car: Android Auto only opens images from a content provider. */
@@ -22,7 +25,7 @@ class CarArtworkProvider : ContentProvider() {
         val context = context?.applicationContext ?: throw FileNotFoundException()
         val trackId = uri.lastPathSegment ?: throw FileNotFoundException()
         val repository = (context as MusicBoxApplication).container.repository
-        val cover = runBlocking { repository.getTrack(trackId)?.let { ArtworkLoader.load(context, it, SIZE_DP) } }
+        val cover = runBlocking { findTrack(repository, trackId)?.let { ArtworkLoader.load(context, it, SIZE_DP) } }
             ?: throw FileNotFoundException("No cover for $trackId")
         return openPipeHelper(uri, MIME_TYPE, null, cover) { output, _, _, _, bitmap ->
             // The car may close its end before reading it all.
@@ -31,6 +34,10 @@ class CarArtworkProvider : ContentProvider() {
             }
         }
     }
+
+    /** The songs that are not in the library belong to the main thread. */
+    private suspend fun findTrack(repository: MusicLibraryRepository, trackId: String): MusicTrack? =
+        repository.getTrack(trackId) ?: withContext(Dispatchers.Main) { repository.streamed[trackId] }
 
     override fun getType(uri: Uri): String = MIME_TYPE
 

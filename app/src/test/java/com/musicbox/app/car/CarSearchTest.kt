@@ -24,6 +24,12 @@ class CarSearchTest {
     }
 
     @Test
+    fun `misspelled words only count when asked for, as YouTube may have the song`() {
+        assertEquals(emptyList<Any>(), CarSearch.tracks("eroes iglesias", tracks))
+        assertEquals(listOf("other"), CarSearch.tracks("eroe iglesais", tracks, tolerant = true).map { it.id })
+    }
+
+    @Test
     fun `nothing asked finds nothing`() {
         assertEquals(emptyList<Any>(), CarSearch.tracks(" ¿? ", tracks))
     }

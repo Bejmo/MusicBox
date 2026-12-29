@@ -2,6 +2,8 @@ package com.musicbox.app.ui.tracklist
 
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistGap
+import com.musicbox.app.data.SearchIndex
+import com.musicbox.app.data.songIndex
 
 internal enum class TrackSort(val label: String) {
     ORIGINAL("Orden actual"),
@@ -40,15 +42,17 @@ internal sealed interface TrackListRow {
 
 /** Searching, sorting and grouping of track lists. */
 internal object TrackListOrganizer {
-    /** Case-insensitive match against title, artist, album or year. */
-    fun matches(track: MusicTrack, query: String): Boolean {
-        val term = query.trim().lowercase()
-        return term.isEmpty() || listOf(track.title, track.artist, track.album, track.year?.toString().orEmpty())
-            .any { it.lowercase().contains(term) }
-    }
-
-    fun visibleTracks(tracks: List<MusicTrack>, query: String, sort: TrackSort): List<MusicTrack> {
-        val filtered = tracks.filter { matches(it, query) }
+    /** @param index of [tracks], to keep it between searches. */
+    fun visibleTracks(
+        tracks: List<MusicTrack>,
+        query: String,
+        sort: TrackSort,
+        index: SearchIndex<MusicTrack> = songIndex(tracks),
+    ): List<MusicTrack> {
+        val filtered = if (query.isBlank()) tracks else {
+            val found = index.find(query).mapTo(HashSet()) { it.id }
+            tracks.filter { it.id in found }
+        }
         return when (sort) {
             TrackSort.ORIGINAL -> filtered
             TrackSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
@@ -69,8 +73,9 @@ internal object TrackListOrganizer {
     }
 
     fun matchingGaps(gaps: List<PlaylistGap>, query: String): List<PlaylistGap> {
-        val term = query.trim()
-        return gaps.filter { it.track.title.contains(term, ignoreCase = true) || it.track.artist.contains(term, ignoreCase = true) }
+        if (query.isBlank()) return gaps
+        val found = SearchIndex(gaps) { listOf(it.track.title, it.track.artist) }.find(query).toSet()
+        return gaps.filter { it in found }
     }
 
     /** @param gapsInPlace the songs are in the order of the playlist, so the gaps go among them and not at the end. */

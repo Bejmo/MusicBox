@@ -1,5 +1,6 @@
 package com.musicbox.app.ui
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -20,7 +21,9 @@ import com.musicbox.app.data.PlaylistTrack
 import com.musicbox.app.data.entryId
 import com.musicbox.app.data.playlistSummaries
 import com.musicbox.app.lyrics.LyricsState
+import com.musicbox.app.player.TransitionMode
 import com.musicbox.app.playlistfile.LibraryMatcher
+import com.musicbox.app.playlistfile.PlaylistFile
 import com.musicbox.app.ui.navigation.CollectionRef
 import com.musicbox.app.ui.navigation.Destination
 import com.musicbox.app.ui.navigation.LibraryTab
@@ -68,6 +71,7 @@ sealed interface AppDialog {
     data class CreatePlaylist(val tracks: List<MusicTrack> = emptyList()) : AppDialog
     data class AddTracks(val playlist: MusicPlaylist) : AppDialog
     data class RenamePlaylist(val playlist: MusicPlaylist) : AppDialog
+    data class PlaylistCover(val playlist: MusicPlaylist) : AppDialog
     data class DeletePlaylist(val playlist: MusicPlaylist) : AppDialog
     data class UnlinkPlaylist(val playlist: MusicPlaylist) : AppDialog
     data class DeleteTrack(val track: MusicTrack) : AppDialog
@@ -98,11 +102,13 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     private val repository = container.repository
     private val importer = container.importer
     private val playlistFiles = container.playlistFiles
+    private val playlistCovers = container.playlistCovers
     private val downloadManager = container.downloads
     private val librarySettings = container.librarySettings
     private val lyricsService = container.lyrics
     private val lyricsSettings = container.lyricsSettings
     private val downloadSettings = container.downloadSettings
+    private val transitionSettings = container.transitionSettings
     private val updateManager = container.updates
     private val playlistService = container.playlistService
     private val metadataRefresher = container.metadataRefresher
@@ -113,6 +119,8 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
     val downloads = downloadManager.state
     val defaultLibraryTab = librarySettings.defaultTab
     val downloadQuality = downloadSettings.quality
+    val transitionMode = transitionSettings.mode
+    val transitionSeconds = transitionSettings.seconds
     val metadataProgress = metadataRefresher.progress
     val metadataOutcome = metadataRefresher.outcome
     val updateState = updateManager.state
@@ -433,6 +441,10 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun setDownloadQuality(quality: AudioQuality) = downloadSettings.setQuality(quality)
 
+    fun setTransitionMode(mode: TransitionMode) = transitionSettings.setMode(mode)
+
+    fun setTransitionSeconds(seconds: Int) = transitionSettings.setSeconds(seconds)
+
     fun setLyricsOffset(offsetMs: Long) = lyricsSettings.setOffset(offsetMs)
 
     fun resetLyricsOffset() = withCurrentTrack { repository.resetLyricsOffset(it) }
@@ -509,6 +521,22 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
         }
     }
 
+    fun exportPlaylist(playlist: MusicPlaylist, target: Uri) {
+        viewModelScope.launch {
+            try {
+                val tracks = repository.tracksInPlaylist(playlist.id).first()
+                val gaps = repository.gapsInPlaylist(playlist.id).first()
+                playlistFiles.write(target, PlaylistFile.of(playlist.name, tracks, gaps))
+                mutableNotices.emit("Playlist exportada")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("MusicBoxViewModel", "Could not export the playlist", error)
+                mutableNotices.emit("No se ha podido exportar la playlist")
+            }
+        }
+    }
+
     /** Puts a song of the library in the place of a missing one. */
     fun fillGap(missing: MissingTrack, track: MusicTrack) {
         viewModelScope.launch {
@@ -537,6 +565,29 @@ class MusicBoxViewModel(container: AppContainer) : ViewModel() {
 
     fun renamePlaylist(playlist: MusicPlaylist, name: String) {
         viewModelScope.launch { repository.savePlaylist(playlist.copy(name = name.trim())) }
+        dismissDialog()
+    }
+
+    /** The picture to cut the cover from, or null if it cannot be read. */
+    suspend fun readPicture(uri: Uri): Bitmap? = playlistCovers.read(uri)
+
+    fun setPlaylistCover(playlist: MusicPlaylist, cover: Bitmap) {
+        viewModelScope.launch {
+            try {
+                repository.setPlaylistCover(playlist.id, playlistCovers.save(cover))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("MusicBoxViewModel", "Could not save the cover", error)
+                mutableNotices.emit("No se ha podido guardar la portada")
+            }
+        }
+        dismissDialog()
+    }
+
+    /** Goes back to the cover of its songs. */
+    fun removePlaylistCover(playlist: MusicPlaylist) {
+        viewModelScope.launch { repository.setPlaylistCover(playlist.id, null) }
         dismissDialog()
     }
 

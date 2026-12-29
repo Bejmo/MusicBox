@@ -32,8 +32,8 @@ internal fun DownloadDialog(
 ) {
     val queued = state.queue.active.size
     var url by rememberSaveable { mutableStateOf(initialUrl) }
-    val isSpotifyPlaylist = SpotifyLinks.extractPlaylistId(url) != null
-    val isUnsupported = SpotifyLinks.isSpotify(url) && !isSpotifyPlaylist
+    val spotify = SpotifyLinks.findList(url)
+    val isUnsupported = SpotifyLinks.isSpotify(url) && spotify == null
     AlertDialog(
         modifier = Modifier.fillMaxWidth(),
         onDismissRequest = onDismiss,
@@ -44,14 +44,15 @@ internal fun DownloadDialog(
                     value = url,
                     onValueChange = { url = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Enlace de vídeo o playlist") },
+                    label = { Text("Enlace de vídeo, playlist o álbum") },
                     singleLine = true,
                     isError = isUnsupported,
                 )
                 Text(
                     when {
-                        isUnsupported -> "De Spotify solo se pueden añadir playlists, con su enlace de open.spotify.com."
-                        isSpotifyPlaylist -> "Las canciones se buscan y se descargan de YouTube. Las que no se encuentren quedarán en su sitio para que las elijas. Spotify solo deja ver las 100 primeras."
+                        isUnsupported -> "De Spotify solo se pueden añadir playlists y álbumes, con su enlace de open.spotify.com."
+                        spotify?.isAlbum == true -> "Las canciones se buscan y se descargan de YouTube, y el álbum se añade también como playlist. Las que no se encuentren quedarán en su sitio para que las elijas."
+                        spotify != null -> "Las canciones se buscan y se descargan de YouTube. Las que no se encuentren quedarán en su sitio para que las elijas. Spotify solo deja ver las 100 primeras."
                         else -> "Las playlists públicas y no listadas se sincronizan sin iniciar sesión. Actualizar refleja sus canciones y su orden."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -74,7 +75,8 @@ internal fun DownloadDialog(
                 Text(
                     when {
                         queued > 0 -> "Añadir a la cola"
-                        isSpotifyPlaylist || YouTubeIds.extractPlaylistId(url) != null -> "Sincronizar playlist"
+                        spotify?.isAlbum == true -> "Descargar álbum"
+                        spotify != null || YouTubeIds.extractPlaylistId(url) != null -> "Sincronizar playlist"
                         else -> "Descargar canción"
                     },
                 )

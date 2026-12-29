@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
         TrackPlay::class,
         SongMatch::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = false,
 )
 abstract class MusicBoxDatabase : RoomDatabase() {

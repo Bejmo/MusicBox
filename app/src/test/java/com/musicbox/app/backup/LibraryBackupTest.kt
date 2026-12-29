@@ -44,12 +44,12 @@ class LibraryBackupTest {
         plays = listOf(TrackPlay(video, 11)),
         matches = listOf(SongMatch("spotify:track:2", video)),
     )
-    private val settings = BackupSettings("ALBUMS", 200, true, false, BackupWidget(-1, 2, 3, true, false), "SAVER")
+    private val settings = BackupSettings("ALBUMS", 200, true, false, BackupWidget(-1, 2, 3, true, false), "SAVER", "MIX", 8)
 
     private fun backup(covers: Set<String> = emptySet()) = LibraryBackup.of(content, covers, settings, createdAt = 1)
 
     private fun LibraryBackup.restored(audio: Map<String, StoredAudio>, covers: Map<String, String> = emptyMap()) =
-        toContent(audio::get, covers::get, pendingPath = { "/pending/$it" })
+        toContent(audio::get, covers::get, playlistCoverOf = { "file:///new/$it" }, pendingPath = { "/pending/$it" })
 
     private val onDevice = mapOf(video to StoredAudio("/music/$video", "audio/mp4"), "imported-1" to StoredAudio("/music/imported-1", "audio/mpeg"))
 
@@ -81,6 +81,18 @@ class LibraryBackupTest {
         assertEquals(listOf(null, null), saved.tracks.map { it.cover })
         assertEquals("file:///new", saved.restored(onDevice, mapOf(video to "file:///new")).tracks.first().artworkUri)
         assertEquals(YouTubeIds.thumbnailUrl(video), saved.restored(onDevice).tracks.first().artworkUri)
+    }
+
+    @Test
+    fun `the covers chosen for the playlists come back`() {
+        val saved = LibraryBackup.of(content, emptySet(), settings, 1, playlistCovers = mapOf("local:1" to "playlist-a"))
+        val restored = LibraryBackup.decode(saved.encode()).restored(onDevice)
+        assertEquals(listOf(null, "file:///new/playlist-a"), restored.playlists.map { it.artworkUri })
+        val file = folder.newFile("playlist").apply { writeText("cover") }
+        val bytes = ByteArrayOutputStream().also { BackupArchive.write(it, saved, emptyMap(), emptyMap(), mapOf("playlist-a" to file)) }.toByteArray()
+        val files = mutableListOf<String>()
+        BackupArchive.readFiles(ByteArrayInputStream(bytes)) { kind, id, _, input -> files += "$kind $id ${input.readBytes().decodeToString()}" }
+        assertEquals(listOf("PLAYLIST_COVER playlist-a cover"), files)
     }
 
     @Test

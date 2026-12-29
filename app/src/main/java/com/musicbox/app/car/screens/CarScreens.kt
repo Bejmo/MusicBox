@@ -27,6 +27,7 @@ import com.musicbox.app.data.PlaybackSource
 import com.musicbox.app.lyrics.LyricsContent
 import com.musicbox.app.player.PlaybackQueue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -125,7 +126,7 @@ internal class SongsScreen(
     private fun search() = screenManager.push(SearchScreen(carContext, container, node, "Buscar en $title"))
 }
 
-/** Searches the songs of [source] only; in the library, playlists too. */
+/** Searches the songs of [source] only; in the library, playlists too, and YouTube when it has nothing. */
 internal class SearchScreen(
     carContext: CarContext,
     private val container: AppContainer,
@@ -138,6 +139,7 @@ internal class SearchScreen(
     private var results: List<CarEntry> = emptyList()
     private var query = ""
     private var searching: Job? = null
+    private var searchingYouTube = false
 
     private fun search(text: String) {
         if (text == query) return
@@ -145,12 +147,20 @@ internal class SearchScreen(
         searching?.cancel()
         searching = lifecycleScope.launch {
             results = container.playRequests.search(text, source).take(maxRows)
+            searchingYouTube = results.isEmpty() && source == CarNode.LIBRARY && text.isNotBlank()
+            invalidate()
+            if (!searchingYouTube) return@launch
+            // Waits for the user to stop typing.
+            delay(TYPING_PAUSE_MS)
+            results = container.playRequests.searchOutside(text).take(maxRows)
+            searchingYouTube = false
             invalidate()
         }
     }
 
     override fun onGetTemplate(): Template {
         val empty = when {
+            searchingYouTube -> "Buscando en YouTube…"
             query.isNotBlank() -> "Sin resultados"
             source == CarNode.LIBRARY -> "Busca una canción, un artista o una playlist"
             else -> "Busca una canción o un artista"
@@ -164,6 +174,10 @@ internal class SearchScreen(
                 override fun onSearchSubmitted(searchText: String) = search(searchText)
             },
         ).setHeaderAction(Action.BACK).setSearchHint(hint).setItemList(rows.build()).build()
+    }
+
+    private companion object {
+        const val TYPING_PAUSE_MS = 600L
     }
 }
 

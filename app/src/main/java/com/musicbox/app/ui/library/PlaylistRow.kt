@@ -75,7 +75,7 @@ internal fun IconCover(icon: MusicBoxIcon, sizeDp: Int = 60, highlighted: Boolea
 
 @Composable
 internal fun PlaylistCover(playlist: MusicPlaylist, summary: PlaylistSummary?, sizeDp: Int = 60) {
-    val cover = summary?.cover
+    val cover = playlist.customCover ?: summary?.cover
     if (cover != null) Artwork(cover, sizeDp, corner = 12.dp) else IconCover(playlistIcon(playlist), sizeDp)
 }
 

@@ -1,5 +1,8 @@
 package com.musicbox.app.playlistfile
 
+import com.musicbox.app.data.MissingTrack
+import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaylistGap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -52,6 +55,24 @@ class PlaylistFileTest {
         )!!
         assertEquals("Viaje", file.name)
         assertEquals(listOf(ListedSong("Tom & Jerry", "Duo", 90_500L), ListedSong("Innuendo", "Queen", 0L)), file.songs)
+    }
+
+    @Test
+    fun `writes an M3U8 that can be read again`() {
+        val file = PlaylistFile("Viaje", listOf(ListedSong("Malamente", "Rosalía", 215_000L), ListedSong("#1 / Uno", "", 0L)))
+        assertEquals(
+            "#EXTM3U\n#PLAYLIST:Viaje\n#EXTINF:215,Rosalía - Malamente\nRosalía - Malamente.m4a\n#EXTINF:-1,#1 / Uno\n1 _ Uno.m4a\n",
+            file.toM3u8(),
+        )
+        assertEquals(file, parse(file.toM3u8()))
+    }
+
+    @Test
+    fun `exports the missing songs in their place`() {
+        fun track(title: String) = MusicTrack(title, title, "A", "", 1_000L, "", null)
+        fun gap(title: String, songsBefore: Int) = PlaylistGap(MissingTrack(title, "p", title, "A", 1_000L, 0), songsBefore)
+        val file = PlaylistFile.of("Lista", listOf(track("2"), track("4")), listOf(gap("1", 0), gap("3", 1), gap("5", 2), gap("6", 2)))
+        assertEquals(listOf("1", "2", "3", "4", "5", "6"), file.songs.map { it.title })
     }
 
     @Test

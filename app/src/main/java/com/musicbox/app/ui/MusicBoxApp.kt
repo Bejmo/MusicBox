@@ -358,6 +358,7 @@ internal fun MusicBoxApp(viewModel: MusicBoxViewModel) {
                                 ?.let { place -> { viewModel.open(place) } },
                             onArtist = { viewModel.openCollection(CollectionKind.ARTIST, it) },
                             onAlbum = { viewModel.openCollection(CollectionKind.ALBUM, it) },
+                            onYear = { viewModel.openCollection(CollectionKind.YEAR, it.toString()) },
                             onMenu = { playerMenuTrack = playback.track },
                         )
                     }

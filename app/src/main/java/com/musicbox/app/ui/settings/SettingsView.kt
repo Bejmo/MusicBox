@@ -15,13 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.backup.AutomaticBackupState
+import com.musicbox.app.player.TransitionMode
 import com.musicbox.app.ui.lyrics.formatSeconds
 import com.musicbox.app.ui.navigation.LibraryTab
 import com.musicbox.app.update.UpdateState
 import com.musicbox.app.youtube.AudioQuality
 
 /** The settings that are changed in a panel. */
-private enum class SettingsPanel { LIBRARY_TAB, LYRICS_OFFSET, DOWNLOAD_QUALITY }
+private enum class SettingsPanel { LIBRARY_TAB, TRANSITION, LYRICS_OFFSET, DOWNLOAD_QUALITY }
 
 private val AudioQuality.label: String
     get() = when (this) {
@@ -34,6 +35,10 @@ private val AudioQuality.label: String
 internal fun SettingsView(
     defaultLibraryTab: LibraryTab,
     onDefaultLibraryTab: (LibraryTab) -> Unit,
+    transitionMode: TransitionMode,
+    onTransitionMode: (TransitionMode) -> Unit,
+    transitionSeconds: Int,
+    onTransitionSeconds: (Int) -> Unit,
     lyricsOffsetMs: Long,
     onLyricsOffset: (Long) -> Unit,
     downloadQuality: AudioQuality,
@@ -48,6 +53,9 @@ internal fun SettingsView(
         SettingsCard { UpdateSection(updateState, updateActions, Modifier.padding(16.dp)) }
         SettingsGroup("Biblioteca") {
             SettingsRow("Pestaña inicial", defaultLibraryTab.label) { panel = SettingsPanel.LIBRARY_TAB }
+        }
+        SettingsGroup("Reproducción") {
+            SettingsRow("Transición", transitionLabel(transitionMode, transitionSeconds)) { panel = SettingsPanel.TRANSITION }
         }
         SettingsGroup("Letras") {
             SettingsRow("Desfase", "${formatSeconds(lyricsOffsetMs)} s") { panel = SettingsPanel.LYRICS_OFFSET }
@@ -77,6 +85,9 @@ internal fun SettingsView(
                     close()
                 },
             )
+        }
+        SettingsPanel.TRANSITION -> SettingsSheet(onDismiss = { panel = null }) {
+            TransitionSection(transitionMode, onTransitionMode, transitionSeconds, onTransitionSeconds)
         }
         SettingsPanel.LYRICS_OFFSET -> SettingsSheet(onDismiss = { panel = null }) { LyricsOffsetSection(lyricsOffsetMs, onLyricsOffset) }
         SettingsPanel.DOWNLOAD_QUALITY -> SettingsSheet(onDismiss = { panel = null }) { close ->

@@ -13,9 +13,9 @@ MusicBox tells you when there is a new version. You can also look for it in the 
 ## Features
 
 - Local library with search, sorting, grouping, multiple selection and metadata editing.
-- Local playlists imported from M3U8 or XSPF files, like those of AIMP.
+- Local playlists imported from M3U8 or XSPF files, like those of AIMP, and any playlist exported to M3U8.
 - Favorites, local playlists and synchronized YouTube playlists (public or unlisted, no sign-in).
-- Synchronized Spotify playlists (public, first 100 songs), with the audio found on YouTube.
+- Synchronized Spotify playlists (public, first 100 songs) and albums, with the audio found on YouTube.
 - Manual queue, shuffle, repeat and sleep timer.
 - Background playback with notification controls.
 

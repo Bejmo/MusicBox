@@ -9,8 +9,9 @@ import android.os.Looper
 import androidx.media3.common.Player
 
 /** Owns Android audio focus: pauses when another app takes it and resumes when it comes back. */
-internal class AudioFocusController(context: Context, private val player: Player) {
+internal class AudioFocusController(context: Context, private val currentPlayer: () -> Player) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val player get() = currentPlayer()
     private var held = false
     private var resumeAfterGain = false
     private var pausingForFocusLoss = false

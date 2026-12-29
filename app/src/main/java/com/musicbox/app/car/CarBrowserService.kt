@@ -88,7 +88,7 @@ class CarBrowserService : MediaBrowserServiceCompat() {
         answer(result) { CarNode.parse(parentId)?.let { catalog.children(it) } }
 
     override fun onSearch(query: String, extras: Bundle?, result: Result<MutableList<MediaItem>>) =
-        answer(result) { container.playRequests.search(query) }
+        answer(result) { container.playRequests.searchEverywhere(query) }
 
     private fun answer(result: Result<MutableList<MediaItem>>, entries: suspend () -> List<CarEntry>?) {
         result.detach()

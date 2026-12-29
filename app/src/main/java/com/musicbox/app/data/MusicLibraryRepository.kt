@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URI
 import java.util.UUID
 
 class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: OrphanTracks) {
@@ -49,7 +50,9 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
 
     suspend fun restoreLibrary(content: LibraryContent) {
         content.tracks.forEach { orphans.remove(it.id) }
+        val covers = dao.playlistsInOrder().mapNotNull { it.artworkUri }
         dao.restoreLibrary(content)
+        covers.forEach { deleteCover(it) }
     }
 
     /** Does nothing if the track was deleted meanwhile. */
@@ -62,21 +65,36 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         paths.forEach { path -> File(path).delete() }
     }
 
+    /** The cover of one that exists only changes with [setPlaylistCover]. */
     suspend fun savePlaylist(playlist: MusicPlaylist): MusicPlaylist {
         val existing = dao.getPlaylist(playlist.id)
         val ordered = if (existing == null) {
             playlist.copy(sortOrder = dao.maxPlaylistOrder() + 1)
         } else {
-            playlist.copy(sortOrder = existing.sortOrder)
+            playlist.copy(sortOrder = existing.sortOrder, artworkUri = existing.artworkUri)
         }
         dao.savePlaylist(ordered)
         return ordered
     }
 
+    /** Null goes back to the cover of its songs. */
+    suspend fun setPlaylistCover(playlistId: String, artworkUri: String?) {
+        val previous = dao.getPlaylist(playlistId)?.artworkUri
+        // The playlist may have been deleted meanwhile.
+        val saved = dao.setPlaylistArtwork(playlistId, artworkUri) > 0
+        deleteCover(if (saved) previous else artworkUri)
+    }
+
+    private suspend fun deleteCover(artworkUri: String?) {
+        if (artworkUri != null) withContext(Dispatchers.IO) { File(URI(artworkUri)).delete() }
+    }
+
     suspend fun deletePlaylistAndPruneOrphans(playlistId: String) {
+        val cover = dao.getPlaylist(playlistId)?.artworkUri
         dao.deletePlaylistAndGetTrackIds(playlistId).forEach { trackId ->
             pruneTrackIfUnreferenced(trackId)
         }
+        deleteCover(cover)
     }
 
     suspend fun playlistBySourceId(sourcePlaylistId: String): MusicPlaylist? = dao.getPlaylistBySourceId(sourcePlaylistId)
@@ -211,6 +229,7 @@ class MusicLibraryRepository(private val dao: MusicBoxDao, private val orphans: 
         PlaybackSource.LIBRARY -> dao.getTracks()
         PlaybackSource.ARTIST -> collectionTracks(CollectionKind.ARTIST, sourcePlaylistId)
         PlaybackSource.ALBUM -> collectionTracks(CollectionKind.ALBUM, sourcePlaylistId)
+        PlaybackSource.YEAR -> collectionTracks(CollectionKind.YEAR, sourcePlaylistId)
         PlaybackSource.YOUTUBE -> streamedPlaylist(sourcePlaylistId)
         else -> emptyList()
     }

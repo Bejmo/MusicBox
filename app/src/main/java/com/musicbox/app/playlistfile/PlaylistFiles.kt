@@ -7,8 +7,8 @@ import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Reads the playlist file that the user picks. */
-class PlaylistFileReader(private val contentResolver: ContentResolver) {
+/** Reads and writes the playlist files that the user picks. */
+class PlaylistFiles(private val contentResolver: ContentResolver) {
     /** Null if it is not a playlist that can be read. */
     suspend fun read(uri: Uri): PlaylistFile? = withContext(Dispatchers.IO) {
         val content = contentResolver.openInputStream(uri)?.use { input ->
@@ -24,6 +24,12 @@ class PlaylistFileReader(private val contentResolver: ContentResolver) {
             output.toByteArray()
         } ?: return@withContext null
         PlaylistFile.parse(content, displayName(uri))
+    }
+
+    suspend fun write(target: Uri, playlist: PlaylistFile) = withContext(Dispatchers.IO) {
+        // Truncated, in case it takes the place of a longer file.
+        val output = checkNotNull(contentResolver.openOutputStream(target, "wt")) { "Could not open the file to write" }
+        output.use { it.write(playlist.toM3u8().toByteArray()) }
     }
 
     private fun displayName(uri: Uri): String =

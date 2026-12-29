@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.songIndex
 
 /** Picks library songs that are not yet in the playlist. */
 @Composable
@@ -38,7 +39,8 @@ internal fun AddTracksDialog(
 ) {
     var query by remember(playlist.id) { mutableStateOf("") }
     val selectedIds = remember(playlist.id) { mutableStateListOf<String>() }
-    val candidates = libraryTracks.filter { it.id !in existingTrackIds && TrackListOrganizer.matches(it, query) }
+    val index = remember(libraryTracks, existingTrackIds) { songIndex(libraryTracks.filter { it.id !in existingTrackIds }) }
+    val candidates = remember(index, query) { index.find(query) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

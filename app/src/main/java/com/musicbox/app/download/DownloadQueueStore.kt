@@ -106,8 +106,8 @@ internal const val PENDING_SONGS = "musicbox:pending-songs"
 internal fun newDownloadRequest(sourceUrl: String): DownloadRequest {
     val url = sourceUrl.trim()
     if (url == PENDING_SONGS) return DownloadRequest(id = url, sourceUrl = url, isPlaylist = true, title = "Canciones de la copia")
-    SpotifyLinks.extractPlaylistId(url)?.let {
-        return DownloadRequest(id = SpotifyLinks.sourceId(it), sourceUrl = SpotifyLinks.playlistUrl(it), isPlaylist = true)
+    SpotifyLinks.findList(url)?.let {
+        return DownloadRequest(id = it.sourceId, sourceUrl = it.url, isPlaylist = true)
     }
     YouTubeIds.extractPlaylistId(url)?.let { return DownloadRequest(id = it, sourceUrl = url, isPlaylist = true) }
     val videoId = YouTubeIds.extractVideoId(url)

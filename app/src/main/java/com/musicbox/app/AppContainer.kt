@@ -2,6 +2,7 @@ package com.musicbox.app
 
 import android.content.Context
 import com.musicbox.app.artwork.ArtworkPrefetcher
+import com.musicbox.app.artwork.PlaylistCovers
 import com.musicbox.app.backup.AutomaticBackups
 import com.musicbox.app.backup.BackupManager
 import com.musicbox.app.car.CarCatalog
@@ -31,7 +32,8 @@ import com.musicbox.app.lyrics.LyricsSettings
 import com.musicbox.app.lyrics.YouTubeMusicLyrics
 import com.musicbox.app.player.LocalAudioPlayer
 import com.musicbox.app.player.PlayHistory
-import com.musicbox.app.playlistfile.PlaylistFileReader
+import com.musicbox.app.player.TransitionSettings
+import com.musicbox.app.playlistfile.PlaylistFiles
 import com.musicbox.app.spotify.SpotifyPlaylistReader
 import com.musicbox.app.ui.library.LibrarySettings
 import com.musicbox.app.update.UpdateManager
@@ -51,6 +53,7 @@ import java.io.File
 /** Process-wide dependencies, created on first use. */
 class AppContainer(private val context: Context) {
     private val musicDirectory by lazy { File(context.filesDir, "music") }
+    private val coversDirectory by lazy { File(context.filesDir, "artwork") }
 
     val repository by lazy { MusicLibraryRepository(MusicBoxDatabase.create(context).musicBoxDao(), OrphanTracks.stored(context)) }
     private val network by lazy { NetworkMonitor(context) }
@@ -69,13 +72,14 @@ class AppContainer(private val context: Context) {
     }
     val lyricsSettings by lazy { LyricsSettings(context) }
     val player by lazy {
-        LocalAudioPlayer(context, repository, streams).also {
+        LocalAudioPlayer(context, repository, streams, transitionSettings).also {
             lyrics.follow(it.state)
             widget.follow(it)
             PlayHistory(repository, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).follow(it.state)
         }
     }
-    internal val playRequests by lazy { PlayRequests(player, repository) }
+    val transitionSettings by lazy { TransitionSettings(context) }
+    internal val playRequests by lazy { PlayRequests(player, repository, YouTubeSearch(), audioResolver::prepare) }
     internal val carCatalog by lazy {
         CarCatalog(
             playlists = { repository.playlists.first() },
@@ -95,7 +99,8 @@ class AppContainer(private val context: Context) {
         PlaybackWidgetUpdater(context, widgetSettings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
     val importer by lazy { LocalAudioImporter(context.contentResolver, musicDirectory) }
-    val playlistFiles by lazy { PlaylistFileReader(context.contentResolver) }
+    internal val playlistCovers by lazy { PlaylistCovers(context.contentResolver, coversDirectory) }
+    val playlistFiles by lazy { PlaylistFiles(context.contentResolver) }
     val librarySettings by lazy { LibrarySettings(context) }
     /** One for downloads and playback: they share the attestation, which takes a while to get. */
     val audioResolver by lazy { YouTubeAudioResolver(context) }
@@ -152,7 +157,7 @@ class AppContainer(private val context: Context) {
     val updates by lazy { UpdateManager(context, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
 
     val backups by lazy {
-        BackupManager(context.contentResolver, repository, librarySettings, lyricsSettings, widgetSettings, downloadSettings, musicDirectory, File(context.filesDir, "artwork"))
+        BackupManager(context.contentResolver, repository, librarySettings, lyricsSettings, widgetSettings, downloadSettings, transitionSettings, musicDirectory, coversDirectory)
     }
 
     val automaticBackups by lazy { AutomaticBackups(context, backups, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }

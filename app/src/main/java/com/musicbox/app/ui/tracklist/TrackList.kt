@@ -55,6 +55,7 @@ import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistGap
 import com.musicbox.app.data.PlaylistSummary
+import com.musicbox.app.data.songIndex
 import com.musicbox.app.download.DownloadQueue
 import com.musicbox.app.ui.components.BRIEF_MESSAGE_MS
 import com.musicbox.app.ui.components.BarButton
@@ -108,6 +109,8 @@ internal fun TrackList(
     actions: TrackListActions,
     bottomPlayer: @Composable () -> Unit,
     sourceName: String? = null,
+    /** Takes the place of the cover of the first song. */
+    customCover: MusicTrack? = null,
     gaps: List<PlaylistGap> = emptyList(),
     downloads: DownloadQueue = DownloadQueue(),
     tabs: (@Composable () -> Unit)? = null,
@@ -143,8 +146,9 @@ internal fun TrackList(
         if (!state.canDragRows || state.selectionMode) state.reorderMode = false
     }
 
+    val index = remember(tracks) { songIndex(tracks) }
     val visibleTracks = remember(tracks, state.query, state.sort) {
-        TrackListOrganizer.visibleTracks(tracks, state.query, state.sort)
+        TrackListOrganizer.visibleTracks(tracks, state.query, state.sort, index)
     }
     val groupedTracks = remember(visibleTracks, state.group) { TrackListOrganizer.groups(visibleTracks, state.group) }
     val onlyMissing = state.onlyMissing && gaps.isNotEmpty()
@@ -204,7 +208,7 @@ internal fun TrackList(
         openMenu = { menuTrack = track },
     )
 
-    val cover = remember(tracks) { tracks.firstOrNull { it.artworkUri != null } ?: tracks.firstOrNull() }
+    val cover = customCover ?: remember(tracks) { tracks.firstOrNull { it.artworkUri != null } ?: tracks.firstOrNull() }
     val noColor = remember { mutableStateOf(AppBackground) }
     val headerColor = if (hasHeader && cover != null) rememberCoverColor(cover) else noColor
     // Kept here and not in the header, which leaves the list when scrolling.
@@ -370,8 +374,10 @@ internal fun TrackList(
                 onClose = close,
             )
         }
-        // Registered after the one of the search, so back leaves the selection first.
-        BackHandler(enabled = screenActive && state.selectionMode) { state.clearSelection() }
+        // Registered after the one of the search, so back leaves the selection or the reordering first.
+        BackHandler(enabled = screenActive && (state.selectionMode || state.reorderMode)) {
+            if (state.selectionMode) state.clearSelection() else state.reorderMode = false
+        }
         if (mode == TrackListMode.SYNCED_PLAYLIST) {
             // Not PullToRefreshBox: a pull that cannot start a refresh would leave its indicator stuck.
             val pullState = rememberPullToRefreshState()
@@ -497,11 +503,15 @@ private fun TrackListMenu(
     when (mode) {
         TrackListMode.LIBRARY, TrackListMode.FAVORITES, TrackListMode.COLLECTION -> Unit
         TrackListMode.LOCAL_PLAYLIST -> {
+            option("Exportar a un archivo", enabled = hasTracks, action = actions.exportPlaylist)
+            option("Cambiar portada", action = actions.changeCover)
             option("Renombrar playlist", action = actions.renamePlaylist)
             option("Eliminar playlist", action = actions.deletePlaylist)
         }
         TrackListMode.SYNCED_PLAYLIST -> {
             option("Actualizar metadatos", action = actions.refreshMetadata)
+            option("Exportar a un archivo", enabled = hasTracks, action = actions.exportPlaylist)
+            option("Cambiar portada", action = actions.changeCover)
             // Not while its download goes on changing it.
             option("Convertir en playlist local", enabled = canRefresh, action = actions.unlinkPlaylist)
             option("Quitar playlist de MusicBox", action = actions.deletePlaylist)

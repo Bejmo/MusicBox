@@ -40,6 +40,10 @@ internal class CarCatalog(
             songCover = track,
         )
 
+        /** A song found on YouTube, which is played without saving it. */
+        fun youTubeEntry(track: MusicTrack) = songEntry(track, PlaybackSource.YOUTUBE, null)
+            .copy(subtitle = listOf("YouTube", track.artist).filter(String::isNotBlank).joinToString(" · "))
+
         /** The subtitle tells which songs are already in the queue, since the car shows nothing else after picking one. */
         private fun addingEntry(entry: CarEntry, queued: Set<String>) = entry.copy(
             node = CarNode.Adding(entry.node),

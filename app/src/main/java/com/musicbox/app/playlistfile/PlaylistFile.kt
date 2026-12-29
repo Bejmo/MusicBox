@@ -1,5 +1,7 @@
 package com.musicbox.app.playlistfile
 
+import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.PlaylistGap
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
@@ -13,12 +15,37 @@ import javax.xml.parsers.DocumentBuilderFactory
 /** A song as a playlist file names it. [artist] is empty and [durationMs] 0 when the file does not tell. */
 data class ListedSong(val title: String, val artist: String, val durationMs: Long)
 
-/** The content of a playlist exported by another player, like AIMP. Reads M3U, M3U8 and XSPF. */
+/** The content of a playlist file. Reads the M3U, M3U8 and XSPF of other players, like AIMP, and writes M3U8. */
 data class PlaylistFile(val name: String, val songs: List<ListedSong>) {
+    /** Only names the songs: the paths are made up, for the players that need one. */
+    fun toM3u8(): String = buildString {
+        appendLine("#EXTM3U")
+        appendLine("#PLAYLIST:${name.onOneLine()}")
+        songs.forEach { song ->
+            val label = listOf(song.artist, song.title).map { it.onOneLine() }.filter { it.isNotEmpty() }.joinToString(" - ")
+            appendLine("#EXTINF:${if (song.durationMs > 0) song.durationMs / 1_000 else -1},$label")
+            // A line that starts with "#" would not be a song.
+            appendLine(label.replace(PATH_SEPARATOR, "_").trimStart('#', ' ').ifEmpty { "audio" } + ".m4a")
+        }
+    }
+
+    private fun String.onOneLine() = replace(LINE_BREAKS, " ").trim()
+
     companion object {
+        private val LINE_BREAKS = Regex("""[\r\n]+""")
+        private val PATH_SEPARATOR = Regex("""[/\\]""")
         private const val UTF8_BOM = "\uFEFF"
         private val M3U_EXTENSIONS = setOf("m3u", "m3u8")
         private val TRACK_NUMBER = Regex("""^\d{1,3}(?:\s*[.)]\s*|\s+-\s+)(?=\D)""")
+
+        /** A playlist of the library, with the songs it lacks in their place. */
+        fun of(name: String, tracks: List<MusicTrack>, gaps: List<PlaylistGap>): PlaylistFile {
+            val missing = gaps.groupBy({ it.songsBefore }, { ListedSong(it.track.title, it.track.artist, it.track.durationMs) })
+            val songs = tracks.flatMapIndexed { index, track ->
+                missing[index].orEmpty() + ListedSong(track.title, track.artist, track.durationMs)
+            }
+            return PlaylistFile(name, songs + missing[tracks.size].orEmpty())
+        }
 
         /** Null if it is not a playlist that can be read. */
         fun parse(content: ByteArray, fileName: String): PlaylistFile? {

@@ -12,16 +12,25 @@ import kotlinx.serialization.SerializationException
 
 /** The backup file: a ZIP with the library in JSON, first, and then the covers and the audio that go with it. */
 internal object BackupArchive {
-    enum class Kind(val folder: String) { COVER("covers"), AUDIO("audio") }
+    enum class Kind(val folder: String) { COVER("covers"), AUDIO("audio"), PLAYLIST_COVER("playlists") }
 
     private const val LIBRARY = "backup.json"
     private const val MAX_LIBRARY_BYTES = 64 * 1024 * 1024
 
     /** Of a file that goes with the library. Nothing else is taken out, so a name cannot lead out of its folder. */
-    private val fileName = Regex("(covers|audio)/([A-Za-z0-9_-]+)(?:\\.([A-Za-z0-9]{1,8}))?")
+    private val fileName = Regex("(covers|audio|playlists)/([A-Za-z0-9_-]+)(?:\\.([A-Za-z0-9]{1,8}))?")
 
-    /** @param covers and [audio], by the ID of their song. */
-    fun write(output: OutputStream, backup: LibraryBackup, covers: Map<String, File>, audio: Map<String, File>) {
+    /**
+     * @param covers and [audio], by the ID of their song.
+     * @param playlistCovers by [BackupPlaylist.cover].
+     */
+    fun write(
+        output: OutputStream,
+        backup: LibraryBackup,
+        covers: Map<String, File>,
+        audio: Map<String, File>,
+        playlistCovers: Map<String, File> = emptyMap(),
+    ) {
         ZipOutputStream(output.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(LIBRARY))
             zip.write(backup.encode().toByteArray())
@@ -34,6 +43,7 @@ internal object BackupArchive {
                 zip.closeEntry()
             }
             covers.forEach { (id, file) -> add(Kind.COVER, id, "", file) }
+            playlistCovers.forEach { (name, file) -> add(Kind.PLAYLIST_COVER, name, "", file) }
             audio.forEach { (id, file) -> add(Kind.AUDIO, id, file.extension.let { if (it.isEmpty()) "" else ".$it" }, file) }
         }
     }

@@ -20,6 +20,7 @@ class PlayerSourceTest {
         assertEquals(Place(Destination.FAVORITES), place(PlaybackSource.FAVORITES))
         assertEquals(Place(Destination.PLAYLIST, playlist = playlist), place(PlaybackSource.PLAYLIST, "p"))
         assertEquals(Place(Destination.COLLECTION, collection = CollectionRef(CollectionKind.ALBUM, "Disco")), place(PlaybackSource.ALBUM, "Disco"))
+        assertEquals(Place(Destination.COLLECTION, collection = CollectionRef(CollectionKind.YEAR, "2001")), place(PlaybackSource.YEAR, "2001"))
     }
 
     @Test

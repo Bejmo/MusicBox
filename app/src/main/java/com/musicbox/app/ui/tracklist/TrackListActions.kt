@@ -30,6 +30,9 @@ internal data class TrackListActions(
     val refreshMessageShown: () -> Unit = {},
     /** Turns a YouTube playlist into a local one, asking first. */
     val unlinkPlaylist: () -> Unit = {},
+    /** Saves the names of its songs in a file. */
+    val exportPlaylist: () -> Unit = {},
+    val changeCover: () -> Unit = {},
     val renamePlaylist: () -> Unit = {},
     val deletePlaylist: () -> Unit = {},
     /** Moves a song, or one that is missing, by its ID. */

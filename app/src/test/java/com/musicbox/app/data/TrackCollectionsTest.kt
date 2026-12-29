@@ -46,6 +46,13 @@ class TrackCollectionsTest {
     }
 
     @Test
+    fun `a year has its songs, the latest first`() {
+        val dated = listOf(track("1", year = 2001, addedAt = 1), track("2", year = 2001, addedAt = 2), track("3", year = 2002), track("4"))
+
+        assertEquals(listOf("2", "1"), TrackCollections.tracks(CollectionKind.YEAR, "2001", dated).map { it.id })
+    }
+
+    @Test
     fun `the names of groups are not split`() {
         assertEquals(listOf("Simon & Garfunkel"), ArtistNames.split("Simon & Garfunkel"))
         assertEquals(listOf("Lafto", "Ftampa"), ArtistNames.split("Lafto; Ftampa, lafto"))

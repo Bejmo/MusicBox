@@ -24,12 +24,12 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | `data/` | Room entities (one per file), DAO, migrations, repository, local audio import |
 | `artwork/` | Cover loading, caching, cropping and notification artwork |
 | `youtube/` | Link parsing, audio and playlist resolution; `attestation/` (PoToken), `sabr/` (streaming protocol) |
-| `spotify/` | Spotify playlists: links, reading their public page, choosing the same song on YouTube |
+| `spotify/` | Spotify playlists and albums: links, reading their public page, choosing the same song on YouTube |
 | `download/` | Download queue, retry, playlist synchronization |
 | `lyrics/` | Lyrics search (YouTube Music, LRCLIB), LRC parsing, matching of YouTube titles |
 | `player/` | Playback engine, queue and shuffle rules, media service, session persistence |
 | `car/` | Android Auto: browsable catalog, search, buttons and covers for the media session |
-| `playlistfile/` | Playlists of other players: M3U8 and XSPF parsing, matching with the library |
+| `playlistfile/` | Playlists of other players: M3U8 and XSPF parsing, M3U8 writing, matching with the library |
 | `backup/` | Backup file: what it has, reading and writing it, restoring |
 | `share/` | The panel that opens when a link is shared from YouTube to MusicBox |
 | `widget/` | Home screen widget: provider, drawing, settings screen |
@@ -46,6 +46,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Song lists (search, sort, group, selection) | `ui/tracklist/` |
 | Mini player, full player, sleep timer | `ui/player/` |
 | Bottom bar, going back between screens | `ui/navigation/` (`NavigationState.kt` is pure) |
+| How songs are found by text, in the app and in the car | `data/SearchIndex.kt` |
 | Library tabs: playlists, artists, albums | `ui/library/`; what they contain, `data/TrackCollections.kt` and `data/PlaylistSummary.kt` |
 | Home screen | `ui/home/HomeView.kt`; which songs count as listened to, `player/PlayHistory.kt` |
 | How several artists of a song are told apart | `data/ArtistNames.kt` |
@@ -54,7 +55,8 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Title, search and menu of a list | `ui/components/SearchTopBar.kt` |
 | What changes with the phone on its side | whoever calls `isLowAndWide()` (`ui/components/WindowShape.kt`) |
 | Header of a playlist, artist or album | `ui/tracklist/TrackListHeader.kt` |
-| Importing a playlist file | `playlistfile/PlaylistFile.kt` (formats), `playlistfile/LibraryMatcher.kt` (which song is which) |
+| Cover chosen for a playlist | `ui/dialogs/PlaylistCoverDialog.kt`, with the maths in `artwork/SquareCrop.kt`; its file, `artwork/PlaylistCovers.kt` |
+| Importing or exporting a playlist file | `playlistfile/PlaylistFile.kt` (formats), `playlistfile/LibraryMatcher.kt` (which song is which) |
 | What a backup keeps | `backup/LibraryBackup.kt`; the file, `backup/BackupArchive.kt`; its settings, `ui/settings/BackupSection.kt` |
 | Songs missing from an imported playlist | `data/MissingTrack.kt`, `ui/tracklist/MissingTrackRow.kt`; the panel that looks for them, `ui/search/MissingTrackSheet.kt` |
 | Options of a song | `ui/tracklist/TrackMenuSheet.kt` |
@@ -62,6 +64,7 @@ Run from the repository root (`./gradlew` on Linux/macOS, `.\gradlew.bat` on Win
 | Queue behaviour | `player/PlaybackQueue.kt` (pure), applied by `player/LocalAudioPlayer.kt` |
 | Songs listed after the queue | `player/UpcomingTracks.kt`, shown by `ui/queue/QueueView.kt` |
 | Shuffle | `player/ShuffleCycle.kt` |
+| Transitions between songs | `player/SongTransition.kt` (pure: when and how they overlap), `player/PlayerDecks.kt` (the two players); their settings, `ui/settings/TransitionSection.kt` |
 | What is restored after a restart | `player/PlaybackSessionStore.kt` |
 | Database schema | entity in `data/`, `data/DatabaseMigrations.kt`, `version` in `data/MusicBoxDatabase.kt` |
 | Lyrics screen and current verse | `ui/lyrics/` |

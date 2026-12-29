@@ -63,7 +63,7 @@ internal fun ShareSheet(
             )
             if (state.link == null) {
                 Text(
-                    "Este enlace no se puede añadir. Comparte una canción o una playlist desde YouTube o YouTube Music, o una playlist desde Spotify.",
+                    "Este enlace no se puede añadir. Comparte una canción o una playlist desde YouTube o YouTube Music, o una playlist o un álbum desde Spotify.",
                     color = Color.LightGray,
                     modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp),
                 )
@@ -117,6 +117,7 @@ internal fun ShareSheet(
             Button(onClick = onConfirm, enabled = state.canConfirm, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp)) {
                 Text(
                     when {
+                        state.link.spotify?.isAlbum == true -> "Descargar álbum"
                         state.wholePlaylist -> "Sincronizar playlist"
                         state.saved != null -> "Añadir"
                         else -> "Descargar"
@@ -137,8 +138,12 @@ private fun SharedItem(state: ShareState) {
             else -> IconCover(MusicBoxIcon.YouTubePlaylist, 64)
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            val service = if (state.link?.spotifyPlaylistId != null) "Spotify" else "YouTube"
-            val fallback = if (state.wholePlaylist) "Playlist de $service" else "Vídeo de YouTube"
+            val service = if (state.link?.spotify != null) "Spotify" else "YouTube"
+            val fallback = when {
+                state.link?.spotify?.isAlbum == true -> "Álbum de Spotify"
+                state.wholePlaylist -> "Playlist de $service"
+                else -> "Vídeo de YouTube"
+            }
             Text(
                 state.title.ifBlank { if (state.loading) "Leyendo de $service…" else fallback },
                 style = MaterialTheme.typography.titleMedium,

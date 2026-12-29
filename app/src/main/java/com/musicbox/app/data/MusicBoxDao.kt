@@ -205,6 +205,9 @@ interface MusicBoxDao {
     @Upsert
     suspend fun savePlaylist(playlist: MusicPlaylist)
 
+    @Query("UPDATE playlists SET artworkUri = :artworkUri WHERE id = :playlistId")
+    suspend fun setPlaylistArtwork(playlistId: String, artworkUri: String?): Int
+
     @Query("UPDATE playlists SET sourcePlaylistId = NULL, sourceUrl = NULL, lastSyncedAt = NULL WHERE id = :playlistId")
     suspend fun clearPlaylistSource(playlistId: String)
 

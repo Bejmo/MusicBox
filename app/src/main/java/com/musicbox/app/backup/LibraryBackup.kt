@@ -35,9 +35,15 @@ data class LibraryBackup(
      *
      * @param audioOf the file of a song that is on the device, or null.
      * @param coverOf address of the cover chosen by the user, or null if it is not in the backup.
+     * @param playlistCoverOf the same for a playlist, by [BackupPlaylist.cover].
      * @param pendingPath where the audio of a song is said to be until it is downloaded.
      */
-    fun toContent(audioOf: (String) -> StoredAudio?, coverOf: (String) -> String?, pendingPath: (String) -> String): LibraryContent {
+    fun toContent(
+        audioOf: (String) -> StoredAudio?,
+        coverOf: (String) -> String?,
+        playlistCoverOf: (String) -> String? = { null },
+        pendingPath: (String) -> String,
+    ): LibraryContent {
         val kept = tracks.mapNotNull { track ->
             // Without its audio, only a song from YouTube can be got back.
             val audio = audioOf(track.id) ?: if (YouTubeIds.isVideoId(track.id)) StoredAudio(pendingPath(track.id), track.mimeType) else return@mapNotNull null
@@ -60,7 +66,16 @@ data class LibraryBackup(
         return LibraryContent(
             tracks = kept,
             playlists = playlists.mapIndexed { index, playlist ->
-                MusicPlaylist(playlist.id, playlist.name, playlist.createdAt, index, playlist.sourceId, playlist.sourceUrl, playlist.lastSyncedAt)
+                MusicPlaylist(
+                    id = playlist.id,
+                    name = playlist.name,
+                    createdAt = playlist.createdAt,
+                    sortOrder = index,
+                    sourcePlaylistId = playlist.sourceId,
+                    sourceUrl = playlist.sourceUrl,
+                    lastSyncedAt = playlist.lastSyncedAt,
+                    artworkUri = playlist.cover?.let(playlistCoverOf),
+                )
             },
             entries = playlists.flatMap { playlist ->
                 playlist.entries.mapNotNull { it.toEntry(playlist.id, keptIds, known) }.distinctBy { it.entryId }.numbered()
@@ -75,8 +90,17 @@ data class LibraryBackup(
         const val VERSION = 1
         private val json = Json { ignoreUnknownKeys = true }
 
-        /** @param customCovers songs whose cover was chosen by the user, which goes apart. */
-        fun of(content: LibraryContent, customCovers: Set<String>, settings: BackupSettings, createdAt: Long): LibraryBackup {
+        /**
+         * @param customCovers songs whose cover was chosen by the user, which goes apart.
+         * @param playlistCovers name of the cover chosen for each playlist, by the ID of the playlist.
+         */
+        fun of(
+            content: LibraryContent,
+            customCovers: Set<String>,
+            settings: BackupSettings,
+            createdAt: Long,
+            playlistCovers: Map<String, String> = emptyMap(),
+        ): LibraryBackup {
             val plays = content.plays.associate { it.trackId to it.playedAt }
             val entries = content.entries.groupBy { it.playlistId }
             return LibraryBackup(
@@ -106,6 +130,7 @@ data class LibraryBackup(
                         sourceId = playlist.sourcePlaylistId,
                         sourceUrl = playlist.sourceUrl,
                         lastSyncedAt = playlist.lastSyncedAt,
+                        cover = playlistCovers[playlist.id],
                         entries = entries[playlist.id].orEmpty().sortedBy { it.position }.map(BackupEntry::of),
                     )
                 },
@@ -155,6 +180,8 @@ data class BackupPlaylist(
     val sourceId: String? = null,
     val sourceUrl: String? = null,
     val lastSyncedAt: Long? = null,
+    /** Name of the file with the cover chosen by the user. */
+    val cover: String? = null,
     val entries: List<BackupEntry> = emptyList(),
 )
 
@@ -196,6 +223,8 @@ data class BackupSettings(
     val carLyricsVisible: Boolean? = null,
     val widget: BackupWidget? = null,
     val downloadQuality: String? = null,
+    val transition: String? = null,
+    val transitionSeconds: Int? = null,
 )
 
 @Serializable

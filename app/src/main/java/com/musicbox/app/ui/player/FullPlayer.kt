@@ -81,6 +81,7 @@ internal fun FullPlayer(
     onSource: (() -> Unit)?,
     onArtist: (String) -> Unit,
     onAlbum: (String) -> Unit,
+    onYear: (Int) -> Unit,
     onMenu: () -> Unit,
 ) {
     val track = playback.track
@@ -157,7 +158,7 @@ internal fun FullPlayer(
             val verse: @Composable (Modifier) -> Unit = { modifier ->
                 if (verseVisible && synced != null) CurrentVerse(synced.lines, lyrics.offsetMs, position, modifier)
             }
-            val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, download, onArtist, onAlbum) }
+            val details: @Composable () -> Unit = { TrackDetails(track, isFavorite, onFavorite, download, onArtist, onAlbum, onYear) }
             val secondary: @Composable () -> Unit = {
                 SecondaryControls(playback, controls, verseAvailable = synced != null, verseVisible, lyricsActions)
             }

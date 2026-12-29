@@ -5,9 +5,10 @@ object PlaybackSource {
     const val FAVORITES = "FAVORITES"
     const val PLAYLIST = "PLAYLIST"
 
-    // These two keep the name of the artist or album where the others keep the playlist ID.
+    // These keep the name of the artist or album, or the year, where the others keep the playlist ID.
     const val ARTIST = "ARTIST"
     const val ALBUM = "ALBUM"
+    const val YEAR = "YEAR"
 
     /** Songs that are not in the library, alone or in the YouTube playlist whose ID is kept. */
     const val YOUTUBE = "YOUTUBE"
@@ -15,5 +16,6 @@ object PlaybackSource {
     fun of(kind: CollectionKind): String = when (kind) {
         CollectionKind.ARTIST -> ARTIST
         CollectionKind.ALBUM -> ALBUM
+        CollectionKind.YEAR -> YEAR
     }
 }

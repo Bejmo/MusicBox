@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.MusicTrack
 import com.musicbox.app.data.PlaylistSummary
+import com.musicbox.app.data.songIndex
 import com.musicbox.app.download.DownloadQueue
 import com.musicbox.app.ui.components.BarButton
 import com.musicbox.app.ui.components.EmptyState
@@ -48,12 +49,10 @@ import com.musicbox.app.ui.components.showBriefMessage
 import com.musicbox.app.ui.navigation.AppTopBar
 import com.musicbox.app.ui.theme.AppAccent
 import com.musicbox.app.ui.tracklist.TrackListActions
-import com.musicbox.app.ui.tracklist.TrackListOrganizer
 import com.musicbox.app.ui.tracklist.TrackMenuActions
 import com.musicbox.app.ui.tracklist.TrackMenuSheet
 import com.musicbox.app.ui.tracklist.TrackRow
 import com.musicbox.app.ui.tracklist.TrackRowActions
-import com.musicbox.app.ui.tracklist.TrackSort
 import com.musicbox.app.ui.tracklist.menuActions
 import com.musicbox.app.youtube.YouTubeKind
 import com.musicbox.app.youtube.YouTubeResult
@@ -112,9 +111,9 @@ internal fun SearchView(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var menuTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    val found = remember(tracks, query) {
-        if (query.isBlank()) emptyList() else TrackListOrganizer.visibleTracks(tracks, query, TrackSort.RECENT)
-    }
+    // Among equal matches, the latest songs go first.
+    val index = remember(tracks) { songIndex(tracks.sortedByDescending { it.addedAt }) }
+    val found = remember(index, query) { if (query.isBlank()) emptyList() else index.find(query) }
     val songs = remember(tracks) { tracks.associateBy { it.id } }
     // What is typed is only sent to YouTube when its results are asked for.
     LaunchedEffect(query, filter) { filter.youTube?.let { youTubeActions.search(query, it) } }

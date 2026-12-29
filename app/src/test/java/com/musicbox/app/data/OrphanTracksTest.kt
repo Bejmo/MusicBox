@@ -17,6 +17,7 @@ class OrphanTracksTest {
         override suspend fun getTrack(trackId: String) = library[trackId]
         override suspend fun saveTrack(track: MusicTrack) { library[track.id] = track }
         override suspend fun deleteTrack(trackId: String) { library.remove(trackId) }
+        override suspend fun getPlaylist(playlistId: String): MusicPlaylist? = null
         override suspend fun deletePlaylistAndGetTrackIds(playlistId: String) = links.remove(playlistId).orEmpty()
         override suspend fun setFavorite(trackId: String, isFavorite: Boolean) {
             if (isFavorite) favorites += trackId else favorites -= trackId

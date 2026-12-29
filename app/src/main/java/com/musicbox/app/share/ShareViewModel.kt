@@ -131,7 +131,7 @@ internal class ShareViewModel(private val container: AppContainer, text: String,
         viewModelScope.launch {
             // Without a connection the sheet still works, with less to show.
             val preview: YouTubePreview? = try {
-                asked.link?.spotifyPlaylistId?.let { YouTubePreview(spotify.title(it), "", null) } ?: youTube.preview(url)
+                asked.link?.spotify?.let { YouTubePreview(spotify.title(it), "", null) } ?: youTube.preview(url)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

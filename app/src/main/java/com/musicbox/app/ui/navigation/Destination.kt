@@ -2,7 +2,7 @@ package com.musicbox.app.ui.navigation
 
 import com.musicbox.app.data.CollectionKind
 
-/** COLLECTION is the songs of one artist or album, and BACKUP a part of the settings. */
+/** COLLECTION is the songs of one artist, album or year, and BACKUP a part of the settings. */
 enum class Destination { HOME, SEARCH, LIBRARY, FAVORITES, QUEUE, DOWNLOADS, PLAYER, PLAYLIST, COLLECTION, SETTINGS, BACKUP }
 
 enum class LibraryTab(val label: String) {
@@ -12,7 +12,7 @@ enum class LibraryTab(val label: String) {
     ALBUMS("Álbumes"),
 }
 
-/** Which artist or album is open. */
+/** Which artist, album or year is open. */
 data class CollectionRef(val kind: CollectionKind, val name: String)
 
 /** Screens reached from the library, which keep its button lit. */

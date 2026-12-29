@@ -45,4 +45,14 @@ class SpotifyPlaylistReaderTest {
         assertEquals(200, SpotifyPlaylistReader.parseTotal("""<meta name="music:song_count" content="200"/>"""))
         assertNull(SpotifyPlaylistReader.parseTotal("<html></html>"))
     }
+
+    @Test
+    fun `reads the count and the year of an album`() {
+        val description = """<meta property="og:description" content="Daft Punk · Album · 2001 · 14 songs"/>"""
+        val album = """$description<meta property="og:type" content="music.album"/><meta name="music:release_date" content="2001-03-12"/>"""
+
+        assertEquals(14, SpotifyPlaylistReader.parseTotal(album))
+        assertEquals(2001, SpotifyPlaylistReader.parseYear(album))
+        assertNull(SpotifyPlaylistReader.parseTotal(description))
+    }
 }

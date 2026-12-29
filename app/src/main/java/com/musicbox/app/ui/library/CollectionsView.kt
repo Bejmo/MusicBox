@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.CollectionKind
 import com.musicbox.app.data.MusicTrack
+import com.musicbox.app.data.SearchIndex
 import com.musicbox.app.data.TrackCollection
 import com.musicbox.app.data.TrackCollections
 import com.musicbox.app.ui.components.Artwork
@@ -38,7 +39,8 @@ internal fun CollectionsView(
     val search = remember { SearchState() }
     val collections = remember(kind, tracks) { TrackCollections.all(kind, tracks) }
     val query = search.query.trim()
-    val visible = remember(collections, query) { collections.filter { it.name.contains(query, ignoreCase = true) } }
+    val index = remember(collections) { SearchIndex(collections) { listOf(it.name) } }
+    val visible = remember(index, query) { index.find(query) }
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         SearchTopBar("Biblioteca", search, if (kind == CollectionKind.ARTIST) "Buscar artista" else "Buscar álbum", screenActive, tabs = tabs, onSettings = onSettings)

@@ -3,15 +3,11 @@ package com.musicbox.app.player
 import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.musicbox.app.artwork.NotificationArtworkLoader
 import com.musicbox.app.data.MusicLibraryRepository
 import com.musicbox.app.data.MusicTrack
@@ -35,7 +31,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * The app's single audio player: ExoPlayer plus queue, shuffle, repeat, sleep timer and persistence.
+ * The app's single audio player: [PlayerDecks] plus queue, shuffle, repeat, sleep timer and persistence.
  * Queue and shuffle rules live in [PlaybackQueue], [ShuffleCycle] and [SourceOrder];
  * this class applies their results to the engine and publishes [state]. Main thread only.
  */
@@ -44,23 +40,14 @@ class LocalAudioPlayer(
     context: Context,
     private val repository: MusicLibraryRepository,
     streams: AudioStreams,
+    private val transitions: TransitionSettings,
 ) : Player.Listener {
-    private val player = ExoPlayer.Builder(
-        context.applicationContext,
-        // The files of the library go through the default source, and the rest through the other one.
-        DefaultMediaSourceFactory(DefaultDataSource.Factory(context.applicationContext) { StreamDataSource(streams) }),
-    ).build().apply {
-        setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
-            false,
-        )
-        setHandleAudioBecomingNoisy(true)
-        setWakeMode(C.WAKE_MODE_NETWORK)
-    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val decks = PlayerDecks(context.applicationContext, streams, scope, this)
+
+    /** The one with the current song: another one after each transition. */
+    private val player: ExoPlayer get() = decks.player
+    private val edges = AudioEdgesReader(scope)
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
     private val mutablePosition = MutableStateFlow(0L)
@@ -73,7 +60,7 @@ class LocalAudioPlayer(
     /** Why a song could not be played, to tell the user. */
     val failures = mutableFailures.asSharedFlow()
 
-    private val audioFocus = AudioFocusController(context.applicationContext, player)
+    private val audioFocus = AudioFocusController(context.applicationContext) { player }
     private val sessionStore = PlaybackSessionStore(context.applicationContext, repository)
     private val serviceConnection = PlaybackServiceConnection(context.applicationContext)
     private val artwork = NotificationArtworkLoader(context.applicationContext)
@@ -95,7 +82,6 @@ class LocalAudioPlayer(
     private var loadPending = false
 
     init {
-        player.addListener(this)
         scope.launch {
             try {
                 restoreSession()
@@ -112,6 +98,9 @@ class LocalAudioPlayer(
     }
 
     internal fun mediaSessionPlayer(): ExoPlayer = player
+
+    /** Tells when [mediaSessionPlayer] is another one. */
+    internal fun followSessionPlayer(follower: (Player) -> Unit) = decks.follow(follower)
 
     /** Waits until the saved session is loaded. Commands that arrive with the process, like the widget's, need it. */
     suspend fun awaitRestored() = restorationComplete.await()
@@ -153,6 +142,7 @@ class LocalAudioPlayer(
     fun stop() {
         player.pause()
         audioFocus.abandon()
+        decks.settle()
         player.stop()
         persist()
     }
@@ -318,6 +308,7 @@ class LocalAudioPlayer(
         if (currentTrackDeleted) {
             player.pause()
             audioFocus.abandon()
+            decks.settle()
             player.clearMediaItems()
             preload = null
         }
@@ -492,6 +483,7 @@ class LocalAudioPlayer(
 
     private fun dropPreload() {
         preload = null
+        decks.discardPrepared()
         if (player.mediaItemCount > 1) player.removeMediaItems(1, player.mediaItemCount)
     }
 
@@ -501,8 +493,14 @@ class LocalAudioPlayer(
         if (player.currentMediaItemIndex == 0) return
         val planned = preload ?: return
         preload = null
+        decks.discardPrepared()
         player.removeMediaItems(0, player.currentMediaItemIndex)
-        val next = commit(planned.step, mutableState.value) ?: return
+        followPlayer(planned.step)
+    }
+
+    /** Catches the state up with the player, which already has the song of [step]. */
+    private fun followPlayer(step: NextStep) {
+        val next = commit(step, mutableState.value) ?: return
         val track = PlaybackQueue.current(next)?.track ?: return
         shuffle.markPlayed(track.id)
         mutablePosition.value = 0L
@@ -511,6 +509,54 @@ class LocalAudioPlayer(
         loadNotificationArtwork(track)
         // Repeating one track leaves the inputs as they were, so ask again explicitly.
         refreshPreload()
+    }
+
+    // --- Transitions ---
+
+    /** Loads the next song in the other deck near the end of the current one, and starts it over it when it is time. */
+    private fun updateTransition() {
+        if (!player.isPlaying || decks.isFading || loadPending || advancing) return
+        val current = mutableState.value
+        val mode = transitions.mode.value
+        val planned = preload
+        val track = current.track
+        if (
+            mode == TransitionMode.NONE || planned == null || track == null || player.currentMediaItem?.mediaId != track.id ||
+            !SongTransition.suits(planned.step, track, planned.track, current.shuffleEnabled)
+        ) {
+            decks.discardPrepared()
+            return
+        }
+        val mix = mode == TransitionMode.MIX
+        if (mix) edges.keep(track, planned.track)
+        val durationMs = player.duration.takeIf { it > 0L } ?: return
+        val overlap = SongTransition.overlap(
+            transitions.seconds.value,
+            durationMs,
+            planned.track.durationMs,
+            if (mix) edges.of(track) else null,
+        ) ?: return
+        val position = player.currentPosition
+        val leftMs = overlap.last - position
+        if (position < overlap.first - PREPARE_AHEAD_MS || leftMs < SongTransition.SHORTEST_MS) return
+        if (!decks.hasPrepared(planned.track, mode)) {
+            val startMs = if (mix) edges.of(planned.track)?.startMs ?: 0L else 0L
+            val item = mediaItemFor(planned.track, artwork.cached(planned.track), artwork.uriFor(planned.track))
+            decks.prepare(planned.track, mode, item, startMs)
+        } else if (position >= overlap.first && decks.isReady()) {
+            startTransition(planned.step, leftMs)
+        }
+    }
+
+    private fun startTransition(step: NextStep, lengthMs: Long) {
+        // The song that ends must not go on with the next one too.
+        preload = null
+        if (player.mediaItemCount > 1) player.removeMediaItems(1, player.mediaItemCount)
+        decks.crossfade(lengthMs)
+        followPlayer(step)
+        // It was ready before anyone listened to it.
+        skippedInRow = 0
+        learnDuration()
     }
 
     private fun stopForSleepTimer() {
@@ -586,7 +632,12 @@ class LocalAudioPlayer(
                 persist()
                 return@launch
             }
-            load(track)
+            if (transitions.mode.value != TransitionMode.NONE && player.isPlaying) {
+                decks.replace(SKIP_FADE_MS) { load(track) }
+            } else {
+                decks.settle()
+                load(track)
+            }
             player.playWhenReady = true
             loadNotificationArtwork(track)
         }
@@ -619,6 +670,7 @@ class LocalAudioPlayer(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        decks.onPlayWhenReadyChanged(playWhenReady)
         audioFocus.onPlayWhenReadyChanged(playWhenReady)
         updateLoading()
     }
@@ -706,7 +758,7 @@ class LocalAudioPlayer(
         }
     }
 
-    /** Publishes the position and fires time-based sleep timers. */
+    /** Publishes the position, fires time-based sleep timers and starts the transitions. */
     private fun startPositionUpdates() {
         scope.launch {
             while (true) {
@@ -717,7 +769,8 @@ class LocalAudioPlayer(
                     stopForSleepTimer()
                     continue
                 }
-                mutablePosition.value = if (current.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
+                updateTransition()
+                mutablePosition.value = if (mutableState.value.track == null) 0L else player.currentPosition.coerceAtLeast(0L)
             }
         }
     }
@@ -725,5 +778,9 @@ class LocalAudioPlayer(
     private companion object {
         const val TAG = "LocalAudioPlayer"
         const val MAX_SKIPPED = 5
+
+        /** Enough to have the next song ready, also from YouTube. */
+        const val PREPARE_AHEAD_MS = 10_000L
+        const val SKIP_FADE_MS = 400L
     }
 }

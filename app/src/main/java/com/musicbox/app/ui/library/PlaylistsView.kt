@@ -1,5 +1,6 @@
 package com.musicbox.app.ui.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbox.app.data.MusicPlaylist
 import com.musicbox.app.data.PlaylistSummary
+import com.musicbox.app.data.SearchIndex
 import com.musicbox.app.ui.components.BarButton
 import com.musicbox.app.ui.components.MusicBoxIcon
 import com.musicbox.app.ui.components.ReorderHandle
@@ -53,6 +55,7 @@ internal data class PlaylistsActions(
     val openFavorites: () -> Unit,
     val open: (MusicPlaylist) -> Unit,
     val create: () -> Unit,
+    val changeCover: (MusicPlaylist) -> Unit,
     val rename: (MusicPlaylist) -> Unit,
     val delete: (MusicPlaylist) -> Unit,
     /** Negative is up. */
@@ -75,8 +78,8 @@ internal fun PlaylistsView(
     var grid by rememberSaveable { mutableStateOf(false) }
     var reordering by remember { mutableStateOf(false) }
     val query = search.query.trim()
-    val visible = playlists.filter { it.name.contains(query, ignoreCase = true) }
-    val showFavorites = "Favoritos".contains(query, ignoreCase = true)
+    val visible = remember(playlists, query) { SearchIndex(playlists) { listOf(it.name) }.find(query) }
+    val showFavorites = remember(query) { SearchIndex(listOf("Favoritos")) { listOf(it) }.find(query).isNotEmpty() }
     // Moving a playlist among only some of them would not tell where it ends.
     val canReorder = reordering && query.isEmpty() && !grid
     val controls: @Composable () -> Unit = {
@@ -105,6 +108,8 @@ internal fun PlaylistsView(
     }
     Column(Modifier.fillMaxSize()) {
         SearchTopBar("Biblioteca", search, "Buscar playlist", screenActive, tabs = tabs, onSettings = onSettings)
+        // Registered after the one of the search, so back leaves the reordering first.
+        BackHandler(enabled = screenActive && canReorder) { reordering = false }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (grid) {
                 PlaylistGrid(visible, summaries, favoritesCount, showFavorites, actions, controls)
@@ -203,6 +208,10 @@ private fun PlaylistMenu(playlist: MusicPlaylist, actions: PlaylistsActions) {
     Box {
         BarButton(MusicBoxIcon.More, "Opciones de ${playlist.name}", onClick = { expanded = true }, tint = Color.Gray, size = 20.dp)
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Cambiar portada") }, onClick = {
+                expanded = false
+                actions.changeCover(playlist)
+            })
             if (playlist.sourcePlaylistId == null) {
                 DropdownMenuItem(text = { Text("Renombrar") }, onClick = {
                     expanded = false

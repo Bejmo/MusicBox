@@ -115,6 +115,7 @@ internal fun TrackDetails(
     download: StreamDownload,
     onArtist: (String) -> Unit,
     onAlbum: (String) -> Unit,
+    onYear: (Int) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +158,10 @@ internal fun TrackDetails(
             val style = MaterialTheme.typography.bodyMedium.enlarged()
             val album = track.album.trim()
             if (album.isNotEmpty()) DetailLink(album, "Ir al álbum", style, Modifier.weight(1f, fill = false), { onAlbum(album) }.takeUnless { track.isStreamed })
-            track.year?.let { year -> Text(if (album.isEmpty()) "$year" else "· $year", style = style, color = Color.LightGray, maxLines = 1) }
+            track.year?.let { year ->
+                if (album.isNotEmpty()) Text("·", style = style, color = Color.LightGray)
+                DetailLink("$year", "Ver las canciones de $year", style, onClick = { onYear(year) }.takeUnless { track.isStreamed })
+            }
         }
     }
 }

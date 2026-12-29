@@ -14,6 +14,10 @@ import com.google.common.util.concurrent.ListenableFuture
 internal open class SessionPlayer(private val playback: LocalAudioPlayer) :
     ForwardingSimpleBasePlayer(playback.mediaSessionPlayer()) {
 
+    init {
+        playback.followSessionPlayer(::setPlayer)
+    }
+
     override fun getState(): State {
         val state = super.getState()
         val commands = state.availableCommands.buildUpon()
@@ -31,7 +35,8 @@ internal open class SessionPlayer(private val playback: LocalAudioPlayer) :
                 Player.COMMAND_SET_SHUFFLE_MODE,
             )
             .build()
-        return state.buildUpon().setAvailableCommands(commands).build()
+        // The volume only moves within a transition, which is nobody else's business.
+        return state.buildUpon().setAvailableCommands(commands).setVolume(1f).build()
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {

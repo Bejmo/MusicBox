@@ -10,6 +10,7 @@ import com.musicbox.app.data.TrackUpdate
 import com.musicbox.app.data.entryId
 import com.musicbox.app.lyrics.LyricsService
 import com.musicbox.app.spotify.SpotifyLinks
+import com.musicbox.app.spotify.SpotifyList
 import com.musicbox.app.spotify.SpotifyPlaylistReader
 import com.musicbox.app.spotify.SpotifySong
 import com.musicbox.app.youtube.DownloadsRefusedException
@@ -76,7 +77,7 @@ class PlaylistListing(
 }
 
 /**
- * Mirrors a playlist of YouTube, or one of Spotify with the songs found on YouTube, touching only what differs: the stored playlist is never emptied,
+ * Mirrors a playlist of YouTube, or a playlist or album of Spotify with the songs found on YouTube, touching only what differs: the stored playlist is never emptied,
  * and metadata is read only for tracks whose listing changed.
  */
 class YouTubePlaylistSynchronizer(
@@ -89,12 +90,12 @@ class YouTubePlaylistSynchronizer(
     private val spotify: SpotifyPlaylistReader,
     private val spotifySongs: SpotifySongFinder,
 ) {
-    /** The name of a Spotify playlist, without looking for its songs. */
-    suspend fun spotifyTitle(sourceUrl: String): String = SpotifyLinks.extractPlaylistId(sourceUrl)?.let { spotify.title(it) }.orEmpty()
+    /** The name of a Spotify playlist or album, without looking for its songs. */
+    suspend fun spotifyTitle(sourceUrl: String): String = SpotifyLinks.findList(sourceUrl)?.let { spotify.title(it) }.orEmpty()
 
     /** Reads the original playlist without changing the stored one. @param onWork progress of the search for the songs of Spotify. */
     suspend fun read(sourceUrl: String, skippedIds: Set<String> = emptySet(), onWork: (String) -> Unit = {}): PlaylistListing {
-        SpotifyLinks.extractPlaylistId(sourceUrl)?.let { return readSpotify(it, skippedIds, onWork) }
+        SpotifyLinks.findList(sourceUrl)?.let { return readSpotify(it, skippedIds, onWork) }
         val (rawTitle, items) = playlistService.fetchAll(sourceUrl)
         return PlaylistListing(
             title = rawTitle.replace(Regex("(?i)^\\s*(?:album|álbum)\\s*[:·–—-]\\s*"), "").trim(),
@@ -104,15 +105,16 @@ class YouTubePlaylistSynchronizer(
         )
     }
 
-    private suspend fun readSpotify(playlistId: String, skippedIds: Set<String>, onWork: (String) -> Unit): PlaylistListing {
-        val playlist = spotify.read(playlistId)
+    private suspend fun readSpotify(list: SpotifyList, skippedIds: Set<String>, onWork: (String) -> Unit): PlaylistListing {
+        val playlist = spotify.read(list)
+        val album = playlist.title.takeIf { list.isAlbum }
         val found = spotifySongs.find(playlist.songs, onWork)
         val trackIds = found.trackIds
         return PlaylistListing(
             title = playlist.title,
             // Without duration: the one of the audio counts, and it may differ a little.
             entries = playlist.songs.map { song ->
-                ListedEntry(trackIds[song.uri]?.let { YouTubePlaylistItem(it, song.title, song.artist, 0L) }, song)
+                ListedEntry(trackIds[song.uri]?.let { YouTubePlaylistItem(it, song.title, song.artist, 0L, album, playlist.year) }, song)
             },
             library = trackIds.values.associateWith { repository.getTrack(it) },
             skippedIds = skippedIds,
@@ -144,7 +146,7 @@ class YouTubePlaylistSynchronizer(
         val listing = read(sourceUrl, skippedIds, onWork)
         val title = listing.title
         val items = listing.items
-        val playlistSourceId = SpotifyLinks.extractPlaylistId(sourceUrl)?.let(SpotifyLinks::sourceId)
+        val playlistSourceId = SpotifyLinks.findList(sourceUrl)?.sourceId
             ?: YouTubeIds.extractPlaylistId(sourceUrl)
             ?: error("No se pudo identificar la playlist")
         val previous = repository.playlistBySourceId(playlistSourceId)

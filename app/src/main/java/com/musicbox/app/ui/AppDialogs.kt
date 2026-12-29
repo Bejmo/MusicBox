@@ -13,6 +13,7 @@ import com.musicbox.app.player.SleepTimerMode
 import com.musicbox.app.ui.dialogs.CreatePlaylistDialog
 import com.musicbox.app.ui.dialogs.DeletePlaylistDialog
 import com.musicbox.app.ui.dialogs.DeleteTracksDialog
+import com.musicbox.app.ui.dialogs.PlaylistCoverDialog
 import com.musicbox.app.ui.dialogs.RefreshMetadataDialog
 import com.musicbox.app.ui.dialogs.RenamePlaylistDialog
 import com.musicbox.app.ui.dialogs.RestoreBackupDialog
@@ -75,6 +76,17 @@ internal fun AppDialogs(
             onRename = { viewModel.renamePlaylist(dialog.playlist, it) },
             onDismiss = dismiss,
         )
+        is AppDialog.PlaylistCover -> {
+            val summaries by viewModel.playlistSummaries.collectAsState()
+            PlaylistCoverDialog(
+                dialog.playlist,
+                summaries[dialog.playlist.id],
+                readPicture = viewModel::readPicture,
+                onSave = { viewModel.setPlaylistCover(dialog.playlist, it) },
+                onRemove = { viewModel.removePlaylistCover(dialog.playlist) },
+                onDismiss = dismiss,
+            )
+        }
         is AppDialog.DeletePlaylist -> DeletePlaylistDialog(
             dialog.playlist,
             onDelete = { viewModel.deletePlaylist(dialog.playlist) },
